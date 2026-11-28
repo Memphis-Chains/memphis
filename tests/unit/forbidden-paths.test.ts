@@ -12,8 +12,12 @@
  * forbidden directory (`docs/design/dist.md`).
  */
 
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
@@ -23,6 +27,9 @@ import {
   isSecretEnvFile,
   isUnderBuildOutput,
 } from '../../src/infra/audit/forbidden-paths.js';
+
+const gateScript = fileURLToPath(new URL('../../scripts/check-forbidden-paths.mts', import.meta.url));
+const tsxLoader = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
 
 interface CorpusCase {
   path: string;
@@ -90,4 +97,23 @@ describe('forbidden-path rule', () => {
     expect(findForbiddenPathFindings([])).toEqual([]);
     expect(findForbiddenPathFindings(['', '   '])).toEqual([]);
   });
+});
+
+it('rejects a force-staged dotenv in a disposable repository', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'memphis-staged-path-'));
+  const env = { ...process.env };
+  // An invocation inside a Git hook can inherit the parent index/worktree.
+  for (const key of Object.keys(env)) if (key.startsWith('GIT_')) delete env[key];
+  const options = { cwd: repo, env, encoding: 'utf8' as const };
+  execFileSync('git', ['init', '-q'], options);
+  writeFileSync(join(repo, '.gitignore'), '.env\n');
+  writeFileSync(join(repo, '.env.example'), '# fixture template\n');
+  execFileSync('git', ['add', '.env.example'], options);
+  const gate = () => spawnSync(process.execPath, ['--import', tsxLoader, gateScript], options);
+  expect(gate().status).toBe(0);
+  writeFileSync(join(repo, '.env'), '# regression fixture\n');
+  execFileSync('git', ['add', '--force', '.env'], options);
+  const blocked = gate();
+  expect(blocked.status).toBe(1);
+  expect(blocked.stderr).toContain('.env [secret-env]');
 });

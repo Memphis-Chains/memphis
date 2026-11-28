@@ -186,6 +186,24 @@ describe('the recovery list asks for a decision only where there is one', () => 
     expect(turns[0].needsAcknowledgement).toBe(false);
   });
 
+  it('includes unresolved work beyond both history limits', () => {
+    const file = fixtureWithOperations([]);
+    const db = new Database(file);
+    const addTurn = db.prepare("INSERT INTO operator_turn_checkpoints VALUES (?, 'other', 'interrupted', '[]', '', 0, '2026-11-08')");
+    const addOp = db.prepare("INSERT INTO operator_tool_operations VALUES (?, 'session', ?, 'test-tool', ?, NULL, ?, NULL)");
+    for (let i = 0; i < 105; i++) {
+      addTurn.run('newer-' + i);
+      addOp.run('completed-' + i, ID, 'completed', '2026-11-07');
+    }
+    addOp.run('pending', ID, 'unknown', '2026-11-08');
+    db.close();
+    const turns = listRecoveryTurns(file);
+    expect(turns).toHaveLength(101);
+    expect(turns.find(turn => turn.id === ID)?.pendingOperations).toEqual([
+      { id: 'pending', tool: 'test-tool', status: 'unknown' },
+    ]);
+  });
+
   it('counts a started operation as unsettled', () => {
     const turns = listRecoveryTurns(fixtureWithOperations([{ id: 'op-1', status: 'started' }]));
     expect(turns[0].needsAcknowledgement).toBe(true);

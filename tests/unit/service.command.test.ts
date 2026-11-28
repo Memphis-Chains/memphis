@@ -164,6 +164,7 @@ describe('user service helpers', () => {
       `ExecStart=${process.execPath} ${join(root, 'dist/infra/cli/index.js')} serve`,
     );
     expect(unit).toContain('Environment=NODE_ENV=production');
+    expect(unit).toContain(':/tmp/home/.local/share/npm-global/bin');
     expect(buildUserServiceUnit(root, { NODE_ENV: 'development' })).toContain('Environment=NODE_ENV=development');
     // MEASURED 2026-11-25 on the operator's host: the unit that was
     // RUNNING said `Restart=always`, and it was right — the runtime drains

@@ -756,11 +756,14 @@ async function executeRecoveryList(context: TuiHostCommandContext): Promise<unkn
     'info',
     `${ordered.length} turn(s) under review, ${needsAcknowledgement} carrying an unsettled operation.`,
   );
-  for (const turn of ordered.slice(0, 20)) {
+  for (const turn of ordered.slice(0, Math.max(20, needsAcknowledgement))) {
     context.emitLine(
       'info',
       `${turn.id}  session=${turn.sessionId}  status=${turn.status}  unsettled=${turn.unsettledCount}${turn.needsAcknowledgement ? '  — needs acknowledgement' : ''}`,
     );
+    for (const op of turn.pendingOperations) {
+      context.emitLine('info', `  ${JSON.stringify(op.tool)} (${op.status})`);
+    }
   }
   if (needsAcknowledgement > 0) {
     context.emitLine(

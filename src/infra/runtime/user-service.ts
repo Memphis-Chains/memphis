@@ -82,9 +82,10 @@ function nodeBinPath(): string {
   return process.execPath;
 }
 
-function buildPathEnv(): string {
+function buildPathEnv(rawEnv: NodeJS.ProcessEnv): string {
   const nodeDir = dirname(nodeBinPath());
-  return `${nodeDir}:${HOME.read(process.env)}/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`;
+  const home = HOME.read(rawEnv);
+  return `${nodeDir}:${home}/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${home}/.local/bin:${home}/.local/share/npm-global/bin`;
 }
 
 export function resolveServiceExecStart(runtimeRoot: string): string {
@@ -115,7 +116,7 @@ export function buildUserServiceUnit(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): string {
   const execStart = resolveServiceExecStart(runtimeRoot);
-  const pathEnv = buildPathEnv();
+  const pathEnv = buildPathEnv(rawEnv);
   const nodeEnv = rawEnv.NODE_ENV?.trim() || 'production';
   const home = rawEnv.HOME ?? '';
 
@@ -179,7 +180,7 @@ export function getUserServiceStatus(
   const active = available && systemctlOk(runner, 'is-active', '--quiet', SERVICE_NAME);
   const enabled = available && systemctlOk(runner, 'is-enabled', '--quiet', SERVICE_NAME);
   const execStart = installed ? resolveServiceExecStart(runtimeRoot) : 'not installed';
-  const pathEnv = buildPathEnv();
+  const pathEnv = buildPathEnv(rawEnv);
 
   return {
     name: SERVICE_NAME,

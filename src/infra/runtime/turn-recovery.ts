@@ -35,6 +35,8 @@ export interface RecoveryTurn {
    * that was never called cannot have half-run.
    */
   unsettledCount: number;
+  /** Complete review queue, independent of the bounded operation history. */
+  pendingOperations: Array<{ id: string; tool: string; status: string }>;
   /** Does this turn need the operator to acknowledge it? */
   needsAcknowledgement: boolean;
   operations: Array<{ tool: string; status: string; exitCode?: number }>;
@@ -83,15 +85,25 @@ export function listRecoveryTurns(databasePath: string): RecoveryTurn[] {
   try {
     const exists = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_turn_checkpoints'").get();
     if (!exists) return [];
-    const turns = db.prepare(
-      "SELECT id, session_id AS sessionId, status, updated_at AS updatedAt, length(CAST(partial_text AS BLOB)) AS partialBytes, partial_truncated AS partialTruncated FROM operator_turn_checkpoints WHERE status IN ('running','interrupted','blocked','abandoned') ORDER BY updated_at DESC LIMIT 100",
-    ).all() as Array<Omit<RecoveryTurn, 'operations' | 'unsettledCount' | 'needsAcknowledgement'>>;
-    const operationsExist = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operator_tool_operations'").get();
-    const columns = operationsExist ? db.pragma('table_info(operator_tool_operations)') as Array<{ name: string }> : [];
-    if (!columns.some((column) => column.name === 'turn_id')) {
-      return turns.map((turn) => ({ ...turn, partialTruncated: Boolean(turn.partialTruncated), unsettledCount: 0, needsAcknowledgement: false, operations: [] }));
+    db.exec('BEGIN');
+    const columns = db.pragma('table_info(operator_tool_operations)') as Array<{ name: string }>;
+    const linked = columns.some((column) => column.name === 'turn_id');
+    const unreviewed = columns.some((column) => column.name === 'reviewed_at') ? ' AND reviewed_at IS NULL' : '';
+    const pending = `status IN ('started','unknown')${unreviewed}`;
+    const eligible = "status IN ('running','interrupted','blocked','abandoned')";
+    const turns = db.prepare(`
+      SELECT id, session_id AS sessionId, status, updated_at AS updatedAt,
+             length(CAST(partial_text AS BLOB)) AS partialBytes, partial_truncated AS partialTruncated
+      FROM operator_turn_checkpoints AS t
+      WHERE ${eligible} AND (
+        id IN (SELECT id FROM operator_turn_checkpoints WHERE ${eligible} ORDER BY updated_at DESC, id LIMIT 100)
+        ${linked ? `OR EXISTS (SELECT 1 FROM operator_tool_operations WHERE turn_id=t.id AND session_id=t.session_id AND ${pending})` : ''}
+      )
+      ORDER BY updated_at DESC, id
+    `).all() as Array<Omit<RecoveryTurn, 'operations' | 'pendingOperations' | 'unsettledCount' | 'needsAcknowledgement'>>;
+    if (!linked) {
+      return turns.map((turn) => ({ ...turn, partialTruncated: Boolean(turn.partialTruncated), unsettledCount: 0, needsAcknowledgement: false, operations: [], pendingOperations: [] }));
     }
-    const hasReviewedAt = columns.some((column) => column.name === 'reviewed_at');
     const query = db.prepare('SELECT tool_name AS tool, status, result_summary AS summary FROM operator_tool_operations WHERE turn_id=? AND session_id=? ORDER BY created_at ASC LIMIT 100');
     // The same predicate the Rust arm uses (`list_recovery_turns` in
     // crates/memphis-operator/src/chat_session.rs): an operation that was
@@ -99,12 +111,15 @@ export function listRecoveryTurns(databasePath: string): RecoveryTurn[] {
     // half-applied side effect. A turn that failed without dispatching a
     // tool has nothing outstanding to acknowledge.
     const unsettledQuery = db.prepare(
-      `SELECT COUNT(*) AS n FROM operator_tool_operations op WHERE op.turn_id=? AND op.session_id=? AND op.status IN ('started','unknown') ${hasReviewedAt ? 'AND op.reviewed_at IS NULL' : ''}`,
+      `SELECT id, tool_name AS tool, status FROM operator_tool_operations
+       WHERE turn_id=? AND session_id=? AND ${pending} ORDER BY created_at, id`,
     );
     return turns.map((turn) => {
-      const unsettledCount = Number((unsettledQuery.get(turn.id, turn.sessionId) as { n: number }).n);
+      const pendingOperations = unsettledQuery.all(turn.id, turn.sessionId) as RecoveryTurn['pendingOperations'];
+      const unsettledCount = pendingOperations.length;
       return {
         ...turn, partialTruncated: Boolean(turn.partialTruncated),
+        pendingOperations,
         unsettledCount,
         needsAcknowledgement: unsettledCount > 0,
         operations: (query.all(turn.id, turn.sessionId) as Array<{ tool: string; status: string; summary: string | null }>).map((op) => {

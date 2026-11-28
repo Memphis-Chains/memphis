@@ -6,6 +6,7 @@
     "tools/training/check-preflight-runtime.ts",
     "scripts/quarterly-exit-test-q2.mjs",
     "scripts/quarterly-mv2-fixture.mjs",
+    "scripts/mutation-gate.mts",
     "src/mcp/server.ts",
     "scripts/set-release-version.mjs",
     "scripts/recover-vault-init.mjs",
