@@ -15,6 +15,25 @@ import { expect, it } from 'vitest';
 
 const runner = fileURLToPath(new URL('../../scripts/protect-test-env.mjs', import.meta.url));
 
+it('allows a journal-only source checkout and guards an explicitly configured missing file', () => {
+  const root = mkdtempSync(join(tmpdir(), 'journal-only-'));
+  mkdirSync(join(root, 'scripts'));
+  mkdirSync(join(root, '.env.transactions'));
+  const script = join(root, 'scripts', 'protect-test-env.mjs');
+  copyFileSync(runner, script);
+  const args = [script, process.execPath, '-e', ''];
+  const env = { ...process.env };
+  delete env.MEMPHIS_RUNTIME_ROOT;
+  delete env.MEMPHIS_ENV_FILE;
+  const source = spawnSync(process.execPath, args, { cwd: root, env, encoding: 'utf8' });
+  expect(source.status, source.stderr).toBe(0);
+  env.MEMPHIS_ENV_FILE = join(root, '.env');
+  const configured = spawnSync(process.execPath, args, { cwd: root, env, encoding: 'utf8' });
+  expect(configured.status).toBe(1);
+  expect(configured.stderr).toContain('Installed dotenv is missing');
+  expect(existsSync(env.MEMPHIS_ENV_FILE)).toBe(false);
+});
+
 it('protects the installed file from a child shell and permits writes to the fixture', () => {
   const root = mkdtempSync(join(tmpdir(), 'installed-env-'));
   mkdirSync(join(root, 'scripts'));

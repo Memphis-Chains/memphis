@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL, URL } from 'node:url';
 const checkout = fileURLToPath(new URL('../', import.meta.url));
 
 function installedFiles() {
-  const roots = [checkout];
+  const checkoutEnv = resolve(checkout, '.env');
+  const configured = new Set();
   if (existsSync(join(checkout, '.git'))) {
     // Git hooks may export paths to a different repository.
     const gitEnv = { ...process.env };
@@ -23,17 +24,19 @@ function installedFiles() {
     );
     const primary = worktrees.split('\0\0', 1)[0].split('\0');
     if (!primary.includes('bare') && primary[0].startsWith('worktree ')) {
-      roots.push(primary[0].slice('worktree '.length));
+      const primaryEnv = resolve(primary[0].slice('worktree '.length), '.env');
+      if (primaryEnv !== checkoutEnv) configured.add(primaryEnv);
     }
   }
-  if (process.env.MEMPHIS_RUNTIME_ROOT) roots.push(process.env.MEMPHIS_RUNTIME_ROOT);
-  const candidates = roots.map((root) => resolve(root, '.env'));
-  if (process.env.MEMPHIS_ENV_FILE) candidates.push(resolve(process.env.MEMPHIS_ENV_FILE));
+  if (process.env.MEMPHIS_RUNTIME_ROOT)
+    configured.add(resolve(process.env.MEMPHIS_RUNTIME_ROOT, '.env'));
+  if (process.env.MEMPHIS_ENV_FILE) configured.add(resolve(process.env.MEMPHIS_ENV_FILE));
   const paths = new Set();
-  for (const name of candidates) {
+  for (const name of new Set([checkoutEnv, ...configured])) {
     const stat = lstatSync(name, { throwIfNoEntry: false });
     if (!stat) {
-      if (existsSync(name + '.transactions'))
+      // Reading configuration creates a journal even in a fresh source checkout.
+      if (configured.has(name) && existsSync(name + '.transactions'))
         throw new Error('Installed dotenv is missing. Restore it before running tests.');
       continue;
     }
