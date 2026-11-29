@@ -1,9 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 import {
   extractInboundText,
   registerTelegramPresenceMiddleware,
 } from '../../src/gateway/channels/telegram-presence.js';
+
+// The inbound logger reads this flag when its module loads. This test
+// captures the log itself, including when the surrounding suite runs quietly.
+vi.hoisted(() => vi.stubEnv('MEMPHIS_QUIET_TEST_LOGS', '0'));
+afterAll(() => vi.unstubAllEnvs());
 
 /**
  * The inbound log has to show WHAT the operator wrote.
