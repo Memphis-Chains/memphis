@@ -24,6 +24,12 @@ const log = createLogger('info', 'json', { component: 'telegram.turn' });
 function describeTurnError(error: unknown): { category: string; reply: string } {
   const message = error instanceof Error ? error.message : String(error);
   const partial = ' Część działań mogła już zostać wykonana — sprawdź je przed ponowieniem.';
+  if (error instanceof Error && 'code' in error && error.code === 'CODEX_NO_CREDITS') {
+    return {
+      category: 'no-credits',
+      reply: 'Na koncie Codex zabrakło kredytów. Sprawdź saldo przed ponowieniem.' + partial,
+    };
+  }
   if (/rate.?limit|too many requests|\b429\b/i.test(message)) {
     return {
       category: 'rate-limit',
