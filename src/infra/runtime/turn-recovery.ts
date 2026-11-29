@@ -53,7 +53,11 @@ export function listLegacyOperations(databasePath: string): LegacyOperation[] {
     const clauses = ["status IN ('started','unknown')"];
     if (has('turn_id')) clauses.push('turn_id IS NULL');
     if (has('reviewed_at')) clauses.push('reviewed_at IS NULL');
-    return db.prepare(`SELECT id, session_id AS sessionId, tool_name AS tool, status FROM operator_tool_operations WHERE ${clauses.join(' AND ')} ORDER BY created_at DESC LIMIT 100`).all() as LegacyOperation[];
+    return db.prepare(`
+      SELECT id, session_id AS sessionId, tool_name AS tool, status
+      FROM operator_tool_operations WHERE ${clauses.join(' AND ')}
+      ORDER BY created_at DESC, id
+    `).all() as LegacyOperation[];
   } finally { db.close(); }
 }
 

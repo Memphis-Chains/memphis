@@ -109,6 +109,21 @@ describe('interrupted turn recovery', () => {
     }
   });
 
+  it('lists every unresolved operation from before turn IDs were recorded', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'memphis-legacy-queue-')), 'state.db');
+    const db = new Database(file);
+    db.exec('CREATE TABLE operator_tool_operations (id TEXT PRIMARY KEY, session_id TEXT, tool_name TEXT, status TEXT, created_at TEXT)');
+    const insert = db.prepare("INSERT INTO operator_tool_operations VALUES (?, 'session', 'test-tool', ?, '2026-11-07')");
+    const ids = Array.from({ length: 101 }, (_, index) => 'op-' + String(index).padStart(3, '0'));
+    try {
+      for (const id of [...ids].reverse()) insert.run(id, 'unknown');
+      insert.run('settled', 'completed');
+    } finally {
+      db.close();
+    }
+    expect(listLegacyOperations(file).map((operation) => operation.id)).toEqual(ids);
+  });
+
   it('reviews a legacy unknown outcome without pretending its effect is known', () => {
     const file = fixture();
     const db = new Database(file);
