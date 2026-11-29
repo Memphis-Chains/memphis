@@ -23,7 +23,9 @@ describe('rc drill fresh-env contract', () => {
       './scripts/rc-drill-fresh-env.sh',
     );
     expect(pkg.scripts?.['ops:rc-drill:fresh-env']).toBe('./scripts/rc-drill-fresh-env.sh');
-    expect(pkg.scripts?.['test:rust']).toBe('./scripts/run-rust.sh test --workspace');
+    expect(pkg.scripts?.['test:rust']).toBe(
+      'node scripts/protect-test-env.mjs ./scripts/run-rust.sh test --workspace',
+    );
     expect(releaseSmoke).toContain('ops:rc-drill:fresh-env');
     expect(releaseSmoke).toContain('npm run -s test:rust');
 
