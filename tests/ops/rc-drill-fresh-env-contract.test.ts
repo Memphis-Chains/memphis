@@ -28,6 +28,7 @@ describe('rc drill fresh-env contract', () => {
     );
     expect(releaseSmoke).toContain('ops:rc-drill:fresh-env');
     expect(releaseSmoke).toContain('npm run -s test:rust');
+    expect(releaseSmoke).toContain('npm run -s test:ts --');
 
     expect(freshEnvScript).toContain('env_args=(');
     expect(freshEnvScript).toContain('  -i');

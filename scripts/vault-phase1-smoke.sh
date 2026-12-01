@@ -15,11 +15,11 @@ fi
 
 STEP "Rust workspace tests"
 if command -v cargo >/dev/null 2>&1; then
-  cargo test --workspace >/tmp/mv4-vault-cargo-test.out 2>&1 || {
+  npm run -s test:rust >/tmp/mv4-vault-cargo-test.out 2>&1 || {
     cat /tmp/mv4-vault-cargo-test.out
-    FAIL "cargo test --workspace"
+    FAIL "npm run test:rust"
   }
-  PASS "cargo test --workspace"
+  PASS "npm run test:rust"
 else
   FAIL "cargo not found"
 fi

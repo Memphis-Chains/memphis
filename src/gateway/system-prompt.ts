@@ -1726,7 +1726,7 @@ Self-modification (you can improve your own code):
   every other shell task — but not for creating or editing repo files
   (see <safety_invariants>).
 - Build: npm run build, npm run typecheck, npm run lint
-- Test: npm run test:ts, npx vitest run tests/path/to/file.test.ts
+- Test: npm run test:ts, npm run test:ts -- tests/path/to/file.test.ts
 - Commit locally: git add + git commit (conventional commits: feat/fix/refactor)
 - Agent does not run git push. Remote merges require explicit human
   review + push by the repo owner — no auto-push on the release path.

@@ -15,6 +15,16 @@ import { expect, it } from 'vitest';
 
 const runner = fileURLToPath(new URL('../../scripts/protect-test-env.mjs', import.meta.url));
 
+it.each(['drill:backup-restore', 'test:ops-artifacts', 'test:chaos'])(
+  'routes the %s npm command through the protected TypeScript runner',
+  (script) => {
+    const manifest = JSON.parse(
+      readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+    );
+    expect(manifest.scripts[script]).toMatch(/^npm run -s test:ts -- /);
+  },
+);
+
 it('allows a journal-only source checkout and guards an explicitly configured missing file', () => {
   const root = mkdtempSync(join(tmpdir(), 'journal-only-'));
   mkdirSync(join(root, 'scripts'));

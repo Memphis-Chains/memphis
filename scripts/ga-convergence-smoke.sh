@@ -4,10 +4,10 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-./scripts/smoke-test.sh
+npm run -s test:smoke
 ./scripts/smoke-tui.sh
 
-npx vitest run \
+npm run -s test:ts -- \
   tests/ops/matrix-pilot-docs-contract.test.ts \
   tests/unit/cli.vault.test.ts \
   tests/unit/cli.health.test.ts \

@@ -120,6 +120,22 @@ describe('deploy pipeline', () => {
       success: true,
       snapshotId: 'snap-2',
     });
+    const runCommand = vi
+      .fn()
+      .mockReturnValueOnce({
+        ok: true,
+        command: 'npm run test:ts',
+        output: 'tests ok',
+        durationMs: 10,
+        exitCode: 0,
+      })
+      .mockReturnValueOnce({
+        ok: false,
+        command: 'npm run build',
+        output: 'build failed',
+        durationMs: 14,
+        exitCode: 1,
+      });
 
     const result = await runDeployPipeline(
       {
@@ -129,22 +145,7 @@ describe('deploy pipeline', () => {
       {
         runtimeRoot: '/repo',
         rawEnv: { ...process.env },
-        runCommand: vi
-          .fn()
-          .mockReturnValueOnce({
-            ok: true,
-            command: 'npx vitest run',
-            output: 'tests ok',
-            durationMs: 10,
-            exitCode: 0,
-          })
-          .mockReturnValueOnce({
-            ok: false,
-            command: 'npm run build',
-            output: 'build failed',
-            durationMs: 14,
-            exitCode: 1,
-          }),
+        runCommand,
         createSnapshot: vi.fn().mockResolvedValue('snap-2'),
         rollbackSnapshot,
         getServiceStatus: vi.fn().mockReturnValue(serviceStatus()),
@@ -154,6 +155,7 @@ describe('deploy pipeline', () => {
 
     expect(result.success).toBe(false);
     expect(result.error).toBe('build failed');
+    expect(runCommand).toHaveBeenNthCalledWith(1, 'npm run test:ts', '/repo', expect.any(Object));
     expect(result.rollback).toMatchObject({
       attempted: true,
       snapshotId: 'snap-2',
@@ -199,7 +201,7 @@ describe('deploy pipeline', () => {
           .fn()
           .mockReturnValueOnce({
             ok: true,
-            command: 'npx vitest run',
+            command: 'npm run test:ts',
             output: 'tests ok',
             durationMs: 8,
             exitCode: 0,

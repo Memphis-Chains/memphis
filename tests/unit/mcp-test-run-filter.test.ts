@@ -1,6 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { execFileSync } from 'node:child_process';
+
+import { describe, expect, it, vi } from 'vitest';
 
 import { runMemphisTest } from '../../src/mcp/tools/test-run.js';
+
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn() }));
 
 /**
  * Regression net for #137: memphis_test.filter was pushed raw into the
@@ -35,19 +39,16 @@ describe('memphis_test filter validation (#137)', () => {
     expect(result.error).toMatch(/flags are not allowed/);
   });
 
-  // Sanity: allowed characters in a real test-name pattern should still
-  // pass validation — we stop before actually running vitest because the
-  // test runner itself is out of scope for this unit.
-  it('accepts alphanumeric test-name pattern (does not reject at validation)', () => {
-    // We can't easily run vitest inside vitest; we verify the validator
-    // didn't reject by ensuring the error message is absent from the
-    // first 200ms of execution. Keeping the assertion narrow.
-    const result = runMemphisTest({ suite: 'ts', filter: 'my-test_name' });
-    // Either it ran (passed or failed based on tests) OR it's an actual
-    // test-gate failure — but NOT a validation rejection.
-    if (result.error !== undefined) {
-      expect(result.error).not.toMatch(/must be a plain test-name pattern/);
-      expect(result.error).not.toMatch(/flags are not allowed/);
-    }
-  }, 60000);
+  it('passes a test path to the protected npm runner', () => {
+    vi.mocked(execFileSync).mockReturnValue('tests passed');
+    const filter = 'tests/unit/my-test_name.test.ts';
+    const result = runMemphisTest({ suite: 'ts', filter });
+
+    expect(result.passed).toBe(true);
+    expect(execFileSync).toHaveBeenCalledWith(
+      'npm',
+      ['run', 'test:ts', '--', filter],
+      expect.any(Object),
+    );
+  });
 });

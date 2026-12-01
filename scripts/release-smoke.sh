@@ -19,7 +19,7 @@ fi
 npm run -s lint
 npm run -s typecheck
 npm run -s test:rust
-npx vitest run \
+npm run -s test:ts -- \
   tests/unit/rust-tui-launcher.test.ts \
   tests/unit/cli.completion.test.ts \
   tests/unit/first-run-plan.test.ts \

@@ -23,8 +23,8 @@ export default defineConfig({
     // the whole class of leaks into one removable place instead of 140
     // per-file cleanups that every new test would undo.
     //
-    // The directory carries the run's pid, so two concurrent runs never
-    // share one and neither can delete the other's fixtures. It lives in
+    // The directory carries the run's PID and its PID namespace on Linux,
+    // so concurrent runs cannot delete each other's fixtures. It lives in
     // the system temp dir, not in the repository: a fixture under the run
     // root is walked upwards by resolveInstallRoot, and from inside a
     // Memphis checkout that walk finds the checkout.
