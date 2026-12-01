@@ -14,6 +14,36 @@ lost and nothing else holds it, the vault is unreadable — and no backup on
 this host can help, because `scripts/backup-exclude-policy.json` excludes
 `.env` from every archive on purpose.
 
+## Verify the off-host recovery copy
+
+On a trusted recovery machine, use the encrypted `vault-state.json` and
+`vault-entries.json` from the same backup. Keep the pepper in the operator's
+password manager, separately from those files. From a checkout with the
+native bridge built, run this in a private terminal (the November 26 inventory
+contains 17 entries):
+
+```bash
+node --import tsx scripts/verify-vault-recovery.mts /path/to/encrypted-backup 17
+```
+
+Enter the pepper from the password manager at the hidden prompt. The command
+works on temporary copies, requires an encrypted v2 state and decrypts each
+stored entry. Success prints the verified count. Record the date and count.
+
+## Run the forbidden-path regression
+
+```bash
+npm run test:ts -- tests/unit/forbidden-paths.test.ts tests/ops/protected-test-env.test.ts
+```
+
+The staging test creates a disposable Git repository and exercises the actual
+gate. On an installed checkout the npm test commands protect the configured
+dotenv, including the primary checkout when using a linked worktree. On Linux
+this requires bubblewrap. To run a manual check with the same protection,
+launch it with `node scripts/protect-test-env.mjs <command> [args...]`.
+The protection applies to the launched process and its children. Operator
+configuration commands still run in their usual shell.
+
 ## Order of operations
 
 Do these in this order. The first two are the ones that cannot be undone

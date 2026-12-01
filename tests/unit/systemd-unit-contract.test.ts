@@ -69,6 +69,12 @@ describe('systemd unit contract — the corpus', () => {
 });
 
 describe('systemd unit contract — the unit the generator writes', () => {
+  it('puts the per-user npm bin on the shipped service search path', () => {
+    const unit = readFileSync(join(REPO_ROOT, 'scripts/systemd/memphis.service'), 'utf8');
+    const path = unit.split('\n').find(line => line.startsWith('Environment=PATH='));
+    expect(path?.split(':')).toContain('%h/.local/share/npm-global/bin');
+  });
+
   it('the generated unit satisfies every rule', () => {
     const generated = buildUserServiceUnit(REPO_ROOT, {
       HOME: process.env.HOME ?? '',

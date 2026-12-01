@@ -62,7 +62,7 @@ TimeoutStopSec=45
 EnvironmentFile=%h/memphis/.env
 Environment=HOME=%h
 Environment=NODE_ENV=development
-Environment=PATH=/usr/bin:%h/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+Environment=PATH=/usr/bin:%h/.cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:%h/.local/bin:%h/.local/share/npm-global/bin
 
 [Install]
 WantedBy=default.target

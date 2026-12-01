@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { statSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 import { realTmpdir } from './tmpdir.js';
 
@@ -11,9 +12,6 @@ import { realTmpdir } from './tmpdir.js';
  */
 export const TEST_TMP_ROOT_ENV = 'MEPHIS_TEST_TMP_ROOT';
 
-/** The run directory carries the pid of the process that created it. */
-const RUN_DIR_PATTERN = /memphis-test-run-(\d+)$/;
-
 export type TestTmpRoot = {
   /** The directory this run puts its fixtures in. */
   root: string;
@@ -23,20 +21,6 @@ export type TestTmpRoot = {
    */
   owned: boolean;
 };
-
-/**
- * Does this directory belong to the given process?
- *
- * Ownership is read from the pid in the directory name, not from "was the
- * environment variable already set". The Vitest config sets that variable
- * before the global setup file is loaded, so an "already set" check would
- * make the top-level run believe it had inherited its own directory and
- * never clean it up. The pid is the same answer whichever module asks
- * first.
- */
-function isOwnedBy(root: string, pid: number): boolean {
-  return RUN_DIR_PATTERN.exec(root)?.[1] === String(pid);
-}
 
 /**
  * Resolve the temporary root for a test run.
@@ -58,16 +42,28 @@ function isOwnedBy(root: string, pid: number): boolean {
  * where the test expects the discovery to miss. Two tests depend on that
  * miss — install-root and service.command.
  */
-export function resolveTestTmpRoot(inherited: string | undefined, pid: number): TestTmpRoot {
+export function resolveTestTmpRoot(
+  inherited: string | undefined,
+  pid: number,
+  pidNamespace?: number,
+): TestTmpRoot {
+  const owner = pidNamespace === undefined ? String(pid) : `${pidNamespace}-${pid}`;
+  const name = `memphis-test-run-${owner}`;
   const trimmed = inherited?.trim();
   if (trimmed) {
-    // Inherited from an enclosing run: use it, but only its owner removes it.
-    return { root: trimmed, owned: isOwnedBy(trimmed, pid) };
+    // The Vitest config publishes even its own root before global setup loads.
+    return { root: trimmed, owned: basename(trimmed) === name };
   }
-  return { root: join(realTmpdir(), `memphis-test-run-${pid}`), owned: true };
+  return { root: join(realTmpdir(), name), owned: true };
 }
 
-const resolved = resolveTestTmpRoot(process.env[TEST_TMP_ROOT_ENV], process.pid);
+// Bubblewrap gives each protected run a separate PID namespace. Concurrent
+// runners can have the same PID and share the host's temporary filesystem.
+const pidNamespace =
+  process.platform === 'linux'
+    ? statSync('/proc/self/ns/pid', { throwIfNoEntry: false })?.ino
+    : undefined;
+const resolved = resolveTestTmpRoot(process.env[TEST_TMP_ROOT_ENV], process.pid, pidNamespace);
 
 export const TEST_TMP_ROOT: string = resolved.root;
 export const TEST_TMP_ROOT_OWNED: boolean = resolved.owned;

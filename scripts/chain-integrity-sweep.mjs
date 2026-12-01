@@ -222,7 +222,9 @@ async function main() {
   let chains;
   try {
     const entries = await readdir(CHAINS_DIR, { withFileTypes: true });
-    chains = entries.filter((e) => e.isDirectory()).map((e) => e.name);
+    // Rotation stores archive bundles under .archives. The backup restore
+    // drill verifies archived history separately from the active sweep.
+    chains = entries.filter((e) => e.isDirectory() && e.name !== '.archives').map((e) => e.name);
   } catch (e) {
     console.error(JSON.stringify({ ok: false, stage: 'list_chains', err: e.message }));
     process.exit(2);

@@ -59,11 +59,11 @@ describe('the test run temporary directory', () => {
     expect(own.root).toContain('memphis-test-run-1234');
   });
 
-  it('is per run, so two concurrent runs never share it', () => {
-    // The root carries the pid of the process that started the run, not
-    // the worker's — the workers inherit it. Either way it is unique per
-    // run, which is what keeps two concurrent runs apart.
-    expect(TEST_TMP_ROOT).toMatch(/memphis-test-run-\d+$/);
-    expect(TEST_TMP_ROOT).not.toBe(TEST_TMP_ROOT.replace(/run-\d+$/, 'run-0'));
+  it('distinguishes concurrent runs with the same PID in separate namespaces', () => {
+    const first = resolveTestTmpRoot(undefined, 2, 100);
+    const second = resolveTestTmpRoot(undefined, 2, 101);
+    expect(first.root).not.toBe(second.root);
+    expect(resolveTestTmpRoot(first.root, 2, 100).owned).toBe(true);
+    expect(resolveTestTmpRoot(first.root, 2, 101).owned).toBe(false);
   });
 });

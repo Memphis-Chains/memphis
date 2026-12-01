@@ -6,6 +6,6 @@ cd "$ROOT_DIR"
 
 echo "[h4.4] gateway /exec hardening smoke"
 
-npx vitest run tests/unit/gateway.exec-policy.test.ts tests/integration/gateway.e2e.test.ts
+npm run -s test:ts -- tests/unit/gateway.exec-policy.test.ts tests/integration/gateway.e2e.test.ts
 
 echo "[h4.4] PASS"

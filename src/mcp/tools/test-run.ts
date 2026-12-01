@@ -12,7 +12,7 @@ import path from 'node:path';
 export type MemphisTestInput = {
   /** Which test suite to run: "all" | "ts" | "rust" | "lint" | "typecheck" */
   suite?: string;
-  /** Optional filter pattern for test files/names (vitest --run <filter>) */
+  /** Optional filter pattern for TypeScript test files. */
   filter?: string;
 };
 
@@ -29,7 +29,7 @@ const PROJECT_ROOT = path.join(os.homedir(), 'memphis');
 const SAFE_FILTER_RE = /^[A-Za-z0-9_.,/ -]+$/;
 
 const SUITES: Record<string, { command: string; args: string[] }> = {
-  ts: { command: 'npx', args: ['vitest', 'run'] },
+  ts: { command: 'npm', args: ['run', 'test:ts'] },
   rust: { command: 'npm', args: ['run', 'test:rust'] },
   lint: { command: 'npm', args: ['run', 'lint'] },
   typecheck: { command: 'npm', args: ['run', 'typecheck'] },
@@ -91,7 +91,7 @@ export function runMemphisTest(input: MemphisTestInput): MemphisTestOutput {
         error: `filter must be a plain test-name pattern (letters, digits, _.,/ -); flags are not allowed`,
       };
     }
-    args.push(input.filter);
+    args.push('--', input.filter);
   }
 
   try {

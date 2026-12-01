@@ -126,6 +126,22 @@ describe('chain sweep reports chain-shape anomalies', () => {
     expect(summary.chains_vanished).toEqual([]);
   });
 
+  it('sweeps the active chain when an archive root is present', () => {
+    const dir = sandbox();
+    writeBlock(join(dir, 'journal'), 1);
+    mkdirSync(join(dir, '.archives', 'journal'), { recursive: true });
+    writeFileSync(join(dir, '.archives', 'journal', 'archive.jsonl'), '{}\n');
+
+    const result = runSweep(dir);
+
+    expect(result.status).toBe(0);
+    expect(readSummary(result.stdout)).toMatchObject({
+      chains_scanned: 1,
+      chains_empty: [],
+      blocks_ok: 1,
+    });
+  });
+
   // Regression net for the 19:00 shape: an empty chain used to be
   // invisible, because `ok` depended only on parse failures.
   it('flags an empty chain directory as a shape anomaly (exit 3)', () => {

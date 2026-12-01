@@ -1,5 +1,6 @@
 import { mkdirSync, rmSync } from 'node:fs';
 
+import { requireProtectedTestEnv } from '../scripts/protect-test-env.mjs';
 import { TEST_TMP_ROOT, TEST_TMP_ROOT_OWNED } from './helpers/test-tmp-root.js';
 
 /**
@@ -28,6 +29,7 @@ import { TEST_TMP_ROOT, TEST_TMP_ROOT_OWNED } from './helpers/test-tmp-root.js';
  * with itself.
  */
 export function setup(): void {
+  requireProtectedTestEnv();
   mkdirSync(TEST_TMP_ROOT, { recursive: true });
 }
 

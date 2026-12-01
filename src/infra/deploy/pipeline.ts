@@ -111,7 +111,7 @@ const DEFAULT_TEST_SUITE: DeployTestSuite = 'ts';
 const DEFAULT_HTTP_TIMEOUT_MS = 2_500;
 
 const TEST_SUITE_COMMANDS: Record<DeployTestSuite, string> = {
-  ts: 'npx vitest run',
+  ts: 'npm run test:ts',
   rust: 'npm run test:rust',
   lint: 'npm run lint',
   typecheck: 'npm run typecheck',

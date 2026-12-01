@@ -11,6 +11,7 @@ import {
   createTelegramTurnGuard,
   registerTelegramTurnGuardMiddleware,
 } from '../../src/gateway/channels/telegram-turn-guard.js';
+import { CodexProviderError } from '../../src/providers/openai-codex/client.js';
 
 type UpdateHandler = (ctx: ReturnType<typeof context>) => Promise<void>;
 
@@ -116,6 +117,16 @@ describe('interactive Telegram turns', () => {
     expect(handler).toHaveBeenCalledTimes(1);
     finish();
     await Promise.resolve();
+  });
+
+  it('explains an exhausted Codex balance and warns about earlier actions', async () => {
+    const update = setup(vi.fn().mockRejectedValue(new CodexProviderError('CODEX_NO_CREDITS')));
+    const ctx = context('zadanie');
+    await update(ctx);
+    await vi.waitFor(() =>
+      expect(ctx.reply).toHaveBeenCalledWith(expect.stringContaining('zabrakło kredytów')),
+    );
+    expect(ctx.reply.mock.calls[0]?.[0]).toContain('Część działań mogła już zostać wykonana');
   });
 
   it('reports provider failure safely, releases the chat, and does not expose raw error text', async () => {

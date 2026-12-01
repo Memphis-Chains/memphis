@@ -109,6 +109,21 @@ describe('interrupted turn recovery', () => {
     }
   });
 
+  it('lists every unresolved operation from before turn IDs were recorded', () => {
+    const file = join(mkdtempSync(join(tmpdir(), 'memphis-legacy-queue-')), 'state.db');
+    const db = new Database(file);
+    db.exec('CREATE TABLE operator_tool_operations (id TEXT PRIMARY KEY, session_id TEXT, tool_name TEXT, status TEXT, created_at TEXT)');
+    const insert = db.prepare("INSERT INTO operator_tool_operations VALUES (?, 'session', 'test-tool', ?, '2026-11-07')");
+    const ids = Array.from({ length: 101 }, (_, index) => 'op-' + String(index).padStart(3, '0'));
+    try {
+      for (const id of [...ids].reverse()) insert.run(id, 'unknown');
+      insert.run('settled', 'completed');
+    } finally {
+      db.close();
+    }
+    expect(listLegacyOperations(file).map((operation) => operation.id)).toEqual(ids);
+  });
+
   it('reviews a legacy unknown outcome without pretending its effect is known', () => {
     const file = fixture();
     const db = new Database(file);
@@ -184,6 +199,24 @@ describe('the recovery list asks for a decision only where there is one', () => 
     ]));
     expect(turns[0].unsettledCount).toBe(0);
     expect(turns[0].needsAcknowledgement).toBe(false);
+  });
+
+  it('includes unresolved work beyond both history limits', () => {
+    const file = fixtureWithOperations([]);
+    const db = new Database(file);
+    const addTurn = db.prepare("INSERT INTO operator_turn_checkpoints VALUES (?, 'other', 'interrupted', '[]', '', 0, '2026-11-08')");
+    const addOp = db.prepare("INSERT INTO operator_tool_operations VALUES (?, 'session', ?, 'test-tool', ?, NULL, ?, NULL)");
+    for (let i = 0; i < 105; i++) {
+      addTurn.run('newer-' + i);
+      addOp.run('completed-' + i, ID, 'completed', '2026-11-07');
+    }
+    addOp.run('pending', ID, 'unknown', '2026-11-08');
+    db.close();
+    const turns = listRecoveryTurns(file);
+    expect(turns).toHaveLength(101);
+    expect(turns.find(turn => turn.id === ID)?.pendingOperations).toEqual([
+      { id: 'pending', tool: 'test-tool', status: 'unknown' },
+    ]);
   });
 
   it('counts a started operation as unsettled', () => {
