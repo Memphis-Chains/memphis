@@ -77,7 +77,7 @@
     <div class="wrap bar">
       <a class="brand" href="/"><img src="logo_oswobodzeni_icon.png" alt="" width="32" height="32">Memphis · Oswobodzeni</a>
       <nav aria-label="Na tej stronie">
-        <a href="#kierunek">Kierunek</a><a href="#kod">Stan kodu</a><a href="#plany">Etapy</a><a href="#historia">Historia</a>
+        <a href="#kierunek">Kierunek</a><a href="#kod">Stan kodu</a><a href="#pilotaz-iphone">Pilotaż iPhone’a</a><a href="#plany">Etapy</a><a href="#historia">Historia</a>
       </nav>
     </div>
   </header>
@@ -85,7 +85,7 @@
     <div class="hero">
       <h1>Roadmapa Memphisa</h1>
       <p>Komputer z Memphisem ma umieć „wykluć” aplikację na telefon swojego właściciela. Wybierasz, do czego ma Ci służyć, i dostajesz jej kod u siebie.</p>
-      <span class="stamp">Aktualizacja <time datetime="2026-11-22">22 listopada 2026</time> · Generator aplikacji i parowanie telefonu są na etapie projektu · Jedna umowa narzędzi po obu stronach — opisana niżej.</span>
+      <span class="stamp">Aktualizacja <time datetime="2026-12-01">1 grudnia 2026</time> · Plan prywatnego pilotażu na iPhonie · Generator aplikacji i parowanie telefonu są na etapie projektu.</span>
     </div>
 
     <section id="kierunek" aria-labelledby="kierunek-tytul">
@@ -147,6 +147,35 @@
           <div class="refs"><a href="https://github.com/Memphis-Chains/memphis/blob/00351eaf6252f4471fbbdcd7591c32c86f384c88/tests/unit/cli-command-usage.test.ts">Bramka pomocy</a><a href="https://github.com/Memphis-Chains/memphis/blob/00351eaf6252f4471fbbdcd7591c32c86f384c88/tests/unit/backup-clean-cli-tag.test.ts">Bramka zakresu czyszczenia</a><a href="https://github.com/Memphis-Chains/memphis/blob/00351eaf6252f4471fbbdcd7591c32c86f384c88/scripts/backup-manifest.mjs">Wspólny indeks archiwów</a><a href="https://github.com/Memphis-Chains/memphis/blob/00351eaf6252f4471fbbdcd7591c32c86f384c88/tests/unit/backup-manifest-contract.test.ts">Bramka kontraktu indeksu</a></div>
         </article>
       </div>
+    </section>
+
+    <section id="pilotaz-iphone" aria-labelledby="pilotaz-iphone-tytul">
+      <p class="eyebrow">Plan pilotażu</p>
+      <h2 id="pilotaz-iphone-tytul">Memphis na iPhone’a</h2>
+      <p class="intro">Pierwsze wydanie w Tauri 2 obejmie jeden iPhone z iOS 16.0 w sieci lokalnej. Aplikacja otworzy przez SSH ten sam kokpit <code>memphis tui</code>, który działa na komputerze właściciela. Kokpit obsłuży narzędzia, uprawnienia i potwierdzenia operacji chronionych.</p>
+      <ol class="steps">
+        <li>
+          <h3>Sesja na komputerze</h3>
+          <p>Memphis TUI będzie działał w nazwanej sesji <code>tmux</code>. Komputer i aplikacja będą mogły dołączyć do tej sesji.</p>
+          <p class="accept"><strong>Warunek odbioru</strong> Po zerwaniu Wi-Fi telefon wraca do tej samej sesji. Polecenie uruchomione przed rozłączeniem wykonuje się raz.</p>
+        </li>
+        <li>
+          <h3>Parowanie i cofnięcie dostępu</h3>
+          <p>iPhone utworzy klucz SSH i zachowa klucz prywatny w Keychain. Właściciel zatwierdzi klucz publiczny urządzenia na komputerze, a aplikacja zweryfikuje tożsamość serwera po odcisku klucza.</p>
+          <p class="accept"><strong>Warunek odbioru</strong> Cofnięcie dostępu na komputerze kończy aktywne połączenie telefonu i blokuje ponowne logowanie tym kluczem.</p>
+        </li>
+        <li>
+          <h3>Terminal w Tauri</h3>
+          <p>Aplikacja pokaże stan połączenia i terminal z klawiszami <kbd>Esc</kbd>, <kbd>Ctrl</kbd> i strzałkami. Rust obsłuży połączenie SSH i przesyłanie danych terminala.</p>
+          <p class="accept"><strong>Warunek odbioru</strong> Operator używa funkcji kokpitu na iPhonie z takimi samymi zasadami dostępu jak na komputerze.</p>
+        </li>
+        <li>
+          <h3>Podpisanie i odbiór na iPhonie</h3>
+          <p>Podpiszemy pilotaż na Macu z Xcode obsługującym fizyczne urządzenia z iOS 16.0.</p>
+          <p class="accept"><strong>Warunek odbioru</strong> Na fizycznym iPhonie działają <code>/status</code>, wznowienie sesji i cofnięcie klucza. Podpisana aktualizacja zachowuje parowanie z komputerem.</p>
+          <div class="refs"><a href="https://v2.tauri.app/start/prerequisites/#ios">Wymagania Tauri dla iOS</a><a href="https://developer.apple.com/xcode/system-requirements">Obsługiwane urządzenia w Xcode</a></div>
+        </li>
+      </ol>
     </section>
 
     <section id="plany" aria-labelledby="plany-tytul">
