@@ -3,7 +3,7 @@
 **Skill version:** 0.1.0
 **Tier:** 0 (no vault, no passphrase)
 **Pattern type:** pre-flight guard + cron integrity + audit log (combo)
-**Audience:** all Memphis agents (memphis-tui, minimax-code, future peers)
+**Audience:** Memphis operators and coding agents working on the host
 
 ## Purpose
 

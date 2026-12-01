@@ -66,9 +66,9 @@ When you add a new doc that supersedes an old one:
 4. **[operator/SLO.md](operator/SLO.md)** — operational targets
 5. **[operator/TROUBLESHOOTING.md](operator/TROUBLESHOOTING.md)** — common issues
 
-## Quick reference: "I'm integrating Memphis with mcode / MiniMax"
+## September 2026 agent integration proposals
 
-1. **[partnerships/2026-09-26-memphis-collective-plus-partnership.md](issues/2026-09-26-memphis-collective-plus-partnership.md)** — current proposal (open as GitHub issue on MiniMax-AI/minimax-code)
+1. **[Original integration and partnership proposal](issues/2026-09-26-memphis-collective-plus-partnership.md)** — September 2026 draft
 2. **[briefs/BRIEF-001-MCODE-THREE-WAY-COMM.md](briefs/BRIEF-001-MCODE-THREE-WAY-COMM.md)** — original brief
 3. **[briefs/BRIEF-002-MCODE-REWORK-AGENTS-PERMISSION.md](briefs/BRIEF-002-MCODE-REWORK-AGENTS-PERMISSION.md)** — follow-up brief
 

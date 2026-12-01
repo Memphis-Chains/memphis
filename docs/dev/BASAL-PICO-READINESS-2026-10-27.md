@@ -116,8 +116,8 @@ order. Score objects therefore require explicit ordinal keys 0..n-1 on both
 surfaces; the Node array form maps descriptions to those positions. Named score
 objects without explicit ranks are rejected rather than silently reordered.
 Shared cases reject both insertion orders of ambiguous named keys. Workspace
-serialization and its persisted-data contract remain untouched. Protected Rust edits require the
-canonical manifest's conscious operator authorization and mcode workflow.
+serialization and its persisted-data contract remain untouched. The host
+manifest requires explicit Tier 2 operator authorization for protected Rust edits.
 
 The shared synthetic fixture yields the same accept/reject and advisory-auto
 verdicts in Node and Rust. Local verification passed 196 native unit tests plus

@@ -24,8 +24,7 @@
 #         `halt_rm FILE` instead of `rm FILE`) — RELIABLE block
 #   - For most cases, mode (1) is sufficient because the user sees the BLOCK
 #     message and is expected to abort manually (Ctrl-C or `false`).
-#   - For automated agents (memphis-tui, mcode), they should check exit code of
-#     `halt_rm` and abort on failure.
+#   - Coding agents should check the exit code of `halt_rm` and stop on failure.
 
 _halt_guard() {
     local cmd_line="$1"
