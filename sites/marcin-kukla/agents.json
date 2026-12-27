@@ -5,7 +5,7 @@
     "Wodzu"
   ],
   "url": "https://marcin-kukla.pl/",
-  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims. Oferta główna (live od 2026-12-27): AI w małej firmie bez informatyka — szkolenie na miejscu (2 000 zł pół dnia / 4 000 zł pełny dzień netto), wdrożenie od 8 000 zł netto i opieka 1 500 zł/mies. netto dla firm w powiecie suskim; abonament na modele (100–500 zł/mies.) płaci się producentowi.",
+  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims. Oferta główna (live od 2026-12-27): AI w małej firmie bez informatyka — szkolenie na miejscu (1 500 zł pół dnia / 3 000 zł pełny dzień netto), wdrożenie od 8 000 zł netto i opieka 1 500 zł/mies. netto dla firm w powiecie suskim; abonament na modele (100–500 zł/mies.) płaci się producentowi.",
   "language": [
     "pl"
   ],
@@ -109,8 +109,8 @@
         "paid_to": "model provider (ChatGPT/OpenAI, Claude/Anthropic, any)"
       },
       "services_pln_net": {
-        "szkolenie_pol_dnia": 2000,
-        "szkolenie_pelny_dzien": 4000,
+        "szkolenie_pol_dnia": 1500,
+        "szkolenie_pelny_dzien": 3000,
         "wdrozenie_od": 8000,
         "opieka_miesieczna": 1500
       },
@@ -123,7 +123,8 @@
         "krótkie filmy",
         "zestaw filmów szkoleniowych",
         "kurs online na żywo (12 tygodni)"
-      ]
+      ],
+      "theme": "dark"
     }
   },
   "legal_entity": {
