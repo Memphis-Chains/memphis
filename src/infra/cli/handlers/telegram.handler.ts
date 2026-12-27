@@ -75,6 +75,12 @@ async function handleTelegramSend(context: CliContext): Promise<boolean> {
     fetchImpl: fetch,
   });
   print(result, json);
+  // A send that did not happen must not exit 0. The cron scripts
+  // (pobudka.sh, monday-admin.sh, tuesday-code.sh) decide delivery by this
+  // exit code; with `ok: false` exiting 0 they logged "digest delivered"
+  // for every failed send — measured 2026-11-23..2026-12-27 (35 days),
+  // while the chat id was missing from .env.
+  if (!result.ok) process.exitCode = 1;
   return true;
 }
 

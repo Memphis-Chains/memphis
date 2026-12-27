@@ -33,18 +33,26 @@ for u in \
   "https://memphis-v5.pl/demo/" \
   "https://memphis-v5.pl/panel/admin/login" \
   "https://memphis-v5.pl/llms.txt" \
-  "https://memphis-v5.pl/security.txt" ; do
+  "https://memphis-v5.pl/.well-known/security.txt" ; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 12 "$u" 2>/dev/null || echo "ERR")
   if [ "$code" = "200" ]; then printf 'OK   %s\n' "$u" >> "$OUT"
   else printf 'ALERT %s → %s\n' "$u" "$code" >> "$OUT"; fi
 done
 
 run "── BACKUP LEAK CHECK (docroot) ──"
+leaks=0
 for f in index.html.bak test.bak site.env x.sqlite; do
   code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 "https://memphis-v5.pl/$f" 2>/dev/null || echo "ERR")
-  [ "$code" = "403" ] || printf 'ALERT leak? /%s → %s\n' "$f" "$code" >> "$OUT"
+  case "$code" in
+    403|404) printf 'OK   /%s → %s (niedostępny)\n' "$f" "$code" >> "$OUT" ;;
+    *) printf 'ALERT leak? /%s → %s\n' "$f" "$code" >> "$OUT"; leaks=$((leaks+1)) ;;
+  esac
 done
-echo "brak wycieków (403 na próbach)" >> "$OUT"
+if [ "$leaks" -eq 0 ]; then
+  echo "brak wycieków (403/404 na próbach)" >> "$OUT"
+else
+  echo "UWAGA: $leaks plik(ów) odpowiedziało inaczej niż 403/404" >> "$OUT"
+fi
 
 run "── OPEN ISSUES (GitHub) ──"
 (cd "$REPO" && timeout 45 gh issue list --repo Memphis-Chains/memphis --state open --limit 40 \
@@ -62,9 +70,15 @@ run "── BACKUPY (lokalne) ──"
 # --- delivery: Telegram ---
 BYTES=$(wc -c < "$OUT")
 if [ "$BYTES" -gt 4000 ]; then
-  MSG="$(head -c 3900 "$OUT")
-
-[...tutaj skrócone...]"
+  # Cut on a UTF-8 boundary — `head -c` on the byte count splits a Polish
+  # character in half and Telegram rejects the message. (This branch used to
+  # end with a literal "[...tutaj skrócone...]" placeholder, sent verbatim.)
+  MSG="$(python3 - "$OUT" <<'PY'
+import sys
+text = open(sys.argv[1], encoding='utf-8').read()
+print(text.encode()[:3900].decode(errors='ignore') + "\n\n…pełny raport: ~/.memphis/logs/last-monday-admin.md")
+PY
+)"
 else
   MSG="$(cat "$OUT")"
 fi
