@@ -1,7 +1,8 @@
 [Unit]
 Description=Copy latest memphis scheduled backup to USB drive
 After=default.target
-# USB drive should be detected by memphis-usb-capture-watch.timer first
+# The drive is mounted by ExecStartPre (scripts/usb-backup-mount.sh); the
+# old memphis-usb-capture-watch.timer that this comment pointed at no longer exists.
 
 [Service]
 Type=oneshot
