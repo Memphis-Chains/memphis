@@ -153,6 +153,11 @@ struct BoundedExecOutput {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     truncated: bool,
+    /// True when the process exited but something it started in the
+    /// background still held one of the output pipes open. The exit status
+    /// is the process's own; the streams carry what was read before the
+    /// drain gave up.
+    descendant_open: bool,
 }
 
 fn run_bounded_exec(
@@ -174,22 +179,35 @@ fn run_bounded_process(
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    fn drain(mut input: impl std::io::Read) -> std::io::Result<(Vec<u8>, bool)> {
-        let mut captured = Vec::new();
-        let mut truncated = false;
+    #[derive(Default)]
+    struct Captured {
+        bytes: Vec<u8>,
+        truncated: bool,
+    }
+
+    fn drain(
+        mut input: impl std::io::Read,
+        sink: std::sync::Arc<std::sync::Mutex<Captured>>,
+    ) -> std::io::Result<()> {
         let mut chunk = [0_u8; 8192];
         loop {
             let count = input.read(&mut chunk)?;
             if count == 0 {
                 break;
             }
-            let room = 32_001_usize.saturating_sub(captured.len());
-            captured.extend_from_slice(&chunk[..count.min(room)]);
-            if count > room || captured.len() > 32_000 {
-                truncated = true;
+            let mut captured = sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let room = 32_001_usize.saturating_sub(captured.bytes.len());
+            captured.bytes.extend_from_slice(&chunk[..count.min(room)]);
+            if count > room || captured.bytes.len() > 32_000 {
+                captured.truncated = true;
             }
         }
-        Ok((captured, truncated))
+        Ok(())
+    }
+
+    fn take_captured(sink: std::sync::Arc<std::sync::Mutex<Captured>>) -> Captured {
+        let mut guard = sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *guard)
     }
 
     fn stop(child: &mut std::process::Child) {
@@ -224,13 +242,21 @@ fn run_bounded_process(
         }
     };
     let (send, receive) = mpsc::channel();
-    let send_stdout = send.clone();
-    std::thread::spawn(move || {
-        let _ = send_stdout.send((0_u8, drain(stdout)));
-    });
-    std::thread::spawn(move || {
-        let _ = send.send((1_u8, drain(stderr)));
-    });
+    let stdout_sink = std::sync::Arc::new(std::sync::Mutex::new(Captured::default()));
+    let stderr_sink = std::sync::Arc::new(std::sync::Mutex::new(Captured::default()));
+    {
+        let sink = std::sync::Arc::clone(&stdout_sink);
+        let send_stdout = send.clone();
+        std::thread::spawn(move || {
+            let _ = send_stdout.send((0_u8, drain(stdout, sink)));
+        });
+    }
+    {
+        let sink = std::sync::Arc::clone(&stderr_sink);
+        std::thread::spawn(move || {
+            let _ = send.send((1_u8, drain(stderr, sink)));
+        });
+    }
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let status = loop {
         if cancel_flag.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
@@ -256,31 +282,32 @@ fn run_bounded_process(
             }
         }
     };
-    let mut results: [Option<(Vec<u8>, bool)>; 2] = [None, None];
+    // The process exited and its status is known. Its pipes normally close
+    // in the same instant; a background child the command started (for
+    // example `( sleep 25 ) | ssh ... &`) inherits them and keeps them
+    // open. That is not an unknown outcome: wait briefly for the streams,
+    // then keep what was captured and say the output may be incomplete.
+    // Until 2026-12-27 this waited two seconds, gave up and returned
+    // `ToolOutcomeUnknown("output pipes did not close cleanly")`, which
+    // armed the recovery guard and paused the session until `/recovery`.
     let drain_deadline = Instant::now() + Duration::from_secs(2);
-    for _ in 0..2 {
+    let mut open_streams = 2usize;
+    while open_streams > 0 {
         let remaining = drain_deadline.saturating_duration_since(Instant::now());
         match receive.recv_timeout(remaining) {
-            Ok((index, Ok(result))) => results[index as usize] = Some(result),
-            _ => {
-                stop(&mut child);
-                return Err(OperatorError::ToolOutcomeUnknown(
-                    "output pipes did not close cleanly; side effects may have occurred".into(),
-                ));
-            }
+            Ok(_) => open_streams -= 1,
+            Err(_) => break,
         }
     }
-    let (stdout, stdout_truncated) = results[0]
-        .take()
-        .ok_or_else(|| OperatorError::ToolOutcomeUnknown("missing stdout result".into()))?;
-    let (stderr, stderr_truncated) = results[1]
-        .take()
-        .ok_or_else(|| OperatorError::ToolOutcomeUnknown("missing stderr result".into()))?;
+    let descendant_open = open_streams > 0;
+    let stdout = take_captured(stdout_sink);
+    let stderr = take_captured(stderr_sink);
     Ok(BoundedExecOutput {
         exit_code: status.code().unwrap_or(1),
-        stdout,
-        stderr,
-        truncated: stdout_truncated || stderr_truncated,
+        stdout: stdout.bytes,
+        stderr: stderr.bytes,
+        truncated: stdout.truncated || stderr.truncated || descendant_open,
+        descendant_open,
     })
 }
 
@@ -896,7 +923,8 @@ fn execute_native_tool_inner(
                 "stdout": stdout,
                 "stderr": stderr,
                 "exitCode": output.exit_code,
-                "truncated": truncated
+                "truncated": truncated,
+                "outputIncomplete": output.descendant_open
             });
             Ok((
                 format!("git {} exit={}", subcmd, output.exit_code),
@@ -1073,7 +1101,8 @@ fn execute_native_tool_inner(
                 "exitCode": output.exit_code,
                 "stdout": stdout,
                 "stderr": stderr,
-                "truncated": truncated
+                "truncated": truncated,
+                "outputIncomplete": output.descendant_open
             });
 
             Ok((
@@ -1921,6 +1950,23 @@ mod tests {
         assert!(matches!(result, Err(OperatorError::ToolOutcomeUnknown(_))));
         assert_eq!(std::fs::read_to_string(&marker).unwrap(), "x");
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_background_child_holding_a_pipe_does_not_make_the_result_unknown() {
+        let result = run_bounded_exec("echo first; sleep 5 & echo second", 5_000, None);
+        let output =
+            result.expect("the shell exited; a straggler must not make the outcome unknown");
+        assert_eq!(output.exit_code, 0);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("first") && stdout.contains("second"),
+            "stdout: {stdout}"
+        );
+        assert!(
+            output.truncated,
+            "incomplete output must be marked as truncated"
+        );
     }
 
     #[test]

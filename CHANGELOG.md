@@ -1,5 +1,23 @@
 ## Unreleased
 
+### A background child holding a pipe is not an unknown outcome — the recovery guard no longer needs `/recovery` for a finished command
+
+Measured 2026-12-27 15:56 UTC in session `tui-6b3132b5`: the model ran
+`timeout 60 /tmp/phone-live-check.sh 2>&1`, which started
+`( sleep 25 ) | ssh -tt ... &` — the subshell inherited stderr — and the
+script then finished and printed its lines. The drain waited two seconds,
+gave up and returned `ToolOutcomeUnknown("output pipes did not close
+cleanly")`; the turn went `interrupted` and the recovery guard blocked the
+session until the operator ran `/recovery`.
+
+The shell's exit status was already known; one pipe was still held open by
+a descendant the command had backgrounded on purpose. The drain now keeps
+what was captured, marks the output `truncated` and carries
+`outputIncomplete: true`; the result is the command's own exit code.
+Timeout and cancellation still return `ToolOutcomeUnknown`.
+
+$ cargo test -p memphis-operator → 349 passed.
+
 ### A refused tool call is not an unknown outcome — the recovery guard no longer demands `/recovery` for a call that never ran
 
 Measured 2026-12-27 15:09 UTC in `primary::operator:local`: the model called
