@@ -76,6 +76,34 @@ pub(crate) fn native_tool_definitions() -> Vec<ChatToolDefinition> {
         .clone()
 }
 
+/// Tools that cannot change local state, so the recovery guard may let
+/// them through while it is armed.
+///
+/// The question is EFFECT, not tier: a web fetch, a web search or a BASAL
+/// classification reads a remote service and writes nothing here, so an
+/// error from it cannot leave a half-applied side effect behind. Unknown
+/// names are not read-only — the guard errs on the side of the effect
+/// until the operator has reviewed the earlier turn.
+pub(crate) fn native_tool_is_read_only(name: &str) -> bool {
+    matches!(
+        name,
+        "memphis_recall"
+            | "memphis_search"
+            | "memphis_health"
+            | "memphis_soul_read"
+            | "memphis_case_query"
+            | "memphis_vault_list"
+            | "memphis_chain_query"
+            | "memphis_chain_verify"
+            | "memphis_code_read"
+            | "memphis_grep"
+            | "memphis_glob"
+            | "memphis_web_fetch"
+            | "memphis_brave_search"
+            | "memphis_classify"
+    )
+}
+
 /// Tier for every tool the native surface exposes.
 ///
 /// GENERATED — do not edit by hand. Source of truth is

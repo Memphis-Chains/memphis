@@ -1,5 +1,24 @@
 ## Unreleased
 
+### A refused tool call is not an unknown outcome — the recovery guard no longer demands `/recovery` for a call that never ran
+
+Measured 2026-12-27 15:09 UTC in `primary::operator:local`: the model called
+`memphis_exec` with `{"cmd": ...}` instead of `command`. The tool refused before
+dispatch, but the loop recorded the operation as an unknown outcome ("tool
+returned an error after dispatch") and the recovery guard then blocked every
+side-effecting call until the operator ran `/recovery`.
+
+A refusal is proof that nothing ran. `OperatorError::ToolNotDispatched` now
+marks argument validation, unknown tool names, tier refusals and path/URL
+guards; the loop settles those operations as `failed` and hands the error
+back to the model, so the turn continues. `memphis_web_fetch`,
+`memphis_brave_search` and `memphis_classify` — which read and write nothing
+locally — are no longer treated as side-effecting while the guard is armed.
+The same class was measured in five other turns over the previous two days:
+tool-name typos, a `memphis_git` read-only refusal and web-tool failures.
+
+$ cargo test -p memphis-operator → 348 passed; cargo test -p memphis-tui → 206 passed.
+
 ### A falsifier deleted the runtime's `.env` — and the pepper that opens the vault was one `rm` from being gone
 
 The forbidden-path gate's falsifier wrote its payload to the **live**

@@ -28,6 +28,17 @@ pub enum OperatorError {
     Cancelled,
     #[error("tool outcome unknown: {0}")]
     ToolOutcomeUnknown(String),
+    /// The call never reached a tool: the arguments did not satisfy the
+    /// contract, the name is not one this surface serves, the tier policy
+    /// refused it, or a path/URL guard stopped it first.
+    ///
+    /// Distinct from `ToolOutcomeUnknown` on purpose. The tool loop decides
+    /// what an error means for the recovery guard: an outcome that is
+    /// unknown may have applied a side effect, but a refusal is proof that
+    /// nothing was dispatched. It settles the operation as `failed` and
+    /// hands the error back to the model so the turn can continue.
+    #[error("{0}")]
+    ToolNotDispatched(String),
     #[error("provider stream timeout: timed out reading response")]
     ProviderStreamTimeout,
     #[error("{message}")]

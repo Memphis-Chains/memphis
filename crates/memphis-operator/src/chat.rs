@@ -23,7 +23,9 @@ use crate::chat_session::{
     MessageToPersist, RunningCheckpointGuard,
 };
 use crate::chat_streaming::{ensure_chat_not_cancelled, StreamingOutputGuard};
-use crate::chat_tool_catalog::{max_tool_tier_from_env, native_tool_definitions, tool_tier};
+use crate::chat_tool_catalog::{
+    max_tool_tier_from_env, native_tool_definitions, native_tool_is_read_only, tool_tier,
+};
 use crate::chat_tool_executor::{execute_native_tool_for_turn, native_tool_result_failed};
 use crate::{
     provider::{
@@ -955,20 +957,7 @@ fn run_turn(
                 // Model-generated call IDs cannot prove idempotence. Default
                 // unknown tools to side-effecting until the operator reviews
                 // the earlier incomplete turn.
-                let read_only = matches!(
-                    tool_call.name.as_str(),
-                    "memphis_recall"
-                        | "memphis_search"
-                        | "memphis_health"
-                        | "memphis_soul_read"
-                        | "memphis_case_query"
-                        | "memphis_vault_list"
-                        | "memphis_chain_query"
-                        | "memphis_chain_verify"
-                        | "memphis_code_read"
-                        | "memphis_grep"
-                        | "memphis_glob"
-                );
+                let read_only = native_tool_is_read_only(tool_call.name.as_str());
                 if recovery_guard && !read_only {
                     *blocked_by_recovery = true;
                     return Err(OperatorError::Message(
@@ -1033,7 +1022,16 @@ fn run_turn(
                         in_flight_operations.retain(|id| id != &operation_id);
                         return Err(error);
                     }
-                    Err(_error) if !read_only => {
+                    // A call the runtime refused before dispatch — an
+                    // argument that failed validation, a name the surface
+                    // does not serve, a tier or path refusal — ran nothing.
+                    // It is a settled failure, not an unknown outcome: the
+                    // arm below records it `failed` and hands the error
+                    // back to the model, so the turn continues instead of
+                    // arming the recovery guard on a call that never ran.
+                    Err(error)
+                        if !read_only && !matches!(error, OperatorError::ToolNotDispatched(_)) =>
+                    {
                         record_operation_unknown(&conn, &operation_id, "tool returned an error after dispatch; side effects cannot be ruled out")?;
                         in_flight_operations.retain(|id| id != &operation_id);
                         return Err(OperatorError::ToolOutcomeUnknown(format!(
@@ -1298,6 +1296,36 @@ mod tests {
                     .as_ref(),
             ),
             ("DEFAULT_PROVIDER", "local-fallback"),
+        ]);
+        OperatorRuntime { config }
+    }
+
+    fn runtime_for_with_ollama(root: &Path, base_url: &str) -> OperatorRuntime {
+        let db_path = root.join("memphis.db");
+        let config = crate::config::OperatorConfig::from_iter([
+            ("HOME", "/tmp"),
+            ("MEMPHIS_DATA_DIR", root.to_string_lossy().as_ref()),
+            (
+                "DATABASE_URL",
+                format!("file:{}", db_path.to_string_lossy()).as_str(),
+            ),
+            (
+                "MEMPHIS_VAULT_STATE_PATH",
+                root.join("config")
+                    .join("vault-state.json")
+                    .to_string_lossy()
+                    .as_ref(),
+            ),
+            (
+                "MEMPHIS_VAULT_ENTRIES_PATH",
+                root.join("config")
+                    .join("vault-entries.json")
+                    .to_string_lossy()
+                    .as_ref(),
+            ),
+            ("DEFAULT_PROVIDER", "local-fallback"),
+            ("OLLAMA_URL", base_url),
+            ("OLLAMA_MODEL", "synthetic"),
         ]);
         OperatorRuntime { config }
     }
@@ -3831,5 +3859,176 @@ mod tests {
             "AtlasMem current code: TUE."
         );
         assert_eq!(payload["results"][0]["sourceHash"], written.hash);
+    }
+
+    /// Measured 2026-12-27: in `primary::operator:local` the model called
+    /// `memphis_exec` with `{"cmd": ...}` instead of `command`. The tool
+    /// refused before dispatch, but the loop recorded the operation as an
+    /// unknown outcome (`tool returned an error after dispatch`) and the
+    /// recovery guard then blocked every side-effecting call until the
+    /// operator ran `/recovery`. A refusal is proof that nothing ran: it
+    /// must settle the operation as `failed` and let the turn continue.
+    #[test]
+    fn a_refused_tool_call_does_not_arm_the_recovery_guard() {
+        use std::io::{BufRead, Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind synthetic provider");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking listener");
+        let address = listener.local_addr().expect("listener addr");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_server = Arc::clone(&stop);
+        let server = std::thread::spawn(move || {
+            let mut chat_replies = [
+                r#"{"model":"synthetic","message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","function":{"name":"memphis_exec","arguments":{"cmd":"echo hi"}}}]},"done":true}"#,
+                r#"{"model":"synthetic","message":{"role":"assistant","content":"done"},"done":true}"#,
+            ];
+            let mut chat_calls = 0usize;
+            while !stop_server.load(Ordering::Relaxed) {
+                let (stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("accept request: {error}"),
+                };
+                stream.set_nonblocking(false).expect("blocking stream");
+                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone stream"));
+                let mut request_line = String::new();
+                reader
+                    .read_line(&mut request_line)
+                    .expect("read request line");
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("read header");
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(value) = lower.strip_prefix("content-length:") {
+                        length = value.trim().parse().expect("content length");
+                    }
+                }
+                let mut body = vec![0u8; length];
+                reader.read_exact(&mut body).expect("read request body");
+                let reply: &str = if request_line.contains("/api/chat") {
+                    let index = chat_calls.min(chat_replies.len() - 1);
+                    chat_calls += 1;
+                    chat_replies[index]
+                } else {
+                    r#"{"models":[{"name":"synthetic","model":"synthetic"}]}"#
+                };
+                let mut stream = stream;
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    reply.len(),
+                    reply
+                )
+                .expect("write response");
+            }
+        });
+        let root = temp_runtime_root("refused-tool-guard");
+        let db_path = root.join("memphis.db");
+        let runtime = runtime_for_with_ollama(&root, &format!("http://{address}"));
+        let exchange = runtime
+            .chat(
+                Some("refused-tool-guard"),
+                "call a tool with a wrong argument name",
+                Some("ollama"),
+                Some("synthetic"),
+            )
+            .expect("a refused call must not abort the turn");
+        assert!(exchange.reply.contains("done"), "reply: {}", exchange.reply);
+        stop.store(true, Ordering::Relaxed);
+        server.join().expect("synthetic provider finished");
+
+        let conn = open_sqlite_rw(&db_path).expect("open runtime db");
+        let mut status_stmt = conn
+            .prepare("SELECT status FROM operator_tool_operations WHERE session_id = ?1")
+            .expect("prepare status query");
+        let statuses: Vec<String> = status_stmt
+            .query_map(rusqlite::params!["refused-tool-guard"], |row| row.get(0))
+            .expect("query statuses")
+            .collect::<Result<Vec<String>, _>>()
+            .expect("collect statuses");
+        assert_eq!(
+            statuses,
+            vec!["failed".to_string()],
+            "a refused call is settled, not an unknown outcome"
+        );
+        assert!(
+            crate::chat_session::list_recovery_turns(&conn, "refused-tool-guard")
+                .expect("list recovery turns")
+                .is_empty(),
+            "a refused call must not ask the operator for /recovery"
+        );
+        assert!(incomplete_turn_summary(&conn, "refused-tool-guard", "next")
+            .expect("incomplete summary")
+            .is_empty());
+        assert!(unsettled_operations_summary(&conn, "refused-tool-guard")
+            .expect("unsettled summary")
+            .is_empty());
+        let mut tool_stmt = conn
+            .prepare(
+                "SELECT content FROM operator_chat_messages WHERE session_id = ?1 AND role = ?2",
+            )
+            .expect("prepare tool message query");
+        let tool_messages: Vec<String> = tool_stmt
+            .query_map(rusqlite::params!["refused-tool-guard", "tool"], |row| {
+                row.get(0)
+            })
+            .expect("query tool messages")
+            .collect::<Result<Vec<String>, _>>()
+            .expect("collect tool messages");
+        assert!(
+            tool_messages
+                .iter()
+                .any(|message| message.contains("requires command")),
+            "the model must be told what was wrong: {tool_messages:?}"
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_malformed_tool_call_is_refused_before_dispatch() {
+        let root = temp_runtime_root("native-not-dispatched");
+        let runtime = runtime_for(root.as_path());
+        let call = ChatToolCall {
+            id: "exec-call".to_string(),
+            name: "memphis_exec".to_string(),
+            arguments: json!({ "cmd": "echo hi" }),
+        };
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        assert!(
+            matches!(error, OperatorError::ToolNotDispatched(_)),
+            "a missing argument is a refusal, not an unknown outcome: {error:?}"
+        );
+        assert!(error.to_string().contains("requires command"), "{error}");
+    }
+
+    #[test]
+    fn the_recovery_guard_treats_web_reads_as_read_only() {
+        for tool in [
+            "memphis_web_fetch",
+            "memphis_brave_search",
+            "memphis_classify",
+        ] {
+            assert!(native_tool_is_read_only(tool), "{tool} must be read-only");
+        }
+        for tool in [
+            "memphis_exec",
+            "memphis_journal",
+            "memphis_soul_write",
+            "memphis_decide",
+        ] {
+            assert!(
+                !native_tool_is_read_only(tool),
+                "{tool} must stay side-effecting"
+            );
+        }
     }
 }
