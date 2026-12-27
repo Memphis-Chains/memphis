@@ -5,7 +5,7 @@
     "Wodzu"
   ],
   "url": "https://marcin-kukla.pl/",
-  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims.",
+  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims. Oferta główna (live od 2026-12-27): AI w małej firmie bez informatyka — szkolenie na miejscu i stała opieka 100–500 zł/mies. dla firm w powiecie suskim.",
   "language": [
     "pl"
   ],
@@ -96,7 +96,29 @@
       "consulting_and_education": "holiskool.pl",
       "technology_and_runtime": "memphis-v5.pl"
     },
-    "contact_email": "elathoxu@gmail.com"
+    "contact_email": "elathoxu@gmail.com",
+    "live_offer": {
+      "name": "AI w małej firmie bez informatyka",
+      "status": "live",
+      "since": "2026-12-27",
+      "audience": "mikro i małe firmy w powiecie suskim, właściciele nietechniczni",
+      "summary": "Przyjazd do firmy, instalacja ChatGPT i Claude, szkolenie po polsku, stała opieka. Tokeny i dostępy w miesięcznej opłacie.",
+      "price_pln_per_month": {
+        "Start": 100,
+        "Firma": 250,
+        "System": 500
+      },
+      "first_month_includes": "pierwszy przyjazd i szkolenie",
+      "phone": "+48532315254",
+      "booking": "https://calendly.com/marcingrzegorzkukla",
+      "email": "elathoxu@gmail.com",
+      "area": "powiat suski: Sucha Beskidzka, Zawoja, Maków Podhalański, Jordanów, Stryszawa, Budzów, Bystra-Sidzina, Zembrzyce",
+      "planned_but_not_ready": [
+        "krótkie filmy",
+        "zestaw filmów szkoleniowych",
+        "kurs online na żywo (12 tygodni)"
+      ]
+    }
   },
   "legal_entity": {
     "name": "Załatwianie Spraw Marcin Kukla",
