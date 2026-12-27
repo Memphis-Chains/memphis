@@ -83,7 +83,7 @@ An isolated checkout can use `MEMPHIS_TEST_NATIVE_BRIDGE` to point at an
 already-built compatible binding. The child workers verify `rust-napi` and
 the effective data directory before reading or writing memory. They do not
 need provider tokens or network access for CI. Native Rust changes on this
-host require the manifest's conscious operator grant and mcode workflow.
+host require explicit Tier 2 operator authorization under the host manifest.
 
 The source resolver reads each referenced chain once per recall and supports
 the default chain/index IDs, explicit memory IDs and chunked IDs. Existing

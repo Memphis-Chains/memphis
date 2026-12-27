@@ -13,14 +13,14 @@ If you are new here, start with **[operator/GETTING-STARTED.md](operator/GETTING
 | **[adr/](adr/)** | Architecture Decision Records (5 files) | When you need rationale for past design choices |
 | **[agents/](agents/)** | Agent-to-agent integration specs (1 file: OpenClaw) | When integrating Memphis as another agent's substrate |
 | **[api/](api/)** | HTTP/CLI/typedoc API references | When building against Memphis programmatically |
-| **[briefs/](briefs/)** | Task briefs sent to sub-agents (mcode/Mavis) | When you need to understand what another agent was told to do |
+| **[briefs/](briefs/)** | Archived agent briefs | When reviewing earlier investigations |
 | **[dev/](dev/)** | Deep technical docs (~70 files) — architecture, cognitive, security, embed, NAPI | When hacking on Memphis internals |
 | **[diagrams/](diagrams/)** | Mermaid source for system diagrams | When you need visual reference, render via mermaid.live |
-| **[issues/](issues/)** | GitHub-issue-format reports (incl. current MiniMax partnership proposal) | When you need to know what was reported or proposed externally |
+| **[issues/](issues/)** | GitHub issue reports and proposals | When reviewing past reports and proposals |
 | **[observability/](observability/)** | Grafana dashboard JSON | When wiring monitoring |
 | **[operator/](operator/)** | Day-to-day operator docs (~70 files) — install, run, troubleshoot, vault, voice | When you are the operator (this is your home directory) |
-| **[partnerships/](partnerships/)** | Outreach materials for external partners (MiniMax, future B2B) | When initiating or following up on partnership conversations |
-| **[pitch/](pitch/)** | Pitch decks (HTML + PDF) | When you need a printable summary for prospects or partners |
+| **[partnerships/](partnerships/)** | September 2026 outreach materials | When reviewing the original partnership proposal |
+| **[pitch/](pitch/)** | Archived pitch decks (HTML + PDF) | When reviewing earlier proposals |
 | **[postmortems/](postmortems/)** | Post-incident analyses | When something breaks and you want to understand why |
 | **[PROPOSALS/](PROPOSALS/)** | Forward-looking product proposals | When planning future work or pitching product direction |
 | **[releases/](releases/)** | Version release notes | When you want to know what changed in a specific release |
