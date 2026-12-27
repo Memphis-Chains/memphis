@@ -1,0 +1,9 @@
+[Unit]
+Description=Tuesday 13:00 code follow-up digest
+[Timer]
+OnCalendar=Tue *-*-* 13:00:00
+Persistent=true
+RandomizedDelaySec=180
+Unit=memphis-tuesday-code.service
+[Install]
+WantedBy=timers.target

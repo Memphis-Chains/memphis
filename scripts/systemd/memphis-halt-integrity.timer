@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily halt-aware integrity check (09:00)
+Documentation=file:/home/memphis/memphis/skills/halt-aware-destructive-ops/SKILL.md
+
+[Timer]
+OnCalendar=*-*-* 09:00:00
+Persistent=true
+Unit=memphis-halt-integrity.service
+
+[Install]
+WantedBy=timers.target

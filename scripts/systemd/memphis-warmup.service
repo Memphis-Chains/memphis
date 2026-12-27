@@ -1,0 +1,25 @@
+[Unit]
+Description=Memphis runtime warmup — pre-load Ollama models (LLM + embed) before memphis.service
+Documentation=https://memphis-v5.pl/docs/runtime-warmup
+After=network-online.target
+Before=memphis.service
+Wants=memphis.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/memphis/memphis
+ExecStart=/usr/bin/node /home/memphis/memphis/scripts/runtime-warmup.mjs
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=90
+Restart=no
+
+# Best-effort: exits 0 even if some models fail, so memphis can still start.
+# Failure modes:
+#   - Ollama unreachable → skip, log warning
+#   - GPU runner crash → CPU fallback (auto-detected)
+#   - Model file missing → log error, exit 0 (memphis will handle)
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,9 @@
+[Unit]
+Description=Monday 13:00 admin/sites digest
+[Timer]
+OnCalendar=Mon *-*-* 13:00:00
+Persistent=true
+RandomizedDelaySec=180
+Unit=memphis-monday-admin.service
+[Install]
+WantedBy=timers.target

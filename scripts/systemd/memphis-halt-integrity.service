@@ -1,0 +1,13 @@
+[Unit]
+Description=Halt-aware integrity verification
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/memphis/memphis/skills/halt-aware-destructive-ops/verify.sh
+StandardOutput=append:%h/.memphis/logs/halt-verify.log
+StandardError=append:%h/.memphis/logs/halt-verify.log
+WorkingDirectory=/home/memphis/memphis
+
+[Install]
+WantedBy=default.target

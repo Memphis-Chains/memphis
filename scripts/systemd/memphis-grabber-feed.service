@@ -1,0 +1,16 @@
+[Unit]
+Description=Memphis USB Grabber Feed (video bridge /dev/video0 → /dev/video10)
+After=default.target
+Wants=memphis-warmup.service
+
+[Service]
+Type=simple
+ExecStart=/home/memphis/.local/bin/memphis-bridge /dev/video0 /dev/video10 1280 720 30
+Restart=always
+RestartSec=5
+WorkingDirectory=/home/memphis/memphis
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

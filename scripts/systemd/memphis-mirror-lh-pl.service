@@ -1,0 +1,11 @@
+[Unit]
+Description=Mirror lh.pl public_html to local
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/home/memphis/memphis/scripts/mirror-lh-pl.sh
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7

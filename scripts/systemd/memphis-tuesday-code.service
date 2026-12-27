@@ -1,0 +1,9 @@
+[Unit]
+Description=Memphis Tuesday code follow-up digest
+After=network-online.target
+OnFailure=memphis-tuesday-code-failure-alert.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/memphis/memphis
+ExecStart=/bin/bash /home/memphis/memphis/crons/tuesday-code.sh
