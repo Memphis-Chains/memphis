@@ -5,7 +5,7 @@
     "Wodzu"
   ],
   "url": "https://marcin-kukla.pl/",
-  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims. Oferta główna (live od 2026-12-27): AI w małej firmie bez informatyka — szkolenie na miejscu (szkolenie podstawowe 1 500 zł / rozszerzone 3 000 zł netto), wdrożenie od 8 000 zł netto i opieka 1 500 zł/mies. netto dla firm w powiecie suskim; abonament na modele (100–500 zł/mies.) płaci się producentowi.",
+  "description": "Public personal profile of Marcin Kukla: educator of natural development, consultant, mentor, builder, culture advocate, founder of Oswobodzeni, connected with Holiskool and Memphis. His commercial practice is planned under the sole proprietorship Załatwianie Spraw Marcin Kukla (NIP 5521670042). SPIN/IMPAKT are program/workstream terms, not formal founder claims. Oferta główna (na holiskool.pl, od 2026-12-27): AI w małej firmie bez informatyka — szkolenie na miejscu (szkolenie podstawowe 1 500 zł / rozszerzone 3 000 zł netto), wdrożenie od 8 000 zł netto i opieka 1 500 zł/mies. netto dla firm w powiecie suskim; abonament na modele (100–500 zł/mies.) płaci się producentowi.",
   "language": [
     "pl"
   ],
@@ -118,13 +118,17 @@
         "zestaw filmów szkoleniowych",
         "kurs online na żywo (12 tygodni)"
       ],
-      "theme": "paper",
+      "theme": "dark",
       "services_pln_net": {
+        "konsultacja_godzina": 500,
         "szkolenie_podstawowe": 1500,
         "szkolenie_rozszerzone": 3000,
+        "strategia_ai_blueprint_od": 12000,
         "wdrozenie_od": 8000,
         "opieka_miesieczna": 1500
-      }
+      },
+      "presented_on": "https://holiskool.pl/",
+      "legal_frame": "działalność nierejestrowana (limit 2026: 225% minimalnego wynagrodzenia na kwartał = 10 813,50 zł; 3 604,50 zł/mies.)"
     }
   },
   "legal_entity": {
