@@ -1,6 +1,10 @@
 import { parseBool } from '../../core/env.js';
 import type { ProviderName } from '../../core/types.js';
-import { DEFAULT_MINIMAX_MODEL } from '../../providers/minimax/config.js';
+import {
+  DEFAULT_MINIMAX_MODEL,
+  MINIMAX_CHAT_MODELS,
+  normalizeMinimaxModelId,
+} from '../../providers/minimax/config.js';
 import { resolveModelCapabilitySnapshot } from '../../providers/model-capabilities.js';
 import {
   CODEX_SUPPORTED_MODEL_PRESETS,
@@ -86,7 +90,7 @@ function resolveRemoteProviderConfig(
       return {
         baseUrl: firstNonEmpty(env.MINIMAX_BASE_URL, 'https://api.minimax.io/v1'),
         apiKey: firstNonEmpty(env.MINIMAX_API_KEY),
-        model: firstNonEmpty(env.MINIMAX_MODEL) ?? DEFAULT_MINIMAX_MODEL,
+        model: normalizeMinimaxModelId(firstNonEmpty(env.MINIMAX_MODEL) ?? DEFAULT_MINIMAX_MODEL),
       };
     case 'deepseek':
       return {
@@ -315,9 +319,22 @@ export async function listModelsWithCapabilities(env: NodeJS.ProcessEnv): Promis
       case 'ollama':
         rows.push(...(await listOllamaModels(env)));
         break;
+      case 'minimax': {
+        // The vault-backed CLI can discover no models without a plaintext
+        // credential. Advertise the same static choices as the native TUI.
+        const remote = await listRemoteModels(provider, env);
+        const models = new Set([
+          resolveRemoteProviderConfig(provider, env).model,
+          ...MINIMAX_CHAT_MODELS,
+          ...remote.map(({ model }) => normalizeMinimaxModelId(model)),
+        ]);
+        for (const model of models) {
+          rows.push({ provider, model, capabilities: toCliCapability(provider, model, env) });
+        }
+        break;
+      }
       case 'shared-llm':
       case 'decentralized-llm':
-      case 'minimax':
       case 'deepseek':
       case 'glm':
         rows.push(...(await listRemoteModels(provider, env)));

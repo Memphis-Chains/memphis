@@ -303,6 +303,8 @@ fn main() -> ExitCode {
     let config = TuiConfig::from_env();
     let mut client = MemphisClient::new();
     let mut app = AppState::new(config.clone());
+    // Interactive startup uses background snapshots and skips AppState::refresh.
+    app.configured_effort = client.configured_minimax_effort();
 
     if args.check_only {
         app.refresh(&client);

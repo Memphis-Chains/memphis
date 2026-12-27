@@ -4,7 +4,7 @@ import { listModelsWithCapabilities } from '../../src/infra/cli/provider-capabil
 import { runCli } from '../helpers/cli.js';
 
 describe('CLI providers/models list', () => {
-  it.each([undefined, 'MiniMax-M3'])(
+  it.each([undefined, 'MiniMax-M3', 'DeepSeek-Flash'])(
     'keeps the configured MiniMax model when discovery fails: %s',
     async (model) => {
       const fetchMock = vi
@@ -20,6 +20,11 @@ describe('CLI providers/models list', () => {
           model: model ?? 'MiniMax-M3.1-Flash',
           capabilities: { context_window: 1000000, supports_vision: true },
         });
+        const deepSeek = models.filter(
+          (entry) => entry.provider === 'minimax' && entry.model === 'DeepSeek-Flash',
+        );
+        expect(deepSeek).toHaveLength(1);
+        expect(deepSeek[0].capabilities.context_window).toBe(1_000_000);
       } finally {
         fetchMock.mockRestore();
       }

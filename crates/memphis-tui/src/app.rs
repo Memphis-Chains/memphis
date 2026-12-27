@@ -12,8 +12,8 @@ use std::{
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use memphis_operator::{
     ChatExchange, ChatSessionView, ChatStreamEvent, ChatTranscriptEntry, MemoryQueryResult,
-    ModelCapabilitySummary, ProviderStatus, SearchMode, TelegramReadinessSummary, TokenUsageSummary,
-    VaultSecretView,
+    MinimaxFlash, ModelCapabilitySummary, ProviderStatus, SearchMode, TelegramReadinessSummary,
+    TokenUsageSummary, VaultSecretView,
 };
 use serde_json::{json, Value};
 
@@ -207,7 +207,7 @@ const HELP_ENTRIES: &[HelpEntry] = &[
         route: CommandRoute::Native,
     },
     HelpEntry {
-        display: "/effort <low|medium|high|xhigh|max>",
+        display: "/effort [none|low|medium|high|xhigh|max|default] (F3 cycles)",
         example: "/effort medium",
         route: CommandRoute::Native,
     },
@@ -561,22 +561,6 @@ impl ToolActivity {
     }
 }
 
-/// The reasoning effort to show in the status bar, if any.
-///
-/// The effort only reaches the provider on a MiniMax-Flash request, so
-/// showing a level next to any other provider would be a claim the
-/// next turn does not honour. `None` means: say nothing.
-fn reasoning_effort_for(provider: &str, model: &str, effort: Option<&str>) -> Option<String> {
-    let effort = effort?;
-    if !provider.eq_ignore_ascii_case("minimax") {
-        return None;
-    }
-    if !model.to_ascii_lowercase().contains("flash") {
-        return None;
-    }
-    Some(effort.to_string())
-}
-
 /// Byte offset of the character before `index`.
 fn previous_char_boundary(value: &str, index: usize) -> usize {
     if index == 0 {
@@ -806,13 +790,10 @@ pub struct AppState {
     /// per call, with the outcome and the duration. The raw payload
     /// is never in this list — it lives in the transcript.
     pub tool_activity: Vec<ToolActivity>,
-    /// The reasoning effort the next turn will ask for.
-    ///
-    /// `None` means "whatever the provider's own default is", and the
-    /// status bar says nothing in that case. A level the operator
-    /// picked — here or in their own configuration — is shown, so the
-    /// effective setting is never a guess.
-    pub reasoning_effort: Option<String>,
+    /// Keep each model's session override separate. In particular, "none"
+    /// belongs to DeepSeek and must never carry over to M3.1.
+    pub configured_effort: Option<String>,
+    effort_overrides: HashMap<MinimaxFlash, &'static str>,
     turn_truncated: bool,
     pub output_buffer: Vec<StyledLine>,
     pub history: Vec<String>,
@@ -883,7 +864,8 @@ impl AppState {
             last_search_query: String::new(),
             last_assistant_answer: None,
             tool_activity: Vec::new(),
-            reasoning_effort: None,
+            configured_effort: None,
+            effort_overrides: HashMap::new(),
             turn_truncated: false,
             output_buffer: Vec::new(),
             history: Vec::new(),
@@ -919,7 +901,7 @@ impl AppState {
         // runtime will actually send. The level is read from the
         // resolved configuration, so an operator who configured a level
         // outside this TUI sees it here too.
-        self.reasoning_effort = Some(client.minimax_reasoning_effort());
+        self.configured_effort = client.configured_minimax_effort();
         self.apply_refresh_snapshot(snapshot, provider_statuses);
     }
 
@@ -1558,6 +1540,13 @@ impl AppState {
                 code: KeyCode::F(2),
                 ..
             } => AppAction::ToggleMouseCapture,
+            KeyEvent {
+                code: KeyCode::F(3),
+                ..
+            } => {
+                self.change_effort("next");
+                AppAction::None
+            }
             // F5 forces a refresh, same as Ctrl+R. The main loop's
             // comment already promised "F5 / Ctrl-R"; only the Ctrl
             // half was ever wired up.
@@ -1918,8 +1907,11 @@ impl AppState {
         }
     }
 
-    fn start_chat_task(&mut self, client: MemphisClient, prompt_text: String) {
+    fn start_chat_task(&mut self, mut client: MemphisClient, prompt_text: String) {
         self.turn_truncated = false;
+        if let Some((flash, level)) = self.active_effort() {
+            client.set_turn_effort(flash, level);
+        }
         let session_id = self.chat_session_id.clone();
         let provider = self.chat_provider.clone();
         let model = self.chat_model.clone();
@@ -2025,6 +2017,78 @@ impl AppState {
         );
     }
 
+    fn active_effort(&self) -> Option<(MinimaxFlash, &'static str)> {
+        if !self
+            .selected_provider_name()
+            .eq_ignore_ascii_case("minimax")
+        {
+            return None;
+        }
+        let model = MinimaxFlash::parse(&self.selected_model_name())?;
+        let level = self
+            .effort_overrides
+            .get(&model)
+            .copied()
+            .unwrap_or_else(|| model.effort(self.configured_effort.as_deref()));
+        Some((model, level))
+    }
+
+    fn change_effort(&mut self, requested: &str) {
+        let Some((model, current)) = self.active_effort() else {
+            if !self.has_active_command() {
+                self.append_line(warning(
+                    "Use /provider minimax and /model DeepSeek-Flash or /model MiniMax-M3.1-Flash to change reasoning effort.",
+                ));
+            }
+            return;
+        };
+        let levels = model.levels();
+        let level = match requested {
+            "" => {
+                self.append_line(info(format!(
+                    "{} reasoning effort: {current} · /effort {} · F3 cycles · /effort default resets",
+                    model.id(), levels.join("|")
+                )));
+                return;
+            }
+            "default" => {
+                self.effort_overrides.remove(&model);
+                model.effort(self.configured_effort.as_deref())
+            }
+            "next" => {
+                let i = levels
+                    .iter()
+                    .position(|&level| level == current)
+                    .unwrap_or_default();
+                let next = levels[(i + 1) % levels.len()];
+                self.effort_overrides.insert(model, next);
+                next
+            }
+            value => match model.normalize_effort(value) {
+                Some(level) => {
+                    self.effort_overrides.insert(model, level);
+                    level
+                }
+                None => {
+                    self.append_line(error_line(format!(
+                        "Invalid effort for {}. Choose {} or default. Current: {current}",
+                        model.id(),
+                        levels.join(", ")
+                    )));
+                    return;
+                }
+            },
+        };
+        // F3 can run during a stream. The status bar updates immediately,
+        // and the live reply keeps its own line in the transcript.
+        if !self.has_active_command() {
+            self.append_line(success(format!(
+                "{} reasoning effort: {level} (next turn, this TUI session)",
+                model.id()
+            )));
+        }
+    }
+
     fn execute_command(&mut self, command_line: &str, client: &mut MemphisClient) {
         let tokens = match split_command_tokens(command_line) {
             Ok(tokens) => tokens,
@@ -2043,32 +2107,8 @@ impl AppState {
 
         match tokens.as_slice() {
             [cmd, rest @ ..] if *cmd == "effort" => {
-                // The reasoning effort for future turns. `/effort` with
-                // no argument reports the level in force; `/effort high`
-                // changes it. The change applies to the turns that
-                // follow — the turn in flight is not re-asked.
-                let requested = rest.join(" ").trim().to_string();
-                if requested.is_empty() {
-                    let current = client.minimax_reasoning_effort();
-                    self.append_line(success(format!(
-                        "reasoning effort: {current} — levels: low, medium, high, xhigh, max"
-                    )));
-                    self.append_blank();
-                } else {
-                    match client.set_minimax_reasoning_effort(requested.as_str()) {
-                        Ok(level) => {
-                            self.reasoning_effort = Some(level.clone());
-                            self.append_line(success(format!(
-                                "reasoning effort set to {level} for the next turns"
-                            )));
-                            self.append_blank();
-                        }
-                        Err(error) => {
-                            self.append_line(error_line(format!("/effort failed: {error}")));
-                            self.append_blank();
-                        }
-                    }
-                }
+                self.change_effort(&rest.join(" ").to_ascii_lowercase());
+                self.append_blank();
             }
             [cmd] if *cmd == "help" => {
                 self.append_help();
@@ -2256,6 +2296,10 @@ impl AppState {
             self.append_blank();
             return;
         }
+        if !self.selected_provider_name().eq_ignore_ascii_case(trimmed) {
+            self.chat_model = None;
+            self.account_context_window = None;
+        }
         self.chat_provider = Some(trimmed.to_string());
         match client.set_dotenv("DEFAULT_PROVIDER", trimmed) {
             Ok(env_path) => {
@@ -2283,6 +2327,19 @@ impl AppState {
             self.append_line(error_line("model id must not be empty"));
             self.append_blank();
             return;
+        }
+        let trimmed = if self
+            .selected_provider_name()
+            .eq_ignore_ascii_case("minimax")
+        {
+            MinimaxFlash::parse(trimmed)
+                .map(MinimaxFlash::id)
+                .unwrap_or(trimmed)
+        } else {
+            trimmed
+        };
+        if !model_ids_match(trimmed, &self.selected_model_name()) {
+            self.account_context_window = None;
         }
         self.chat_model = Some(trimmed.to_string());
         let provider = self.chat_provider.clone();
@@ -4258,6 +4315,11 @@ impl AppState {
                     })
                     .unwrap_or_else(|| "ctx:?  stream=?  vision=?".to_string());
                 let mut labels = Vec::new();
+                if provider.name == "minimax"
+                    && MinimaxFlash::parse(model) == Some(MinimaxFlash::DeepSeek)
+                {
+                    labels.push("V4.1 Flash");
+                }
                 if is_active {
                     labels.push("active");
                 }
@@ -4283,6 +4345,9 @@ impl AppState {
             }
         }
         rows.push(dim("Switch with /provider <name>, then /model <id>."));
+        rows.push(dim(
+            "MiniMax Flash: /effort shows levels. F3 cycles the active model's effort.",
+        ));
 
         for row in rows {
             self.append_line(row);
@@ -4940,7 +5005,7 @@ impl AppState {
 
         StatusBarContext {
             connected,
-            reasoning_effort: reasoning_effort_for(&provider, &model, self.reasoning_effort.as_deref()),
+            reasoning_effort: self.active_effort().map(|(_, level)| level.to_string()),
             provider,
             model,
             context_window_tokens,
@@ -6427,6 +6492,46 @@ mod tests {
         app.apply_worker_event(WorkerEvent::ChatCompleted(exchange));
         assert!(app.output_buffer.iter().any(|line| line.content.contains("reply incomplete")));
         assert!(!app.output_buffer.iter().any(|line| line.content.contains("reply complete")));
+    }
+
+    #[test]
+    fn effort_tracks_the_active_model_and_f3_leaves_the_draft_intact() {
+        let mut app = AppState::new(config());
+        app.chat_provider = Some("minimax".into());
+        app.chat_model = Some("DeepSeek-Flash".into());
+        let mut client = MemphisClient::new();
+        let effort = |app: &AppState| app.render_status_bar_context().reasoning_effort.unwrap();
+        assert_eq!(effort(&app), "high");
+        app.execute_command("effort", &mut client);
+        assert!(app
+            .output_buffer
+            .iter()
+            .any(|line| line.content.contains("none|low|medium|high|xhigh|max")));
+        app.execute_command("effort max", &mut client);
+        app.set_input_text("draft".into());
+        for level in ["none", "low", "medium", "high", "xhigh", "max"] {
+            app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+            assert_eq!(effort(&app), level);
+            assert_eq!(app.input_buffer, "draft");
+        }
+        app.execute_command("effort none", &mut client);
+        assert_eq!(effort(&app), "none");
+        app.chat_model = Some("MiniMax-M3.1-Flash".into());
+        assert_eq!(effort(&app), "medium");
+        app.execute_command("effort none", &mut client);
+        assert_eq!(effort(&app), "medium");
+        app.execute_command("effort max", &mut client);
+        app.handle_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::NONE));
+        assert_eq!(effort(&app), "low");
+        app.chat_model = Some("DeepSeek-Flash".into());
+        assert_eq!(effort(&app), "none");
+        app.configured_effort = Some("xhigh".into());
+        app.execute_command("effort default", &mut client);
+        assert_eq!(effort(&app), "xhigh");
+        app.execute_command("effort invalid", &mut client);
+        assert_eq!(effort(&app), "xhigh");
+        app.chat_provider = Some("deepseek".into());
+        assert!(app.render_status_bar_context().reasoning_effort.is_none());
     }
 
     #[test]

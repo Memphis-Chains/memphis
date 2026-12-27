@@ -17,8 +17,14 @@ import { readVaultSecretByKey } from '../security/vault-boundary.js';
 import { AnthropicProvider } from './anthropic/adapter.js';
 import { GlmProvider } from './glm/adapter.js';
 import {
+  DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS,
   DEFAULT_MINIMAX_MODEL,
+  DEFAULT_MINIMAX_REASONING_EFFORT,
   MAX_MINIMAX_COMPLETION_TOKENS,
+  MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS,
+  MINIMAX_CHAT_MODELS,
+  MINIMAX_DEEPSEEK_MODEL,
+  normalizeMinimaxModelId,
   resolveMinimaxReasoningEffort,
   type MinimaxReasoningEffort,
 } from './minimax/config.js';
@@ -68,7 +74,7 @@ export type ChatMessage =
       content: string;
       tool_calls?: ChatToolCall[];
       /**
-       * MiniMax M3.1 Flash interleaved-thinking state. This is deliberately
+       * MiniMax interleaved-thinking state. This is deliberately
        * kept separate from visible content and is only replayed to MiniMax
        * during the in-memory tool loop; callers must not render or persist it.
        */
@@ -129,7 +135,7 @@ export interface ChatOptions {
   model?: string;
   temperature?: number;
   maxTokens?: number;
-  /** MiniMax-M3.1-Flash only. Other providers ignore this setting. */
+  /** Reasoning depth for MiniMax Flash models. Only DeepSeek-Flash accepts none. */
   reasoningEffort?: MinimaxReasoningEffort;
   systemPrompt?: string;
   tools?: ChatToolDefinition[];
@@ -367,74 +373,59 @@ export class OllamaProvider implements Provider {
 // ═══════════════════════════════════════════
 
 export const MINIMAX_M31_FLASH_MODEL = DEFAULT_MINIMAX_MODEL;
+export { normalizeMinimaxModelId };
 const MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS = 131_072;
-const MINIMAX_M3_MAX_COMPLETION_TOKENS = MAX_MINIMAX_COMPLETION_TOKENS;
 
-/**
- * The preview alias was used by the operator before M3.1 Flash became GA.
- * Canonicalize it at the adapter boundary so an old per-call override cannot
- * accidentally keep sending the retired preview id.
- */
-export function normalizeMinimaxModelId(model: string): string {
-  const trimmed = model.trim();
-  return /^minimax-m3\.1-flash-preview$/i.test(trimmed) ? MINIMAX_M31_FLASH_MODEL : trimmed;
-}
-
-function isMinimaxM31Flash(model: string): boolean {
-  return normalizeMinimaxModelId(model).toLowerCase() === MINIMAX_M31_FLASH_MODEL.toLowerCase();
-}
-
-function readMinimaxReasoningEffort(rawEnv: NodeJS.ProcessEnv): MinimaxReasoningEffort {
-  const raw = rawEnv.MINIMAX_REASONING_EFFORT?.trim().toLowerCase();
-  // The unset case defers to the shared default in minimax/config.ts. An
-  // explicitly invalid value is an operator mistake, not a reason to fall
-  // back to a default: resolveMinimaxReasoningEffort throws on it.
-  return resolveMinimaxReasoningEffort(raw === undefined || raw === '' ? undefined : raw);
-}
-
-function readMinimaxCompletionOverride(rawEnv: NodeJS.ProcessEnv): number | undefined {
+function readMinimaxCompletionOverride(
+  rawEnv: NodeJS.ProcessEnv,
+  limit: number,
+): number | undefined {
   const raw = rawEnv.MINIMAX_MAX_COMPLETION_TOKENS?.trim();
   if (!raw) return undefined;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) return undefined;
-  return Math.min(parsed, MINIMAX_M3_MAX_COMPLETION_TOKENS);
+  return Math.min(parsed, limit);
 }
 
-/** Exported test seam for the GA M3.1 request contract. */
-export function resolveMinimaxM31GenerationConfig(
+function resolveMinimaxGenerationConfig(
   opts: ChatOptions | undefined,
   rawEnv: NodeJS.ProcessEnv = process.env,
-  resolvedEffort?: MinimaxReasoningEffort,
+  configuredEffort?: MinimaxReasoningEffort,
+  model = MINIMAX_M31_FLASH_MODEL,
 ): {
   maxCompletionTokens: number;
   reasoningEffort: MinimaxReasoningEffort;
 } {
+  const deepSeek = model === MINIMAX_DEEPSEEK_MODEL;
+  const limit = deepSeek ? MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS : MAX_MINIMAX_COMPLETION_TOKENS;
   const requestedTokens =
-    readMinimaxCompletionOverride(rawEnv) ??
+    readMinimaxCompletionOverride(rawEnv, limit) ??
     opts?.maxTokens ??
-    MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS;
+    (deepSeek ? DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS : MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS);
   // An explicit, out-of-range budget is an operator mistake. Clamping it
   // silently (0 -> 1, 524289 -> 524288) turns a typo into a different
   // request than the one that was asked for.
-  if (
-    !Number.isSafeInteger(requestedTokens) ||
-    requestedTokens < 1 ||
-    requestedTokens > MINIMAX_M3_MAX_COMPLETION_TOKENS
-  ) {
+  if (!Number.isSafeInteger(requestedTokens) || requestedTokens < 1 || requestedTokens > limit) {
     throw new AppError(
       'VALIDATION_ERROR',
-      `MiniMax-M3.1-Flash maxTokens must be an integer from 1 to ${MINIMAX_M3_MAX_COMPLETION_TOKENS}`,
+      `${model} maxTokens must be an integer from 1 to ${limit}`,
       400,
     );
   }
-  // The per-call override goes through the same resolver as the env value:
-  // an invalid effort must fail, not silently become the default.
-  const effort = opts?.reasoningEffort ?? resolvedEffort ?? readMinimaxReasoningEffort(rawEnv);
+  // A validated DeepSeek pin cannot disable M3.1 thinking on a model switch.
+  // Still validate every per-call override, including an explicit "none".
+  const configured =
+    configuredEffort === 'none' && !deepSeek
+      ? DEFAULT_MINIMAX_REASONING_EFFORT
+      : (configuredEffort ?? rawEnv.MINIMAX_REASONING_EFFORT);
   return {
     maxCompletionTokens: requestedTokens,
-    reasoningEffort: resolveMinimaxReasoningEffort(effort),
+    reasoningEffort: resolveMinimaxReasoningEffort(opts?.reasoningEffort ?? configured, model),
   };
 }
+
+// Keep the pre-existing M3.1 helper available to callers.
+export { resolveMinimaxGenerationConfig as resolveMinimaxM31GenerationConfig };
 
 export class MinimaxProvider implements Provider {
   name = 'minimax';
@@ -442,7 +433,7 @@ export class MinimaxProvider implements Provider {
   private model: string;
   private baseUrl: string;
   private rawEnv: NodeJS.ProcessEnv;
-  private reasoningEffort: MinimaxReasoningEffort;
+  private reasoningEffort?: MinimaxReasoningEffort;
 
   constructor(opts?: {
     apiKey?: string;
@@ -457,12 +448,11 @@ export class MinimaxProvider implements Provider {
     this.model = normalizeMinimaxModelId(
       opts?.model || this.rawEnv.MINIMAX_MODEL || MINIMAX_M31_FLASH_MODEL,
     );
-    // Resolve once, at construction. An invalid value throws here rather
-    // than at request time — a silent coercion to 'max' turns an operator
-    // typo into a behaviour change they never asked for.
-    this.reasoningEffort = resolveMinimaxReasoningEffort(
-      opts?.reasoningEffort ?? this.rawEnv.MINIMAX_REASONING_EFFORT,
-    );
+    // Validate explicit values now. The default belongs to the model selected
+    // for the turn, which may differ from the provider's configured model.
+    const effort = opts?.reasoningEffort ?? this.rawEnv.MINIMAX_REASONING_EFFORT;
+    if (effort !== undefined)
+      this.reasoningEffort = resolveMinimaxReasoningEffort(effort, this.model);
     this.baseUrl = (
       opts?.baseUrl ||
       this.rawEnv.MINIMAX_BASE_URL ||
@@ -479,14 +469,8 @@ export class MinimaxProvider implements Provider {
   }
 
   async listModels(): Promise<string[]> {
-    // Current as of 2026-10-24. The official model list exposes only these
-    // two LLMs; retired M2.x ids remain accepted only as explicit legacy
-    // configuration during the provider's migration window.
-    // Source: https://platform.minimax.io/docs/faq/models
-    //
-    // An explicitly configured model stays visible: the operator pinned it, so
-    // hiding it would make `memphis models` disagree with the running config.
-    return [...new Set([MINIMAX_M31_FLASH_MODEL, 'MiniMax-M3', this.model])];
+    // Keep an explicit custom or legacy pin visible alongside the built-ins.
+    return [...new Set([...MINIMAX_CHAT_MODELS, this.model])];
   }
 
   defaultModel() {
@@ -560,14 +544,22 @@ export class MinimaxProvider implements Provider {
 
     const body: Record<string, unknown> = { model, messages: allMessages };
 
-    if (isMinimaxM31Flash(model)) {
-      const generation = resolveMinimaxM31GenerationConfig(opts, this.rawEnv, this.reasoningEffort);
-      Object.assign(body, {
-        max_completion_tokens: generation.maxCompletionTokens,
-        reasoning_effort: generation.reasoningEffort,
-        reasoning_split: true,
-        thinking: { type: 'adaptive' },
-      });
+    const flash = model === MINIMAX_M31_FLASH_MODEL || model === MINIMAX_DEEPSEEK_MODEL;
+    if (flash) {
+      const generation = resolveMinimaxGenerationConfig(
+        opts,
+        this.rawEnv,
+        this.reasoningEffort,
+        model,
+      );
+      body.max_completion_tokens = generation.maxCompletionTokens;
+      body.reasoning_effort = generation.reasoningEffort;
+      // DeepSeek-Flash uses reasoning_effort alone. Explicit adaptive thinking
+      // would override "none" on MiniMax's Chat Completions endpoint.
+      if (model === MINIMAX_M31_FLASH_MODEL) {
+        body.reasoning_split = true;
+        body.thinking = { type: 'adaptive' };
+      }
     } else {
       // Legacy endpoints still consume the old OpenAI-compatible fields.
       body.temperature = opts?.temperature ?? 0.7;
@@ -586,9 +578,8 @@ export class MinimaxProvider implements Provider {
     //
     // This is a conservative estimate (chars / 4), not a provider tokenizer
     // and not an exact quota.
-    const isM31FlashRequest = isMinimaxM31Flash(model);
     if (
-      isM31FlashRequest ||
+      flash ||
       messages.some((m) => m.role === 'assistant' && m.reasoning_content !== undefined)
     ) {
       const contextWindowTokens =

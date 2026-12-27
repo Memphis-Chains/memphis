@@ -1,6 +1,6 @@
 import type { Bot } from 'grammy';
 
-import { parseTelegramAllowedUserIds } from './telegram-readiness.js';
+import { isTelegramUserAllowed } from './telegram-security.js';
 import { recordSurfaceActivity } from '../../core/surface-presence.js';
 import { createLogger } from '../../infra/logging/logger.js';
 
@@ -9,9 +9,8 @@ import { createLogger } from '../../infra/logging/logger.js';
 const PREVIEW_LIMIT = 200;
 
 /**
- * Inbound logging. Installed as middleware, so it covers every update the
- * gateway sees — free text, slash commands, voice, media — not just the
- * paths that reach a handler.
+ * Inbound access control and logging. This middleware runs before handlers
+ * for text, commands, voice, and media.
  *
  * Why this exists: the gateway had zero logging on the inbound side. An
  * operator seeing 12 executions with no content had no way to tell whether
@@ -62,51 +61,36 @@ export function registerTelegramPresenceMiddleware(
   bot.use(async (ctx, next) => {
     const fromId = ctx.from?.id;
     const chatId = ctx.chat?.id;
+
+    if (!isTelegramUserAllowed(fromId, rawEnv)) {
+      log.warn('telegram inbound rejected by allowlist', {
+        updateId: ctx.update.update_id,
+        fromId: fromId === undefined ? null : String(fromId),
+        username: ctx.from?.username ?? null,
+        chatId: chatId === undefined ? null : String(chatId),
+        allowed: false,
+      });
+      if (ctx.chat?.type === 'private') await ctx.reply('Access denied.');
+      return;
+    }
+
     if (chatId !== undefined) {
-      const allowedIds = parseTelegramAllowedUserIds(rawEnv);
-      const fromAllowed =
-        allowedIds.length === 0 || (fromId !== undefined && allowedIds.includes(String(fromId)));
-      if (fromAllowed) {
-        // The update reached the gateway, but we may drop it below. Log the
-        // whole thing on the way in, not just the accepted branch.
-        //
-        // The text lives under `ctx.update.message.text` (or
-        // `ctx.update.callback_query.message.text`), NOT under
-        // `ctx.update.text`. Measured 2026-11-20: the old code asked
-        // `'text' in ctx.update`, which is false for every real Telegram
-        // update, so the preview was an empty string in ALL 93 logged
-        // inbound messages. The log line that was supposed to answer "what
-        // did the operator write" showed nothing — the very question the
-        // 2026-11-19 diagnosis of the silent Telegram gateway could not
-        // answer. `ctx.msg` is grammY's own alias that covers every
-        // message-bearing update, so it is the shape to read.
-        const text = extractInboundText(ctx.update);
-        log.info('telegram inbound', {
-          updateId: ctx.update.update_id,
-          fromId: fromId === undefined ? null : String(fromId),
-          username: ctx.from?.username ?? null,
-          chatId: String(chatId),
-          allowed: true,
-          tier: getSessionTier(String(chatId)),
-          preview: text.slice(0, PREVIEW_LIMIT),
-        });
-        recordSurfaceActivity({
-          surface: 'telegram',
-          actorId: `telegram:${String(fromId ?? 'unknown')}`,
-          tier: getSessionTier(String(chatId)),
-          telegramChatId: String(chatId),
-        });
-      } else {
-        // Rejected by allowlist. This is the case that was invisible before:
-        // the gateway was receiving traffic it would never act on.
-        log.warn('telegram inbound rejected by allowlist', {
-          updateId: ctx.update.update_id,
-          fromId: fromId === undefined ? null : String(fromId),
-          username: ctx.from?.username ?? null,
-          chatId: String(chatId),
-          allowed: false,
-        });
-      }
+      const text = extractInboundText(ctx.update);
+      log.info('telegram inbound', {
+        updateId: ctx.update.update_id,
+        fromId: fromId === undefined ? null : String(fromId),
+        username: ctx.from?.username ?? null,
+        chatId: String(chatId),
+        allowed: true,
+        tier: getSessionTier(String(chatId)),
+        preview: text.slice(0, PREVIEW_LIMIT),
+      });
+      recordSurfaceActivity({
+        surface: 'telegram',
+        actorId: `telegram:${String(fromId ?? 'unknown')}`,
+        tier: getSessionTier(String(chatId)),
+        telegramChatId: String(chatId),
+      });
     }
     await next();
   });

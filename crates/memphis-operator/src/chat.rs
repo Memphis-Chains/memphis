@@ -28,7 +28,8 @@ use crate::chat_tool_executor::{execute_native_tool_for_turn, native_tool_result
 use crate::{
     provider::{
         configured_provider_statuses, resolve_provider, ChatMessage, ChatRequestOptions,
-        ChatStreamEvent, ChatToolDefinition, ProviderStatus, TokenUsageSummary,
+        ChatStreamEvent, ChatToolDefinition, MinimaxFlash, ProviderStatus, TokenUsageSummary,
+        MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS,
     },
     runtime::OperatorRuntime,
     think_stripper::{strip_think_blocks, ThinkStripper},
@@ -206,6 +207,15 @@ pub struct JournalWriteResult {
 }
 
 impl OperatorRuntime {
+    /// Apply a turn override to this runtime snapshot only. The TUI clones
+    /// its client for each worker, so changing effort never edits process env.
+    pub fn set_minimax_reasoning_effort(&mut self, model: MinimaxFlash, level: &str) {
+        self.config.raw_env.insert(
+            "MINIMAX_REASONING_EFFORT".to_string(),
+            model.effort(Some(level)).to_string(),
+        );
+    }
+
     pub fn provider_statuses(&self) -> Vec<ProviderStatus> {
         configured_provider_statuses(&self.config)
     }
@@ -390,7 +400,7 @@ impl OperatorRuntime {
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| chat_max_tokens_explicit().and_then(|value| u32::try_from(value).ok()))
                 // Keep the generic 2048 default out of MiniMax Flash.
-                .or(Some(32_768)),
+                .or(Some(MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS)),
         };
 
         let input_classification = classify_input(trimmed_prompt);
@@ -751,17 +761,10 @@ fn run_turn(
                     ))
                     .map_err(|error| OperatorError::Json(error.to_string()))?
                     .len() as u64;
-                    let output = if provider_runtime.name() == "minimax"
-                        && effective_model.to_ascii_lowercase().contains("m3")
-                    {
-                        options
-                            .minimax_max_completion_tokens
-                            .or(options.max_tokens)
-                            .unwrap_or(32_768)
-                            .clamp(1, 524_288)
-                    } else {
-                        options.max_tokens.unwrap_or(2_048)
-                    };
+                    let output = MinimaxFlash::parse(&effective_model)
+                        .filter(|_| provider_runtime.name() == "minimax")
+                        .map(|flash| flash.max_completion_tokens(options))
+                        .unwrap_or_else(|| options.max_tokens.unwrap_or(2_048));
                     crate::provider_budget::reserve(
                         conn,
                         &runtime.config,

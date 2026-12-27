@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { providerToLlmClient } from '../../src/gateway/provider-adapter.js';
 import { envSchema } from '../../src/infra/config/schema.js';
+import { providerOutputReservation } from '../../src/infra/runtime/provider-budget-ledger.js';
+import { CapabilityMatrix } from '../../src/providers/capability-matrix.js';
 import {
   createProvider,
   defaultProviderConfig,
@@ -12,9 +14,11 @@ import {
 } from '../../src/providers/index.js';
 import {
   DEFAULT_MINIMAX_MODEL,
+  MINIMAX_DEEPSEEK_EFFORTS,
   MINIMAX_REASONING_EFFORTS,
   type MinimaxReasoningEffort,
 } from '../../src/providers/minimax/config.js';
+import { resolveModelCapabilitySnapshot } from '../../src/providers/model-capabilities.js';
 import { createConfiguredRuntimeProviders } from '../../src/providers/runtime-registry.js';
 import { adaptChatProvider, adaptGenerateProvider } from '../../src/providers/runtime.js';
 
@@ -262,6 +266,103 @@ describe('MiniMax M3.1 stable request contract', () => {
     await provider.chat([{ role: 'user', content: 'hello' }], { model: DEFAULT_MINIMAX_MODEL });
     expect(requests[0].body.reasoning_effort).toBe('medium');
     expect(requests[0].body.max_tokens).toBeUndefined();
+  });
+});
+
+describe('DeepSeek V4.1 Flash via MiniMax', () => {
+  it.each(MINIMAX_DEEPSEEK_EFFORTS)('sends %s through the MiniMax gateway', async (effort) => {
+    const { requests } = mockResponse({ content: 'ok', reasoning_content: 'opaque state' });
+    const provider = new MinimaxProvider({ apiKey: 'fixture', rawEnv: {} });
+    const llm = providerToLlmClient(provider, { model: 'DeepSeek V4.1 Flash' });
+    const reply = await llm.complete({
+      system: 'test',
+      messages: [{ role: 'user', content: 'hello' }],
+      reasoningEffort: effort,
+      maxTokens: 4096,
+      temperature: 0.3,
+    });
+    expect(requests[0].url).toBe('https://api.minimax.io/v1/chat/completions');
+    expect(requests[0].body).toEqual({
+      model: 'DeepSeek-Flash',
+      reasoning_effort: effort,
+      max_completion_tokens: 4096,
+      messages: [
+        { role: 'system', content: 'test' },
+        { role: 'user', content: 'hello' },
+      ],
+    });
+    expect(reply.content).toBe('ok');
+  });
+
+  it('resolves defaults per turn and keeps an explicit effort across model changes', async () => {
+    const { requests } = mockResponse();
+    const provider = new MinimaxProvider({ apiKey: 'fixture', rawEnv: {} });
+    await provider.chat([], { model: 'deepseek-v4.1' });
+    await provider.chat([]);
+    const pinned = new MinimaxProvider({
+      apiKey: 'fixture',
+      rawEnv: { MINIMAX_MODEL: 'DeepSeek-V4.1-Flash-1214', MINIMAX_REASONING_EFFORT: 'low' },
+    });
+    expect(pinned.defaultModel()).toBe('DeepSeek-Flash');
+    expect((await pinned.listModels()).filter((m) => m === 'DeepSeek-Flash')).toHaveLength(1);
+    await pinned.chat([]);
+    expect(requests.map(({ body }) => [body.model, body.reasoning_effort])).toEqual([
+      ['DeepSeek-Flash', 'high'],
+      ['MiniMax-M3.1-Flash', 'medium'],
+      ['DeepSeek-Flash', 'low'],
+    ]);
+    expect(requests[0].body.max_completion_tokens).toBe(32768);
+  });
+
+  it('keeps disabled thinking local to DeepSeek when the caller changes models', async () => {
+    const { requests } = mockResponse();
+    const provider = new MinimaxProvider({
+      model: 'DeepSeek-Flash',
+      reasoningEffort: 'none',
+      apiKey: 'fixture',
+      rawEnv: {},
+    });
+    await provider.chat([]);
+    await provider.chat([], { model: DEFAULT_MINIMAX_MODEL });
+    expect(requests.map(({ body }) => body.reasoning_effort)).toEqual(['none', 'medium']);
+    await expect(
+      provider.chat([], { model: DEFAULT_MINIMAX_MODEL, reasoningEffort: 'none' }),
+    ).rejects.toThrow(/reasoning effort/);
+  });
+
+  it('bounds the same output budget in the ledger and request and checks the full context', async () => {
+    const { requests } = mockResponse();
+    const model = 'DeepSeek-Flash';
+    const rawEnv = { MINIMAX_MODEL: model, MINIMAX_MAX_COMPLETION_TOKENS: '524288' };
+    const provider = new MinimaxProvider({ apiKey: 'fixture', rawEnv });
+    expect(providerOutputReservation('minimax', model, undefined, {})).toBe(32768);
+    expect(providerOutputReservation('minimax', model, 4096, rawEnv)).toBe(393216);
+    await provider.chat([], { maxTokens: 4096 });
+    expect(requests[0].body.max_completion_tokens).toBe(393216);
+    await expect(
+      provider.chat([{ role: 'user', content: 'x'.repeat(2_200_000) }]),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+      details: { contextWindowTokens: 1_000_000 },
+    });
+    const unpinned = new MinimaxProvider({ apiKey: 'fixture', model, rawEnv: {} });
+    await expect(unpinned.chat([], { maxTokens: 393217 })).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('scopes capabilities to MiniMax and leaves the direct DeepSeek provider alone', () => {
+    const model = 'DeepSeek-Flash';
+    expect(resolveModelCapabilitySnapshot('minimax', model)).toMatchObject({
+      contextWindowTokens: 1_000_000,
+      supportsStreaming: true,
+      supportsVision: true,
+    });
+    expect(
+      new CapabilityMatrix().getProvider('minimax')?.models.find((m) => m.name === model),
+    ).toMatchObject({ maxOutputTokens: 393216, supportsFunctionCalling: true });
+    expect(resolveModelCapabilitySnapshot('deepseek', model)?.contextWindowTokens).toBe(64000);
   });
 });
 
