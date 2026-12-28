@@ -157,6 +157,11 @@ const HELP_ENTRIES: &[HelpEntry] = &[
         route: CommandRoute::Native,
     },
     HelpEntry {
+        display: "/status",
+        example: "/status",
+        route: CommandRoute::Native,
+    },
+    HelpEntry {
         display: "/memory",
         example: "/memory",
         route: CommandRoute::Native,
@@ -2138,6 +2143,10 @@ impl AppState {
             [cmd] if *cmd == "refresh" => {
                 self.refresh(client);
                 self.append_line(success("snapshot refreshed"));
+                self.append_blank();
+            }
+            [cmd] if *cmd == "status" => {
+                self.append_lines(self.render_status());
                 self.append_blank();
             }
             [cmd] if *cmd == "overview" => {
@@ -4354,6 +4363,35 @@ impl AppState {
         }
     }
 
+    // Keep the command and its reply together on a phone-sized terminal.
+    // Use the active selection, which can differ from the runtime default.
+    fn render_status(&self) -> Vec<StyledLine> {
+        let context = self.status_bar_context();
+        let mut lines = vec![
+            section("Runtime status"),
+            plain(format!("Provider: {}", context.provider)),
+            plain(format!("Model: {}", context.model)),
+        ];
+        if let Some(level) = context.reasoning_effort {
+            lines.push(plain(format!("Reasoning: {level}")));
+        }
+        if let Some(overview) = &self.snapshot.overview {
+            lines.push(plain(format!(
+                "Mode: {}  PULSE: {}",
+                overview.cognitive_mode, overview.pulse_health
+            )));
+            lines.push(plain(format!(
+                "Chains: {}  Blocks: {}",
+                overview.chains, overview.blocks
+            )));
+        } else if self.snapshot.overview_error.is_some() {
+            lines.push(error_line("Snapshot unavailable. See /overview."));
+        } else {
+            lines.push(warning("Snapshot not loaded yet."));
+        }
+        lines
+    }
+
     fn render_overview(&self) -> Vec<StyledLine> {
         let mut lines = vec![
             section("Overview"),
@@ -5278,6 +5316,7 @@ fn is_native_command_tokens(tokens: &[String]) -> bool {
                     | "reload"
                     | "refresh"
                     | "overview"
+                    | "status"
                     | "memory"
                     | "sessions"
                     | "vault"
@@ -6589,6 +6628,13 @@ mod tests {
     }
 
     #[test]
+    fn a_paste_surrounded_by_mouse_reports_keeps_only_the_typed_word() {
+        let mut app = AppState::new(config());
+        app.handle_paste("\x1b[<35;55;5Mhaslo\x1b[<35;85;12M");
+        assert_eq!(app.input_buffer, "haslo");
+    }
+
+    #[test]
     fn a_paste_with_reports_that_lost_their_escape_lands_as_plain_text() {
         // The same paste as the clipboard delivered it — the escape bytes
         // gone, three fragments missing their bracket.
@@ -7597,6 +7643,15 @@ mod tests {
         assert!(contents.iter().any(|line| line.contains("deepseek")
             && line.contains("[down][!]")
             && line.contains("ctx:64k")));
+
+        let status = app.render_status();
+        assert!(status
+            .iter()
+            .any(|line| line.content == "Chains: 5  Blocks: 42"));
+        assert!(status
+            .iter()
+            .any(|line| line.content.contains("PULSE: healthy")));
+        assert!(!status.iter().any(|line| line.content.contains("/tmp/")));
     }
 
     #[test]
@@ -8034,6 +8089,36 @@ mod tests {
         assert!(contents
             .iter()
             .any(|line| line.contains("legacy requires a memphis CLI command")));
+    }
+
+    #[test]
+    fn status_shows_active_model_and_effort_without_starting_a_turn() {
+        let mut client = MemphisClient::new();
+        let mut app = AppState::new(config());
+        assert_eq!(
+            classify_input_route("/status").unwrap(),
+            super::CommandRoute::Native
+        );
+        assert_eq!(
+            classify_input_route("/status extra").unwrap(),
+            super::CommandRoute::Unsupported
+        );
+        app.chat_provider = Some("minimax".into());
+        app.chat_model = Some("DeepSeek-Flash".into());
+        app.execute_command("effort max", &mut client);
+        app.clear_output();
+        app.execute_command("status", &mut client);
+        assert!(!app.has_active_command());
+        let lines: Vec<_> = app
+            .output_buffer
+            .iter()
+            .map(|line| line.content.as_str())
+            .collect();
+        assert!(lines.contains(&"Runtime status"));
+        assert!(lines.contains(&"Model: DeepSeek-Flash"));
+        assert!(lines.contains(&"Reasoning: max"));
+        assert!(lines.contains(&"Snapshot not loaded yet."));
+        assert!(lines.len() <= 7);
     }
 
     #[test]
