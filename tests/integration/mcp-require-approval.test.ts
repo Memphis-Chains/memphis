@@ -162,6 +162,75 @@ describe('MCP require-approval policy', () => {
     expect(journalTool.runMemphisJournal).toHaveBeenCalled();
   });
 
+  it('rejects approval issued to another MCP session and accepts it only in the originating session', async () => {
+    const db = await setupDb();
+    const { SqliteToolPermissionRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
+    const { SqliteToolCallApprovalRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-call-approval-repository.js');
+    const permRepo = new SqliteToolPermissionRepository(db);
+    const approvalRepo = new SqliteToolCallApprovalRepository(db);
+    permRepo.set('memphis_journal', 'require-approval');
+
+    const mockJournal = vi.spyOn(journalTool, 'runMemphisJournal').mockResolvedValue({
+      success: true,
+      index: 7,
+      hash: 'session_bound_hash',
+    });
+
+    const { createMemphisMcpServer } = await import('../../src/mcp/server.js');
+    const clients: Client[] = [];
+    const servers: Array<{ close: () => Promise<void> }> = [];
+    async function connectSession(label: string): Promise<Client> {
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const server = createMemphisMcpServer();
+      await server.connect(serverTransport);
+      const client = new Client({ name: label, version: '1.0.0' });
+      await client.connect(clientTransport);
+      clients.push(client);
+      servers.push(server);
+      return client;
+    }
+
+    try {
+      const clientA = await connectSession('session-a');
+      const clientB = await connectSession('session-b');
+
+      const pendingA = await clientA.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry' },
+      });
+      const parsedA = JSON.parse(
+        (pendingA.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { requestId: string };
+      approvalRepo.approve(parsedA.requestId);
+
+      const crossSession = await clientB.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry', approval_request_id: parsedA.requestId },
+      });
+      const parsedCross = JSON.parse(
+        (crossSession.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { approved: boolean; requestId?: string; code?: string };
+      expect(parsedCross.approved).toBe(false);
+      expect(parsedCross.requestId).not.toBe(parsedA.requestId);
+      expect(mockJournal).not.toHaveBeenCalled();
+
+      const ownSession = await clientA.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry', approval_request_id: parsedA.requestId },
+      });
+      const parsedOwn = JSON.parse(
+        (ownSession.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { success: boolean; index: number };
+      expect(parsedOwn).toMatchObject({ success: true, index: 7 });
+      expect(mockJournal).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const client of clients) await client.close();
+      for (const server of servers) await server.close();
+    }
+  });
+
   it('denied tools are not discoverable', async () => {
     const db = await setupDb();
     const { SqliteToolPermissionRepository } =

@@ -44,12 +44,17 @@ describe('surface policy', () => {
     expect(telegramPolicy.allowUnknownTools).toBe(true);
   });
 
-  it('fails closed for unknown tools on chat surfaces', () => {
+  it('fails closed for unclassified tools on every surface', () => {
     const telegramPolicy = resolveSurfacePolicy('telegram', {} as NodeJS.ProcessEnv);
     const cliPolicy = resolveSurfacePolicy('cli.chat', {} as NodeJS.ProcessEnv);
+    const overridePolicy = resolveSurfacePolicy('telegram', {
+      MEMPHIS_SURFACE_TELEGRAM_ALLOW_UNKNOWN_TOOLS: 'true',
+    } as NodeJS.ProcessEnv);
 
+    expect(overridePolicy.allowUnknownTools).toBe(true);
     expect(isToolAllowedForSurface('custom_tool', telegramPolicy)).toBe(false);
-    expect(isToolAllowedForSurface('custom_tool', cliPolicy)).toBe(true);
+    expect(isToolAllowedForSurface('custom_tool', cliPolicy)).toBe(false);
+    expect(isToolAllowedForSurface('custom_tool', overridePolicy)).toBe(false);
   });
 
   it('lists explicit overrides and normalizes configurable setting names', () => {

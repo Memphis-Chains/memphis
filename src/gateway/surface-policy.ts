@@ -1,7 +1,6 @@
 import { getToolMeta, type ToolTier } from './tool-registry.js';
 import { parseBool } from '../core/env.js';
 
-
 export type SurfaceClass = 'operator' | 'chat' | 'service';
 
 /**
@@ -199,18 +198,12 @@ export function resolveSurfacePolicy(
       rawEnv[`${prefix}ALLOW_MEMORY_RECALL`],
       defaults.allowMemoryRecall,
     ),
-    allowMemoryWrite: parseBool(
-      rawEnv[`${prefix}ALLOW_MEMORY_WRITE`],
-      defaults.allowMemoryWrite,
-    ),
+    allowMemoryWrite: parseBool(rawEnv[`${prefix}ALLOW_MEMORY_WRITE`], defaults.allowMemoryWrite),
     allowOperatorOverride: parseBool(
       rawEnv[`${prefix}ALLOW_OPERATOR_OVERRIDE`],
       defaults.allowOperatorOverride,
     ),
-    defaultConsent: parseConsentEnv(
-      rawEnv[`${prefix}DEFAULT_CONSENT`],
-      defaults.defaultConsent,
-    ),
+    defaultConsent: parseConsentEnv(rawEnv[`${prefix}DEFAULT_CONSENT`], defaults.defaultConsent),
   };
 }
 
@@ -222,9 +215,14 @@ function parseConsentEnv(value: string | undefined, fallback: SurfaceConsent): S
   return fallback;
 }
 
+/**
+ * Fail-closed surface check. `allowUnknownTools` remains a legacy policy
+ * flag for configuration compatibility, but an unclassified tool name never
+ * passes this gate: every executable operation must have manifest metadata.
+ */
 export function isToolAllowedForSurface(toolName: string, policy: SurfacePolicy): boolean {
   const meta = getToolMeta(toolName);
-  if (!meta) return policy.allowUnknownTools;
+  if (!meta) return false;
   return meta.tier <= policy.maxToolTier;
 }
 

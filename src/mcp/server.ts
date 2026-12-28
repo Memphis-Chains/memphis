@@ -81,6 +81,7 @@ import { runMemphisWebSearch } from './tools/web-search.js';
 import { RollbackManager } from '../backup/rollback.js';
 import { stableStringify } from '../core/stable-stringify.js';
 import { resolveToolPolicy } from '../gateway/authorization.js';
+import { buildToolDenial } from '../gateway/tool-denial.js';
 import type { ToolInputShape } from '../gateway/tool-metadata.js';
 import {
   TOOL_REGISTRY,
@@ -290,14 +291,14 @@ function redactForStorage(
 }
 
 const approvalBindingKey = randomBytes(32);
-type CallerExtra = { sessionId?: string; authInfo?: { clientId: string } };
+type CallerExtra = { sessionId?: string; authInfo?: { clientId: string }; signal?: AbortSignal };
 
 function withScopedApprovalGate<T extends Record<string, unknown>>(
   serverSession: string,
   toolName: string,
   policy: ToolPolicy,
   approvals: SqliteToolCallApprovalRepository,
-  handler: (args: T) => Promise<ToolResult>,
+  handler: (args: T, extra?: CallerExtra) => Promise<ToolResult>,
   redactFields: readonly string[] = [],
 ): (args: T, extra?: CallerExtra) => Promise<ToolResult> {
   return async (args: T, extra?: CallerExtra) => {
@@ -305,8 +306,23 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
     const sessionId = extra?.sessionId ?? serverSession;
     const callerId = JSON.stringify(['mcp', subject, sessionId]);
     const execute = () =>
-      withOperatorContext({ surface: 'mcp', subject, sessionId }, () => handler(args));
-    if (policy === 'deny') return pendingResult({ approved: false, reason: 'policy-denied' });
+      withOperatorContext({ surface: 'mcp', subject, sessionId }, () => handler(args, extra));
+    if (policy === 'deny') {
+      const denial = buildToolDenial({
+        error: `tool '${toolName}' is denied by operator policy`,
+        gate: 'policy_denied',
+        tool: toolName,
+        surface: 'mcp',
+        reason: 'operator policy explicitly denies this tool',
+      });
+      return pendingResult({
+        approved: false,
+        reason: 'policy-denied',
+        code: denial.code,
+        gate: denial.gate,
+        remedy: denial.remedy,
+      });
+    }
     if (policy === 'allow') return execute();
     const operationArgs = { ...args };
     delete operationArgs.approval_request_id;
@@ -324,10 +340,20 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
       // Check if it exists but isn't approved yet
       const existing = approvals.get(approvalRequestId);
       if (existing && existing.callerId === callerId) {
+        const remedy = buildToolDenial({
+          error: 'tool approval required',
+          gate: 'approval_required',
+          tool: toolName,
+          surface: 'mcp',
+          reason: 'operator approval required',
+        }).remedy;
         return pendingResult({
           approved: false,
           requestId: existing.requestId,
           state: existing.state,
+          code: 'APPROVAL_REQUIRED',
+          gate: 'approval_required',
+          remedy,
           message: `tool call ${existing.state === 'pending' ? 'still awaiting' : existing.state}: operator must approve via CLI`,
         });
       }
@@ -342,10 +368,23 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
       arguments: { ...redactForStorage(operationArgs, redactFields), _approval_binding: binding },
     });
 
+    const remedy = buildToolDenial({
+      error: 'tool approval required',
+      gate: 'approval_required',
+      tool: toolName,
+      surface: 'mcp',
+      reason: 'operator approval required',
+    }).remedy;
     return pendingResult({
       approved: false,
       requestId: request.requestId,
       state: 'pending',
+      code: 'APPROVAL_REQUIRED',
+      gate: 'approval_required',
+      remedy: {
+        ...remedy,
+        hint: `${remedy.hint} Operator: run 'memphis config tools approve-call ${request.requestId}'.`,
+      },
       message: `tool '${toolName}' requires operator approval. Request ID: ${request.requestId}. Operator: run 'memphis config tools approve-call ${request.requestId}'`,
     });
   };
@@ -364,7 +403,7 @@ export function createMemphisMcpServer(
     toolName: string,
     policy: ToolPolicy,
     approvals: SqliteToolCallApprovalRepository,
-    handler: (args: T) => Promise<ToolResult>,
+    handler: (args: T, extra?: CallerExtra) => Promise<ToolResult>,
     redactFields: readonly string[] = [],
   ) => withScopedApprovalGate(serverSession, toolName, policy, approvals, handler, redactFields);
 
@@ -1259,10 +1298,7 @@ export function createMemphisMcpServer(
       withApprovalGate('memphis_self_modify', selfModifyPolicy, approvals, async (args) => {
         const request = evolveDeps.sessionRepo
           .requestStore()
-          .create(
-            resolveInstallRoot({ rawEnv }),
-            canonicalEvolveRequest(args).request,
-          );
+          .create(resolveInstallRoot({ rawEnv }), canonicalEvolveRequest(args).request);
         const result = {
           status: 'operator-review-required',
           requestId: request.id,

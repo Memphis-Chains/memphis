@@ -351,6 +351,53 @@ pub(crate) fn execute_native_tool_for_turn(
     result
 }
 
+fn explicit_native_tool_policy(runtime: &OperatorRuntime, tool_name: &str) -> Option<String> {
+    let path = std::path::Path::new(&runtime.config.database_path);
+    if matches!(path.try_exists(), Ok(false)) {
+        return None;
+    }
+    let conn = match rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        Ok(conn) => conn,
+        Err(_) => return Some("__unavailable__".to_string()),
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(2000));
+    match conn.query_row(
+        "SELECT policy FROM tool_permissions WHERE tool_name = ?1",
+        rusqlite::params![tool_name],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(policy) => Some(policy),
+        Err(rusqlite::Error::QueryReturnedNoRows) => None,
+        Err(error) if error.to_string() == "no such table: tool_permissions" => None,
+        Err(_) => Some("__unavailable__".to_string()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn native_tool_denied(
+    message: String,
+    gate: &str,
+    tool: &str,
+    required_tier: Option<u8>,
+    max_tier: Option<u8>,
+    remedy_kind: &str,
+    remedy_hint: String,
+) -> OperatorError {
+    OperatorError::ToolDenied {
+        message,
+        gate: gate.to_string(),
+        tool: tool.to_string(),
+        surface: "native".to_string(),
+        required_tier,
+        max_tier,
+        remedy_kind: remedy_kind.to_string(),
+        remedy_hint,
+    }
+}
+
 fn execute_native_tool_inner(
     runtime: &OperatorRuntime,
     call: &ChatToolCall,
@@ -359,17 +406,79 @@ fn execute_native_tool_inner(
 ) -> Result<(String, String), OperatorError> {
     let tier = tool_tier(call.name.as_str());
     if tier == u8::MAX {
-        return Err(OperatorError::ToolNotDispatched(format!(
-            "unsupported native rust chat tool: {}",
-            call.name
-        )));
+        return Err(native_tool_denied(
+            format!("unsupported native rust chat tool: {}", call.name),
+            "unknown_tool",
+            call.name.as_str(),
+            None,
+            Some(max_tier),
+            "none",
+            "No manifest entry or executor declares this tool; verify the name against the tool manifest instead of retrying.".to_string(),
+        ));
     }
     if tier > max_tier {
-        return Err(OperatorError::ToolNotDispatched(format!(
-            "tool '{}' requires tier {} but current surface allows max tier {}. \
-             Use an authorized surface whose policy permits this operation.",
-            call.name, tier, max_tier
-        )));
+        return Err(native_tool_denied(
+            format!(
+                "tool '{}' requires tier {} but current surface allows max tier {}. \
+                 Use an authorized surface whose policy permits this operation.",
+                call.name, tier, max_tier
+            ),
+            "tier_limit",
+            call.name.as_str(),
+            Some(tier),
+            Some(max_tier),
+            "operator_approval",
+            format!(
+                "Surface 'native' allows up to tier {}; {} requires tier {}. The operator can approve this specific call or run it on an operator surface.",
+                max_tier, call.name, tier
+            ),
+        ));
+    }
+    match explicit_native_tool_policy(runtime, call.name.as_str()).as_deref() {
+        None | Some("allow") => {}
+        Some("deny") => {
+            return Err(native_tool_denied(
+                format!("tool '{}' is denied by operator policy", call.name),
+                "policy_denied",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "operator_policy_change",
+                format!(
+                    "Operator policy explicitly denies {}; the operator must change that tool policy before it can run.",
+                    call.name
+                ),
+            ));
+        }
+        Some("require-approval") => {
+            return Err(native_tool_denied(
+                format!("tool '{}' requires approval", call.name),
+                "approval_required",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "operator_approval",
+                format!(
+                    "The operator must approve this specific {} call before it can run.",
+                    call.name
+                ),
+            ));
+        }
+        Some(_) => {
+            return Err(native_tool_denied(
+                format!(
+                    "tool '{}' has an unrecognized operator policy and is denied",
+                    call.name
+                ),
+                "policy_denied",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "none",
+                "Fix the tool_permissions row policy to allow, deny or require-approval."
+                    .to_string(),
+            ));
+        }
     }
     match call.name.as_str() {
         "memphis_journal" => {
@@ -1817,9 +1926,15 @@ fn execute_native_tool_inner(
                 ),
             ))
         }
-        other => Err(OperatorError::ToolNotDispatched(format!(
-            "unsupported native rust chat tool: {other}"
-        ))),
+        other => Err(native_tool_denied(
+            format!("unsupported native rust chat tool: {other}"),
+            "unknown_tool",
+            other,
+            None,
+            Some(max_tier),
+            "none",
+            "No manifest entry or executor declares this tool; verify the name against the tool manifest instead of retrying.".to_string(),
+        )),
     }
 }
 
@@ -1850,6 +1965,119 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).expect("create temp root");
         root
+    }
+
+    fn policy_runtime(root: &std::path::Path) -> OperatorRuntime {
+        let db_path = root.join("memphis.db");
+        let config = crate::config::OperatorConfig::from_iter([
+            ("HOME", "/tmp"),
+            ("MEMPHIS_DATA_DIR", root.to_string_lossy().as_ref()),
+            (
+                "DATABASE_URL",
+                format!("file:{}", db_path.to_string_lossy()).as_str(),
+            ),
+        ]);
+        OperatorRuntime { config }
+    }
+
+    fn set_tool_policy(runtime: &OperatorRuntime, tool: &str, policy: &str) {
+        let conn = crate::chat_session::open_sqlite_rw(&runtime.config.database_path)
+            .expect("open runtime db");
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tool_permissions (
+               tool_name TEXT PRIMARY KEY,
+               policy TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );",
+        )
+        .expect("create tool_permissions");
+        conn.execute(
+            "INSERT INTO tool_permissions (tool_name, policy, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(tool_name) DO UPDATE SET policy = excluded.policy",
+            rusqlite::params![tool, policy, "2026-12-22T00:00:00Z"],
+        )
+        .expect("set tool policy");
+    }
+
+    #[test]
+    fn explicit_operator_policy_denies_native_tool_and_projects_structured_dto() {
+        let root = temp_root("policy-deny");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "deny");
+        let call = ChatToolCall {
+            id: "denied-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied {
+                gate,
+                tool,
+                surface,
+                required_tier,
+                ..
+            } => {
+                assert_eq!(gate, "policy_denied");
+                assert_eq!(tool, "memphis_recall");
+                assert_eq!(surface, "native");
+                assert_eq!(*required_tier, Some(0));
+            }
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        assert!(error.to_string().contains("denied by operator policy"));
+
+        let projected = crate::chat::project_tool_error(&error);
+        assert_eq!(projected["code"], "TOOL_DENIED");
+        assert_eq!(projected["gate"], "policy_denied");
+        assert_eq!(projected["tool"], "memphis_recall");
+        assert_eq!(projected["remedy"]["kind"], "operator_policy_change");
+        assert!(!projected["remedy"]["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("raise"));
+    }
+
+    #[test]
+    fn explicit_operator_policy_requires_approval_on_native_surface() {
+        let root = temp_root("policy-approval");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "require-approval");
+        let call = ChatToolCall {
+            id: "approval-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied { gate, .. } => assert_eq!(gate, "approval_required"),
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        let projected = crate::chat::project_tool_error(&error);
+        assert_eq!(projected["gate"], "approval_required");
+        assert_eq!(projected["remedy"]["kind"], "operator_approval");
+    }
+
+    #[test]
+    fn unrecognized_explicit_policy_fails_closed() {
+        let root = temp_root("policy-unknown");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "future-policy");
+        let call = ChatToolCall {
+            id: "unknown-policy-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied { gate, .. } => assert_eq!(gate, "policy_denied"),
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        assert!(error.to_string().contains("unrecognized operator policy"));
     }
 
     #[test]

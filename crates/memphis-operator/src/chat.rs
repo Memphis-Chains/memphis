@@ -1030,7 +1030,12 @@ fn run_turn(
                     // back to the model, so the turn continues instead of
                     // arming the recovery guard on a call that never ran.
                     Err(error)
-                        if !read_only && !matches!(error, OperatorError::ToolNotDispatched(_)) =>
+                        if !read_only
+                            && !matches!(
+                                error,
+                                OperatorError::ToolNotDispatched(_)
+                                    | OperatorError::ToolDenied { .. }
+                            ) =>
                     {
                         record_operation_unknown(&conn, &operation_id, "tool returned an error after dispatch; side effects cannot be ruled out")?;
                         in_flight_operations.retain(|id| id != &operation_id);
@@ -1051,7 +1056,7 @@ fn run_turn(
                             .trim()
                             .to_string();
                         error_trail.push((tool_call.name.clone(), first_line));
-                        let error_json = json!({ "error": error.to_string() }).to_string();
+                        let error_json = project_tool_error(&error).to_string();
                         tool_failed = true;
                         (
                             format!("error: {}", error),
@@ -1187,6 +1192,34 @@ fn classify_input(content: &str) -> PromptRiskClassification {
 ///
 /// Validation happens BEFORE any mutation, so a rejected patch leaves the
 /// in-memory document byte-identical to what was loaded.
+
+pub(crate) fn project_tool_error(error: &OperatorError) -> serde_json::Value {
+    match error {
+        OperatorError::ToolDenied {
+            message,
+            gate,
+            tool,
+            surface,
+            required_tier,
+            max_tier,
+            remedy_kind,
+            remedy_hint,
+        } => json!({
+            "error": message,
+            "code": "TOOL_DENIED",
+            "gate": gate,
+            "tool": tool,
+            "surface": surface,
+            "requiredTier": required_tier,
+            "maxTier": max_tier,
+            "remedy": {
+                "kind": remedy_kind,
+                "hint": remedy_hint,
+            },
+        }),
+        other => json!({ "error": other.to_string() }),
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -3880,8 +3913,8 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_server = Arc::clone(&stop);
         let server = std::thread::spawn(move || {
-            let mut chat_replies = [
-                r#"{"model":"synthetic","message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","function":{"name":"memphis_exec","arguments":{"cmd":"echo hi"}}}]},"done":true}"#,
+            let chat_replies = [
+                r#"{"model":"synthetic","message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","function":{"name":"memphis_exec","arguments":{"cmd":"echo hi"}}},{"id":"call-2","function":{"name":"memphis_journal","arguments":{"content":"blocked"}}},{"id":"call-3","function":{"name":"memphis_web_fetch","arguments":{}}}]},"done":true}"#,
                 r#"{"model":"synthetic","message":{"role":"assistant","content":"done"},"done":true}"#,
             ];
             let mut chat_calls = 0usize;
@@ -3934,6 +3967,13 @@ mod tests {
         let root = temp_runtime_root("refused-tool-guard");
         let db_path = root.join("memphis.db");
         let runtime = runtime_for_with_ollama(&root, &format!("http://{address}"));
+        open_sqlite_rw(&db_path)
+            .expect("open policy database")
+            .execute_batch(
+                "CREATE TABLE tool_permissions (tool_name TEXT PRIMARY KEY, policy TEXT NOT NULL);
+                 INSERT INTO tool_permissions VALUES ('memphis_journal', 'deny');",
+            )
+            .expect("set deny policy");
         let exchange = runtime
             .chat(
                 Some("refused-tool-guard"),
@@ -3957,7 +3997,7 @@ mod tests {
             .expect("collect statuses");
         assert_eq!(
             statuses,
-            vec!["failed".to_string()],
+            vec!["failed".to_string(); 3],
             "a refused call is settled, not an unknown outcome"
         );
         assert!(
@@ -3990,6 +4030,12 @@ mod tests {
                 .any(|message| message.contains("requires command")),
             "the model must be told what was wrong: {tool_messages:?}"
         );
+        assert!(tool_messages
+            .iter()
+            .any(|message| message.contains("policy_denied")));
+        assert!(tool_messages
+            .iter()
+            .any(|message| message.contains("requires url")));
         let _ = fs::remove_dir_all(root);
     }
 

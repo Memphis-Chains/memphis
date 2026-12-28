@@ -7,6 +7,8 @@ import { randomUUID } from 'node:crypto';
 
 import { recordAuthorizationDecision, resolveToolPolicy } from './authorization.js';
 import type { ToolExecutor } from './chat-types.js';
+import { getToolContract } from './tool-contract.js';
+import { buildToolDenial } from './tool-denial.js';
 import type { RollbackManager } from '../backup/rollback.js';
 import { AppError } from '../core/errors.js';
 import type { ChatToolCall, ChatToolDefinition } from '../providers/index.js';
@@ -26,13 +28,16 @@ import { createSelfModifyRuntimeTools } from './tool-executor/domains/self-modif
 import { createSkillRuntimeTools } from './tool-executor/domains/skill-tools.js';
 import { createSoulRuntimeTools } from './tool-executor/domains/soul-tools.js';
 import { createStorageRuntimeTools } from './tool-executor/domains/storage-tools.js';
-import { isToolEnabledByFeatureFlag } from './tool-registry.js';
+import { getToolMeta, isToolEnabledByFeatureFlag } from './tool-registry.js';
 import type { RuntimeToolDefinition, ToolExecutionHook } from './tool-runtime.js';
 import { CaseChainAdapter } from '../infra/storage/case-chain-adapter.js';
 import type { SqliteEvolveSessionRepository } from '../infra/storage/sqlite/repositories/evolve-session-repository.js';
 import type { SqliteToolPermissionRepository } from '../infra/storage/sqlite/repositories/tool-permission-repository.js';
 
-export { normalizeCaseQueryForToolCall, normalizeSoulWriteUpdatesForToolCall } from './tool-executor/input-normalization.js';
+export {
+  normalizeCaseQueryForToolCall,
+  normalizeSoulWriteUpdatesForToolCall,
+} from './tool-executor/input-normalization.js';
 
 export type InProcessToolExecutorDeps = {
   evolveSessionRepository?: SqliteEvolveSessionRepository;
@@ -207,21 +212,29 @@ async function executeTool(
     if (deps.caseAdapter) {
       await recordAuthorizationDecision(call.name, 'denied', result.reason, deps.caseAdapter);
     }
-    throw new AppError(
-      'PERMISSION_DENIED',
-      `Tool ${call.name} is denied by policy: ${result.reason}`,
-      403,
-    );
+    const denial = buildToolDenial({
+      error: `Tool ${call.name} is denied by policy: ${result.reason}`,
+      gate: result.source === 'unknown-tool' ? 'unknown_tool' : 'policy_denied',
+      tool: call.name,
+      surface: deps.surface,
+      requiredTier: result.source === 'unknown-tool' ? undefined : result.tier,
+      reason: result.reason,
+    });
+    throw new AppError('PERMISSION_DENIED', denial.error, 403, { ...denial });
   }
   if (result.policy === 'require-approval') {
     if (deps.caseAdapter) {
       await recordAuthorizationDecision(call.name, 'denied', result.reason, deps.caseAdapter);
     }
-    throw new AppError(
-      'PERMISSION_DENIED',
-      `Tool ${call.name} requires approval: ${result.reason}`,
-      403,
-    );
+    const denial = buildToolDenial({
+      error: `Tool ${call.name} requires approval: ${result.reason}`,
+      gate: 'approval_required',
+      tool: call.name,
+      surface: deps.surface,
+      requiredTier: result.tier,
+      reason: result.reason,
+    });
+    throw new AppError('PERMISSION_DENIED', denial.error, 403, { ...denial });
   }
   if (deps.caseAdapter) {
     await recordAuthorizationDecision(call.name, 'auto-approved', result.reason, deps.caseAdapter);
@@ -231,7 +244,47 @@ async function executeTool(
 
   const tool = runtimeTools.get(call.name);
   if (!tool || !tool.isEnabled()) {
-    const missing = JSON.stringify({ error: `unknown tool: ${call.name}` });
+    const meta = getToolMeta(call.name);
+    const contract = getToolContract(call.name);
+    let denial;
+    if (!meta) {
+      denial = buildToolDenial({
+        error: `unknown tool: ${call.name}`,
+        gate: 'unknown_tool',
+        tool: call.name,
+        surface: deps.surface,
+        reason: `Tool ${call.name} is not classified in the tool manifest.`,
+      });
+    } else if (contract && (contract.gatewayHidden || !contract.exposures.includes('gateway'))) {
+      denial = buildToolDenial({
+        error: `tool unavailable: ${call.name}`,
+        gate: 'native_only',
+        tool: call.name,
+        surface: deps.surface,
+        requiredTier: meta.tier,
+        reason: `Tool ${call.name} is native-only and not exposed on the gateway executor.`,
+      });
+    } else if (meta.featureFlag) {
+      denial = buildToolDenial({
+        error: `tool unavailable: ${call.name}`,
+        gate: 'feature_disabled',
+        tool: call.name,
+        surface: deps.surface,
+        requiredTier: meta.tier,
+        featureFlag: meta.featureFlag,
+        reason: `Tool ${call.name} requires feature flag ${meta.featureFlag}, which is not enabled.`,
+      });
+    } else {
+      denial = buildToolDenial({
+        error: `tool unavailable: ${call.name}`,
+        gate: 'surface_policy',
+        tool: call.name,
+        surface: deps.surface,
+        requiredTier: meta.tier,
+        reason: `Tool ${call.name} has no executor on this surface.`,
+      });
+    }
+    const missing = JSON.stringify(denial);
     await executeHooksSuccess(deps.hooks, call, deps, missing);
     return missing;
   }
@@ -265,7 +318,14 @@ export function createInProcessToolExecutor(deps: InProcessToolExecutorDeps = {}
       return runtimeTools.filter((tool) => tool.isEnabled());
     },
     execute(call: ChatToolCall): Promise<string> {
-      return withOperatorContext({ surface: deps.surface ?? 'internal', subject: deps.sessionId ?? 'local-agent', sessionId: deps.conversationId ?? deps.sessionId ?? instanceSession }, () => executeTool(call, deps, runtimeToolMap));
+      return withOperatorContext(
+        {
+          surface: deps.surface ?? 'internal',
+          subject: deps.sessionId ?? 'local-agent',
+          sessionId: deps.conversationId ?? deps.sessionId ?? instanceSession,
+        },
+        () => executeTool(call, deps, runtimeToolMap),
+      );
     },
     maxParallel: deps.maxParallel ?? 4,
     withBinding(binding) {
