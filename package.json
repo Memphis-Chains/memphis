@@ -60,6 +60,7 @@
     "ops:sync-embed-profile-contract": "tsx scripts/sync-embed-profile-contract.mts",
     "ops:sync-postmortem-index": "tsx scripts/sync-postmortem-index.mts",
     "ops:cargo-audit": "./scripts/cargo-audit-check.sh",
+    "ops:sync-tool-manifest": "tsx scripts/sync-tool-manifest.mts",
     "ops:sync-site-metrics": "tsx scripts/sync-site-metrics.mts",
     "ops:verify-vault-recovery": "node --import tsx scripts/verify-vault-recovery.mts",
     "ops:mutation-gate": "node scripts/protect-test-env.mjs tsx scripts/mutation-gate.mts",

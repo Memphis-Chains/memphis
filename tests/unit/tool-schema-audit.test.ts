@@ -57,6 +57,26 @@ describe('tool schema audit', () => {
   // only. The gateway executor and the MCP server must NOT expose it, so
   // its absence there is the contract working. Reporting it as a missing
   // schema made `memphis readiness` fail on a healthy runtime.
+  it('derives every MCP input schema from the registry contract', () => {
+    const report = buildToolSchemaAuditReport({
+      ...process.env,
+      MEMPHIS_RUNTIME_ROOT: process.cwd(),
+    } as NodeJS.ProcessEnv);
+
+    expect(
+      report.constraintMismatches.filter(
+        (entry) => entry.mcpConstraints !== entry.registryConstraints,
+      ),
+    ).toEqual([]);
+    expect(report.mismatches.filter((entry) => entry.missingFromMcp.length > 0)).toEqual([]);
+    expect(
+      report.requiredMismatches.filter((entry) => entry.missingRequiredFromMcp.length > 0),
+    ).toEqual([]);
+    expect(report.typeMismatches.filter((entry) => entry.mcpType !== entry.registryType)).toEqual(
+      [],
+    );
+  });
+
   it('does not report a gateway-hidden tool as missing a gateway schema', () => {
     const report = buildToolSchemaAuditReport({
       ...process.env,
