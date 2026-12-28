@@ -202,6 +202,11 @@ const HELP_ENTRIES: &[HelpEntry] = &[
         route: CommandRoute::Native,
     },
     HelpEntry {
+        display: "/providers inspect|credential-check|probe <provider>",
+        example: "/providers probe minimax",
+        route: CommandRoute::Host,
+    },
+    HelpEntry {
         display: "/models",
         example: "/models",
         route: CommandRoute::Native,
@@ -5438,6 +5443,24 @@ fn extension_host_command_for_tokens(
                 ActiveCommandKind::Generic,
             )))
         }
+        [cmd, sub, provider]
+            if *cmd == "providers"
+                && matches!(sub.as_str(), "inspect" | "credential-check" | "probe") =>
+        {
+            let action = match sub.as_str() {
+                "inspect" => "inspect",
+                "credential-check" => "credential-probe",
+                _ => "probe",
+            };
+            Ok(Some((
+                ExtensionHostCommand {
+                    label: format!("providers {sub} {provider}"),
+                    command: "providers.diagnostic".to_string(),
+                    args: json!({ "action": action, "provider": provider }),
+                },
+                ActiveCommandKind::Generic,
+            )))
+        }
         [cmd, sub] if *cmd == "agents" && *sub == "list" => Ok(Some((
             ExtensionHostCommand {
                 label: "agents list".to_string(),
@@ -8651,6 +8674,44 @@ mod tests {
         assert_eq!(
             command.args.get("topic").and_then(Value::as_str),
             Some("Rust TUI")
+        );
+    }
+
+    #[test]
+    fn providers_diagnostic_commands_map_to_host_capability() {
+        let tokens = split_command_tokens("providers probe minimax").expect("command tokens");
+        assert_eq!(
+            classify_input_route("/providers probe minimax")
+                .expect("route")
+                .as_str(),
+            "host"
+        );
+        let (command, _kind) = extension_host_command_for_tokens(&tokens)
+            .expect("host mapping parse")
+            .expect("providers probe should resolve through the host");
+        assert_eq!(command.command, "providers.diagnostic");
+        assert_eq!(
+            command.args.get("action").and_then(Value::as_str),
+            Some("probe")
+        );
+        assert_eq!(
+            command.args.get("provider").and_then(Value::as_str),
+            Some("minimax")
+        );
+
+        let check_tokens =
+            split_command_tokens("providers credential-check anthropic").expect("command tokens");
+        let (check, _kind) = extension_host_command_for_tokens(&check_tokens)
+            .expect("host mapping parse")
+            .expect("credential-check should resolve through the host");
+        assert_eq!(check.command, "providers.diagnostic");
+        assert_eq!(
+            check.args.get("action").and_then(Value::as_str),
+            Some("credential-probe")
+        );
+        assert_eq!(
+            check.args.get("provider").and_then(Value::as_str),
+            Some("anthropic")
         );
     }
 

@@ -22,15 +22,48 @@ choices or `/effort max` to choose one directly. The TUI remembers the choice
 for each model until you exit. Use `/effort default` to restore the configured
 level or, when unset, the Memphis default.
 
-| Model on MiniMax | Levels | Memphis default |
-| --- | --- | --- |
-| `DeepSeek-Flash` | `none`, `low`, `medium`, `high`, `xhigh`, `max` | `high` |
-| `MiniMax-M3.1-Flash` | `low`, `medium`, `high`, `xhigh`, `max` | `medium` |
+| Model on MiniMax     | Levels                                          | Memphis default |
+| -------------------- | ----------------------------------------------- | --------------- |
+| `DeepSeek-Flash`     | `none`, `low`, `medium`, `high`, `xhigh`, `max` | `high`          |
+| `MiniMax-M3.1-Flash` | `low`, `medium`, `high`, `xhigh`, `max`         | `medium`        |
 
 `/effort none` disables reasoning on DeepSeek. The adapter sends
 `reasoning_effort` without `thinking` for this model. MiniMax-M3.1-Flash
 requires adaptive thinking. MiniMax-M3 has no adjustable depth.
 See the [MiniMax model comparison](https://platform.minimax.io/docs/guides/text-models-matrix).
+
+## Check the connection
+
+Run `/status` for a short local summary of the active provider, model,
+reasoning effort when available, and runtime state. It fits on a phone
+terminal and uses the existing snapshot. Use `/overview` for the full list
+of providers. Neither command starts a generation.
+
+For `DeepSeek-Flash` served by MiniMax, select `minimax` in diagnostics.
+Use `deepseek` only for a separately configured direct connection.
+
+| TUI command                           | What a successful check establishes                                                                                        |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `/providers inspect minimax`          | Memphis found the configuration and checked any vault metadata. It did not decrypt the credential or contact the provider. |
+| `/providers credential-check minimax` | Memphis could use the credential locally. A vault entry passed local decryption. Remote authentication remains untested.   |
+| `/providers probe minimax`            | The configured provider returned text from a short generation request. This may incur a charge.                            |
+
+The remote check uses the provider's configured model. A temporary selection
+in the TUI can differ from that configuration. Memphis limits remote checks
+to 10 attempts per provider in 15 minutes. A local check can help diagnose a
+failed probe without spending another request.
+
+Generation diagnostics read at most 64 KiB of decoded response data, including
+chunked responses. An oversized response returns `invalid-response`. HTTP
+disconnects and MCP cancellations stop the local check. A provider may still
+charge for a request it has already received.
+
+The CLI accepts the same operations, for example
+`memphis providers inspect --provider minimax --json`. Read `outcome` alongside
+`verification.level` and `verification.status`. If a tool was refused before
+dispatch, use the returned `gate` and `remedy` to decide how to proceed.
+Use `/recovery` to review interrupted operations with an unknown outcome.
+Turns marked `running` appear separately and may still be executing.
 
 ## Configuration
 

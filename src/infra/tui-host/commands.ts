@@ -32,6 +32,7 @@ import {
 } from '../../gateway/surface-policy.js';
 import { KnowledgeService } from '../../modules/knowledge/service.js';
 import { inspectFirstRunStatusReport } from '../../onboarding/first-run.js';
+import { inspectCredential, probeCredential, probeProvider } from '../../providers/diagnostics.js';
 import {
   getActiveTier3Session,
   getTier3RemainingMs,
@@ -182,9 +183,39 @@ export async function executeTuiHostCommand(
       return executeRecoveryAcknowledge(args, context);
     case 'system.restart':
       return executeSystemRestart(args, context);
+    case 'providers.diagnostic':
+      return executeProvidersDiagnostic(args, context);
     default:
       return exhaustiveCapability(command);
   }
+}
+
+async function executeProvidersDiagnostic(
+  args: Record<string, unknown> | undefined,
+  context: TuiHostCommandContext,
+): Promise<unknown> {
+  const action = optionalStringArg(args, 'action');
+  const provider = optionalStringArg(args, 'provider');
+  if (!provider || provider.trim().length === 0) {
+    throw new Error('providers diagnostic requires a provider');
+  }
+  assertNotAborted(context.signal);
+  let result;
+  if (action === 'inspect') {
+    result = inspectCredential(provider);
+  } else if (action === 'credential-probe') {
+    result = await probeCredential(provider, { signal: context.signal });
+  } else if (action === 'probe') {
+    result = await probeProvider(provider, { signal: context.signal });
+  } else {
+    throw new Error('providers diagnostic action must be inspect, credential-probe or probe');
+  }
+  const ok = ['configured', 'usable', 'generated'].includes(result.outcome);
+  context.emitLine(
+    ok ? 'info' : 'warning',
+    `Provider diagnostic ${action} ${provider}: outcome=${result.outcome} level=${result.verification.level} status=${result.verification.status} state=${result.credentialState} duration=${result.verification.durationMs}ms`,
+  );
+  return result;
 }
 
 async function executeSystemRestart(

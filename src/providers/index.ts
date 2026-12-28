@@ -13,8 +13,13 @@
 import { AppError } from '../core/errors.js';
 import { createContextualLogger } from '../infra/logging/contextual.js';
 import { sanitizeForJsonRequest } from '../infra/security/sanitizers.js';
-import { readVaultSecretByKey } from '../security/vault-boundary.js';
+import { withVaultSecret, VaultSecretUnavailableError } from '../security/vault-boundary.js';
 import { AnthropicProvider } from './anthropic/adapter.js';
+import {
+  cancelResponseBody,
+  ProbeResponseLimitError,
+  readBoundedProbeBody,
+} from './bounded-probe-response.js';
 import { GlmProvider } from './glm/adapter.js';
 import {
   DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS,
@@ -132,6 +137,8 @@ export interface ChatResponse {
 export interface ChatOptions {
   signal?: AbortSignal;
   rejectRedirects?: boolean;
+  /** Fixed response budget for diagnostic probes only. */
+  diagnosticResponseLimit?: true;
   model?: string;
   temperature?: number;
   maxTokens?: number;
@@ -629,6 +636,9 @@ export class MinimaxProvider implements Provider {
     const { MINIMAX_REQUEST_TIMEOUT_MS } = await import('../config/env-registry.js');
     const timeoutMs = MINIMAX_REQUEST_TIMEOUT_MS.read(this.rawEnv);
 
+    const requestSignal = opts?.signal
+      ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs);
     let r: Response;
     try {
       r = await fetch(endpoint, {
@@ -638,9 +648,7 @@ export class MinimaxProvider implements Provider {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: opts?.signal
-          ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
+        signal: requestSignal,
         redirect: opts?.rejectRedirects ? 'error' : 'follow',
       });
     } catch (err) {
@@ -655,10 +663,15 @@ export class MinimaxProvider implements Provider {
     }
 
     if (!r.ok) {
-      await r.body?.cancel();
+      if (opts?.diagnosticResponseLimit) cancelResponseBody(r.body);
+      else await r.body?.cancel();
       throw new ProviderHttpError(r.status);
     }
-    const data = (await r.json()) as {
+    const data = (
+      opts?.diagnosticResponseLimit
+        ? JSON.parse(await readBoundedProbeBody(r, requestSignal))
+        : await r.json()
+    ) as {
       model?: string;
       choices?: Array<{
         message: {
@@ -680,9 +693,18 @@ export class MinimaxProvider implements Provider {
       };
     };
 
+    if (
+      opts?.diagnosticResponseLimit &&
+      (!data || typeof data !== 'object' || Array.isArray(data))
+    ) {
+      throw new ProbeResponseLimitError();
+    }
     const msg = data.choices?.[0]?.message;
     const finishReason = data.choices?.[0]?.finish_reason;
-    const structuredToolCalls: ChatToolCall[] | undefined = msg?.tool_calls?.map((tc) => {
+    // A generation diagnostic does not use unsolicited tool calls. Do not
+    // route their untrusted arguments through normal tool-call/log parsing.
+    const structured = opts?.diagnosticResponseLimit ? undefined : msg?.tool_calls;
+    const structuredToolCalls: ChatToolCall[] | undefined = structured?.map((tc) => {
       let args: Record<string, unknown> = {};
       if (typeof tc.function.arguments === 'string') {
         try {
@@ -720,7 +742,9 @@ export class MinimaxProvider implements Provider {
     // other call. Only triggered when the structured channel is empty —
     // a model that uses the proper API isn't affected.
     const inlineParse =
-      msg?.content && (!structuredToolCalls || structuredToolCalls.length === 0)
+      !opts?.diagnosticResponseLimit &&
+      msg?.content &&
+      (!structuredToolCalls || structuredToolCalls.length === 0)
         ? parseMiniMaxInlineToolCalls(msg.content)
         : { calls: [] as ChatToolCall[], cleaned: msg?.content ?? '' };
     const toolCalls = structuredToolCalls?.length
@@ -1024,30 +1048,23 @@ export function resolveProviderVaultKey(
   if (!vaultRef) return undefined;
 
   try {
-    const result = readVaultSecretByKey(
+    return withVaultSecret(
       vaultRef,
       { surface: 'system', command: 'resolve-provider-vault-key' },
+      (plaintext) => plaintext,
       rawEnv,
     );
-
-    if (result.found && result.plaintext) {
-      return result.plaintext;
-    }
-    if (result.error) {
-      // Vault returned a non-throwing failure (e.g. decryption failed —
-      // see vault-boundary truth model). Surface for diagnostics; the
-      // caller still gets undefined and falls back to plaintext envs.
+  } catch (error) {
+    // Missing entries are a normal unconfigured state; decryption/integrity
+    // failures surface a fixed classification without the secret.
+    if (
+      !(error instanceof VaultSecretUnavailableError && error.errorCode === 'VAULT_ENTRY_NOT_FOUND')
+    ) {
       log.warn(
         { vaultKey: vaultRef, reason: 'vault_read_failed' },
         'provider vault key lookup did not return plaintext',
       );
     }
-    return undefined;
-  } catch {
-    log.warn(
-      { vaultKey: vaultRef, reason: 'vault_read_failed' },
-      'provider vault key lookup threw; falling back to plaintext env or undefined',
-    );
     return undefined;
   }
 }
@@ -1058,6 +1075,35 @@ const PLAINTEXT_KEY_MAP: Record<string, string> = {
   deepseek: 'DEEPSEEK_API_KEY',
   glm: 'GLM_API_KEY',
 };
+
+export interface ProviderCredentialReference {
+  provider: string;
+  vaultRefEnv: string;
+  defaultVaultKey: string;
+  vaultKey: string | null;
+  plaintextEnv: string;
+}
+
+/**
+ * Configuration-level reference metadata for a credential-bearing provider.
+ * Never returns or decrypts the credential value.
+ */
+export function getProviderCredentialReference(
+  provider: string,
+  rawEnv: NodeJS.ProcessEnv = process.env,
+): ProviderCredentialReference | undefined {
+  const mapping = VAULT_KEY_MAP[provider];
+  const plaintextEnv = PLAINTEXT_KEY_MAP[provider];
+  if (!mapping || !plaintextEnv) return undefined;
+  const vaultKey = rawEnv[mapping.vaultRef]?.trim() || null;
+  return {
+    provider,
+    vaultRefEnv: mapping.vaultRef,
+    defaultVaultKey: mapping.vaultKey,
+    vaultKey,
+    plaintextEnv,
+  };
+}
 
 /**
  * Resolves provider API key with vault-first priority.
@@ -1101,37 +1147,28 @@ export function resolveProviderKeyResult(
 
   if (vaultRef) {
     try {
-      const result = readVaultSecretByKey(
+      const key = withVaultSecret(
         vaultRef,
         { surface: 'system', command: 'resolve-provider-vault-key' },
+        (plaintext) => plaintext,
         rawEnv,
       );
-      if (result.found && result.plaintext) {
-        return { source: 'vault', key: result.plaintext };
-      }
+      return { source: 'vault', key };
+    } catch (error) {
+      const missing =
+        error instanceof VaultSecretUnavailableError && error.errorCode === 'VAULT_ENTRY_NOT_FOUND';
       // Vault ref set but entry missing — check for plaintext conflict
       const plaintextValue = rawEnv[PLAINTEXT_KEY_MAP[provider]];
       if (plaintextValue?.trim()) {
         return {
           source: 'conflict',
-          vaultError: result.error
-            ? 'Vault credential could not be read'
-            : `entry '${vaultRef}' not found in vault`,
+          vaultError: missing
+            ? `entry '${vaultRef}' not found in vault`
+            : 'Vault credential could not be read',
           plaintextKey: plaintextValue,
         };
       }
-      return { source: 'none', reason: result.error ? 'vault_error' : 'vault_not_found' };
-    } catch {
-      // Vault error — check for plaintext conflict
-      const plaintextValue = rawEnv[PLAINTEXT_KEY_MAP[provider]];
-      if (plaintextValue?.trim()) {
-        return {
-          source: 'conflict',
-          vaultError: 'Vault credential could not be read',
-          plaintextKey: plaintextValue,
-        };
-      }
-      return { source: 'none', reason: 'vault_error' };
+      return { source: 'none', reason: missing ? 'vault_not_found' : 'vault_error' };
     }
   }
 

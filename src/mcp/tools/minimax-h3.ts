@@ -10,7 +10,7 @@
 
 import { createHash } from 'node:crypto';
 
-import { readVaultSecretByKey } from '../../security/vault-boundary.js';
+import { withVaultSecret } from '../../security/vault-boundary.js';
 
 const API_BASE = 'https://api.minimax.io';
 const MODEL = 'MiniMax-H3';
@@ -92,12 +92,12 @@ function resolveVideoApiKey(rawEnv: NodeJS.ProcessEnv): string | undefined {
   const vaultKey = rawEnv.MINIMAX_VIDEO_VAULT_KEY?.trim();
   if (!vaultKey) return undefined;
   try {
-    const result = readVaultSecretByKey(
+    return withVaultSecret(
       vaultKey,
       { surface: 'system', command: 'resolve-minimax-video-vault-key' },
+      (plaintext) => plaintext,
       rawEnv,
     );
-    return result.found && result.plaintext ? result.plaintext : undefined;
   } catch {
     return undefined;
   }
