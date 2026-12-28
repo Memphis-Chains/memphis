@@ -65,7 +65,11 @@ import { buildHealthPayload } from '../http/health.js';
 import { buildOperatorGuide } from '../operator-guide.js';
 import { loadPulseEntries, writePulseEvent } from '../runtime/heartbeat-watchdog.js';
 import { resolveInstallRoot } from '../runtime/install-root.js';
-import { acknowledgeRecoveryTurn, listRecoveryTurns } from '../runtime/turn-recovery.js';
+import {
+  acknowledgeRecoveryTurn,
+  listRecoveryTurns,
+  recoveryOverview,
+} from '../runtime/turn-recovery.js';
 import { verifyChainIntegrity } from '../storage/chain-adapter.js';
 import { createSqliteClient, runMigrations } from '../storage/sqlite/client.js';
 import { SqliteToolCallApprovalRepository } from '../storage/sqlite/repositories/tool-call-approval-repository.js';
@@ -747,16 +751,12 @@ function recoveryDatabasePath(): string {
 async function executeRecoveryList(context: TuiHostCommandContext): Promise<unknown> {
   const path = recoveryDatabasePath();
   const turns = listRecoveryTurns(path);
-  const ordered = [...turns].sort((a, b) => {
-    if (a.needsAcknowledgement !== b.needsAcknowledgement) return a.needsAcknowledgement ? -1 : 1;
-    return b.updatedAt.localeCompare(a.updatedAt);
-  });
-  const needsAcknowledgement = ordered.filter((turn) => turn.needsAcknowledgement).length;
+  const { ordered, needsAcknowledgement, running } = recoveryOverview(turns);
   context.emitLine(
     'info',
-    `${ordered.length} turn(s) under review, ${needsAcknowledgement} carrying an unsettled operation.`,
+    `${ordered.length} turn(s) under review, ${needsAcknowledgement} need acknowledgement, ${running} marked running.`,
   );
-  for (const turn of ordered.slice(0, Math.max(20, needsAcknowledgement))) {
+  for (const turn of ordered.slice(0, Math.max(20, needsAcknowledgement + running))) {
     context.emitLine(
       'info',
       `${turn.id}  session=${turn.sessionId}  status=${turn.status}  unsettled=${turn.unsettledCount}${turn.needsAcknowledgement ? '  — needs acknowledgement' : ''}`,
@@ -765,13 +765,19 @@ async function executeRecoveryList(context: TuiHostCommandContext): Promise<unkn
       context.emitLine('info', `  ${JSON.stringify(op.tool)} (${op.status})`);
     }
   }
+  if (running > 0) {
+    context.emitLine(
+      'info',
+      'Verify that running turns have stopped before considering recovery. Do not retry pending calls.',
+    );
+  }
   if (needsAcknowledgement > 0) {
     context.emitLine(
       'info',
       'Acknowledge with: /recovery acknowledge <turn-id>  (tier 3 required — /tier 3 <passphrase>)',
     );
   }
-  return { ok: true, total: ordered.length, needsAcknowledgement, turns: ordered };
+  return { ok: true, total: ordered.length, needsAcknowledgement, running, turns: ordered };
 }
 
 /**
