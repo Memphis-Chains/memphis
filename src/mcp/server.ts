@@ -99,6 +99,7 @@ import {
   SqliteToolPermissionRepository,
   type ToolPolicy,
 } from '../infra/storage/sqlite/repositories/tool-permission-repository.js';
+import { inspectCredential, probeCredential, probeProvider } from '../providers/diagnostics.js';
 import { withOperatorContext } from '../security/operator-context.js';
 import { ensureSoulManifest } from '../soul/manifest.js';
 import type { SoulManifest } from '../soul/types.js';
@@ -888,6 +889,95 @@ export function createMemphisMcpServer(
           structuredContent: toJsonRecord(result),
         };
       }),
+    );
+  }
+
+  const credentialInspectPolicy = getToolPolicy(
+    permissions,
+    'memphis_credential_inspect',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_credential_inspect', credentialInspectPolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_credential_inspect',
+      {
+        description: getToolDescription('memphis_credential_inspect'),
+        inputSchema: registryMcpInputSchema('memphis_credential_inspect'),
+      },
+      withApprovalGate(
+        'memphis_credential_inspect',
+        credentialInspectPolicy,
+        approvals,
+        async (args) => {
+          const result = inspectCredential(requiredStringArg(args, 'provider'), rawEnv);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
+    );
+  }
+
+  const credentialProbePolicy = getToolPolicy(
+    permissions,
+    'memphis_credential_probe',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_credential_probe', credentialProbePolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_credential_probe',
+      {
+        description: getToolDescription('memphis_credential_probe'),
+        inputSchema: registryMcpInputSchema('memphis_credential_probe'),
+      },
+      withApprovalGate(
+        'memphis_credential_probe',
+        credentialProbePolicy,
+        approvals,
+        async (args, extra) => {
+          const result = await probeCredential(
+            requiredStringArg(args, 'provider'),
+            { signal: extra?.signal },
+            rawEnv,
+          );
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
+    );
+  }
+
+  const providerProbePolicy = getToolPolicy(
+    permissions,
+    'memphis_provider_probe',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_provider_probe', providerProbePolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_provider_probe',
+      {
+        description: getToolDescription('memphis_provider_probe'),
+        inputSchema: registryMcpInputSchema('memphis_provider_probe'),
+      },
+      withApprovalGate(
+        'memphis_provider_probe',
+        providerProbePolicy,
+        approvals,
+        async (args, extra) => {
+          const result = await probeProvider(
+            requiredStringArg(args, 'provider'),
+            { signal: extra?.signal },
+            rawEnv,
+          );
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
     );
   }
 

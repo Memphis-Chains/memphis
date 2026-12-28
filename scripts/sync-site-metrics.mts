@@ -122,18 +122,20 @@ function render(): { src: string; checked: string[] } {
   strip('narzędzi bez flagi', unflaggedTools, String(unflaggedTools));
   strip('wywołań na zewnątrz', 0, '0');
 
-  // 2026-10-09: the "łącznie N" sub-label (total incl. the flagged tools) had
-  // no pattern here, so it silently kept the old number while the two
-  // metric-num labels above were rewritten. site-claims-contract.test.ts
-  // caught it as soon as a tool was added. Total = unflagged + flagged, both
-  // measured — never hand-maintained.
-  const totalSubLabel = new RegExp(
-    `(3 kolejne za <code>MEMPHIS_FEATURES=experimental-tools</code> — łącznie )\\d+`,
+  // The feature list repeats the metric strip. Generate both from the same
+  // visible registry so adding a tool cannot leave half the page stale.
+  src = swap(
+    src,
+    /\d+ kolejne za <code>MEMPHIS_FEATURES=experimental-tools<\/code> — łącznie \d+/,
+    `${flaggedTools} kolejne za <code>MEMPHIS_FEATURES=experimental-tools</code> — łącznie ${totalTools}`,
+    'experimental tool count and total',
   );
-  if (!totalSubLabel.test(src)) {
-    throw new Error('metric sub-label not found: łącznie N (experimental tools)');
-  }
-  src = src.replace(totalSubLabel, `$1${totalTools}`);
+  src = swap(
+    src,
+    /\d+ narzędzi w domyślnej instalacji, \d+ z flagami eksperymentalnymi/,
+    `${unflaggedTools} narzędzi w domyślnej instalacji, ${totalTools} z flagami eksperymentalnymi`,
+    'tool counts in the feature list',
+  );
 
   // Every version-looking token on the page must be the CURRENT one.
   //
@@ -149,8 +151,9 @@ function render(): { src: string; checked: string[] } {
   // feature line and the footer kept the version of the release before
   // last — six copies, one owner, zero gate until the release bumped
   // the version and the gate went red.
-  src = src.replace(/v?(\d+\.\d+\.\d+)/g, (match) =>
-    `${match.startsWith('v') ? 'v' : ''}${VERSION}`,
+  src = src.replace(
+    /v?(\d+\.\d+\.\d+)/g,
+    (match) => `${match.startsWith('v') ? 'v' : ''}${VERSION}`,
   );
   checked.push('version');
 

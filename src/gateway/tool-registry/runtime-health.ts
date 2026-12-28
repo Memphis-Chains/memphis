@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { PROVIDER_DIAGNOSTIC_PROVIDERS } from '../../providers/diagnostic-contract.js';
 import type { ToolMeta } from '../tool-metadata.js';
 
 export const RUNTIME_HEALTH_TOOLS = {
@@ -114,5 +115,74 @@ export const RUNTIME_HEALTH_TOOLS = {
     helpText:
       'Idempotent repair sweep over runtime state: chain integrity (rebuild missing index entries, drop orphans), SQLite migrations (apply any pending), derived indexes (case-index, embed-index reseed when stale). Safe to call from a healthy runtime — it is a no-op when nothing needs repair. Use after a crash, partial restore, or before the operator runs an export to be sure on-disk state is consistent.',
     cliFlags: [],
+  },
+  memphis_credential_inspect: {
+    name: 'memphis_credential_inspect',
+    tier: 0,
+    capabilities: ['read'],
+    description:
+      'Inspect provider credential configuration and vault metadata without decrypting or contacting the provider',
+    inputSchema: z
+      .object({
+        provider: z.enum([...PROVIDER_DIAGNOSTIC_PROVIDERS]),
+        approval_request_id: z.string().optional(),
+      })
+      .strict(),
+    helpText:
+      'Configuration-readiness diagnostic for a supported provider (minimax, anthropic, deepseek, glm). Reports credential source (vault/plaintext/none/conflict), metadata presence, outcome and the `credential.inspect` fixed DTO at verification level `configuration`. It never decrypts a vault secret, never calls the provider and never returns credential fragments, lengths or plaintext hashes.',
+    cliFlags: [
+      {
+        name: '--provider',
+        description: 'Provider identifier (minimax | anthropic | deepseek | glm).',
+        takesValue: true,
+        required: true,
+      },
+    ],
+  },
+  memphis_credential_probe: {
+    name: 'memphis_credential_probe',
+    tier: 1,
+    capabilities: ['read'],
+    description:
+      'Probe the configured provider credential locally (decrypt/authenticate state) without any network request',
+    inputSchema: z
+      .object({
+        provider: z.enum([...PROVIDER_DIAGNOSTIC_PROVIDERS]),
+        approval_request_id: z.string().optional(),
+      })
+      .strict(),
+    helpText:
+      'Local credential diagnostic for a supported provider. Resolves the configured vault/plaintext credential through bounded-use, reports the fixed `credential.probe` DTO with verification level `local-decryption` (vault) or `configuration` (plaintext) and outcome usable/not-configured/placeholder/conflict/credential-error. It performs no provider request and never claims remote authentication or generation success.',
+    cliFlags: [
+      {
+        name: '--provider',
+        description: 'Provider identifier (minimax | anthropic | deepseek | glm).',
+        takesValue: true,
+        required: true,
+      },
+    ],
+  },
+  memphis_provider_probe: {
+    name: 'memphis_provider_probe',
+    tier: 2,
+    capabilities: ['network', 'read'],
+    description:
+      'Run a bounded remote generation probe against the configured provider destination with fixed DTO and persisted quota',
+    inputSchema: z
+      .object({
+        provider: z.enum([...PROVIDER_DIAGNOSTIC_PROVIDERS]),
+        approval_request_id: z.string().optional(),
+      })
+      .strict(),
+    helpText:
+      'Remote provider diagnostic for a supported provider. Sends one short bounded generation request to the configured destination (https only, redirects rejected, deadline enforced, cancellation supported) and returns the fixed `provider.probe` DTO with verification level `generation`, outcome codes for 400/401/403/404/408/429/5xx/network/timeout/cancelled/invalid-response, measured duration and freshness fields. Quota: 10 probes per provider per 15 minutes, persisted across restarts. Never includes credential fragments, provider bodies or exception text.',
+    cliFlags: [
+      {
+        name: '--provider',
+        description: 'Provider identifier (minimax | anthropic | deepseek | glm).',
+        takesValue: true,
+        required: true,
+      },
+    ],
   },
 } satisfies Record<string, ToolMeta>;

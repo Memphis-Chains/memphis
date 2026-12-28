@@ -40,7 +40,7 @@ describe('tool registry', () => {
     //   but listed here so its tier and capabilities have one home. It used
     //   to be absent from the registry entirely, with a hand-written tier
     //   in native-tool-policy.ts — two policy homes and no comparison.
-    expect(getToolNames(stableEnv)).toHaveLength(61); // 2026-10-26: +1 (memphis_cron_script)
+    expect(getToolNames(stableEnv)).toHaveLength(64); // 2026-12-22: +3 diagnostic tools (credential_inspect, credential_probe, provider_probe)
   });
 
   it('hides experimental preview tools by default', () => {
@@ -106,7 +106,7 @@ describe('tool registry', () => {
     //   + memphis_self_review + memphis_self_deploy_verify.
     // 2026-06-16: +2 tier-0 — memphis_self_governance_status + memphis_tensor_status.
     // 2026-10-22: +1 tier-0 — memphis_vault_list (native-only).
-    expect(tier0.length).toBe(26);
+    expect(tier0.length).toBe(27);
     expect(tier0.every((t) => t.tier === 0)).toBe(true);
 
     const tier1 = getToolsByTier(1, stableEnv);
@@ -115,9 +115,10 @@ describe('tool registry', () => {
     // PR (kartograf-runtime, 2026-05-12): added memphis_kartograf (inference,
     // read-only — returns embedding + zones, no chain writes).
     // REV2 Temat 3.5: +1 tier-1 read — memphis_exec_analyze.
-    expect(tier1.length).toBe(6);
+    expect(tier1.length).toBe(7);
     expect(tier1.map((t) => t.name).sort()).toEqual(
       [
+        'memphis_credential_probe',
         'memphis_exec_analyze',
         'memphis_health_check',
         'memphis_kartograf',
@@ -133,7 +134,7 @@ describe('tool registry', () => {
     // PR #593 (S5): +1 tier-2 — memphis_self_pr_open (execute+network,
     // pushes branch + opens PR via gh).
     // 2026-10-09: +1 tier-2 — memphis_wallet_sign (vault-held Ed25519 signing).
-    expect(tier2.length).toBe(29); // 2026-10-26: +1 (memphis_cron_script)
+    expect(tier2.length).toBe(30); // 2026-12-22: +1 (memphis_provider_probe)
     expect(tier2.map((t) => t.name).sort()).toEqual(
       [
         'memphis_brave_search',
@@ -161,6 +162,7 @@ describe('tool registry', () => {
         'memphis_media_ingest',
         'memphis_minimax_h3',
         'memphis_package',
+        'memphis_provider_probe',
         'memphis_restart',
         'memphis_self_modify',
         'memphis_self_pr_open',

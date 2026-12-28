@@ -88,6 +88,36 @@ describe('MCP require-approval policy', () => {
     expect(names).toContain('memphis_journal');
   });
 
+  it.each([
+    ['memphis_credential_probe', 'probeCredential'],
+    ['memphis_provider_probe', 'probeProvider'],
+  ] as const)('propagates MCP cancellation through the policy gate to %s', async (tool, fn) => {
+    const db = await setupDb();
+    const { SqliteToolPermissionRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
+    new SqliteToolPermissionRepository(db).set(tool, 'allow');
+    const diagnostics = await import('../../src/providers/diagnostics.js');
+    let received: AbortSignal | undefined;
+    vi.spyOn(diagnostics, fn).mockImplementation(async (_provider, options) => {
+      const signal = options?.signal;
+      if (!signal) throw new Error('missing MCP cancellation signal');
+      received = signal;
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+      });
+    });
+
+    const c = await connect();
+    const controller = new AbortController();
+    const call = c.callTool({ name: tool, arguments: { provider: 'minimax' } }, undefined, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(received?.aborted).toBe(false));
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(received?.aborted).toBe(true));
+  });
+
   it('require-approval tool returns pending on first call', async () => {
     const db = await setupDb();
     const { SqliteToolPermissionRepository } =

@@ -121,6 +121,12 @@ describe('sites/memphis-v5/index.html — claims match the code', () => {
 
     const total = Number(html.match(/łącznie (\d+)/)?.[1]);
     expect(total, 'total tool count in sub-label not found').toBe(registryTools);
+    const experimental = html.match(/(\d+) kolejne za <code>MEMPHIS_FEATURES=experimental-tools/);
+    expect(Number(experimental?.[1])).toBe(flagged);
+    const summary = html.match(
+      /(\d+) narzędzi w domyślnej instalacji, (\d+) z flagami eksperymentalnymi/,
+    );
+    expect(summary?.slice(1).map(Number)).toEqual([registryTools - flagged, registryTools]);
   });
 
   it('distinguishes the canonical chain set from the operator instance', () => {
