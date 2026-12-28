@@ -1,79 +1,68 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 import YAML from 'yaml';
 
-/**
- * A CI job that skips every real step and still reports `success` is worse
- * than no job: the run list says the thing works.
- *
- * Evidence (2026-10-07): run 37735415527 `Telegram smoke test` = success,
- * while the operator's own box reported `telegram: state=missing-token`.
- * Cause: every step after the secret check is guarded by
- * `if: steps.check-secrets.outputs.skipped != 'true'`, so with no secrets
- * the job executed zero real steps and exited 0.
- *
- * The fix is a final step that turns "skipped" into the job's actual
- * outcome (exit 78, EX_CONFIG). This test keeps that from being reverted
- * by someone who reads the guards as "already handled".
- */
-const thisDir = path.dirname(fileURLToPath(import.meta.url));
-const repoRoot = path.resolve(thisDir, '..', '..');
-const workflowPath = path.join(repoRoot, '.github', 'workflows', 'telegram-smoke.yml');
-
-interface Step {
-  name?: string;
-  if?: string;
-  run?: string;
-}
-
-interface Job {
-  steps?: Step[];
-}
-
-function smokeJob(): Job {
-  const parsed = YAML.parse(readFileSync(workflowPath, 'utf8')) as { jobs?: Record<string, Job> };
-  const job = parsed.jobs?.smoke;
-  if (!job) throw new Error('telegram-smoke.yml has no `smoke` job');
-  return job;
-}
+const workflow = YAML.parse(
+  readFileSync(new URL('../../.github/workflows/telegram-smoke.yml', import.meta.url), 'utf8'),
+) as {
+  jobs: {
+    configuration: { outputs: Record<string, string>; steps: { id: string; run: string }[] };
+    smoke: { needs: string; if: string; steps: { id?: string; run?: string; if?: string }[] };
+  };
+};
 
 describe('telegram-smoke workflow reports real coverage', () => {
-  it('has a final step that fails the job when the smoke test is skipped', () => {
-    const steps = smokeJob().steps ?? [];
-    const coverage = steps.find((s) => s.name?.includes('Report coverage'));
-
-    expect(coverage, 'a coverage-reporting step must exist').toBeDefined();
-    // `always()` so it also runs when an earlier step failed — otherwise a
-    // real failure would be masked as "skipped".
-    expect(coverage?.if).toContain('always()');
-    expect(coverage?.run).toContain('exit 78');
-    expect(coverage?.run).toContain('::notice');
+  it('requires configured credentials before starting the live smoke job', () => {
+    const { configuration, smoke } = workflow.jobs;
+    expect(configuration.outputs.configured).toBe('${{ steps.check.outputs.configured }}');
+    expect(smoke.needs).toBe('configuration');
+    expect(smoke.if).toBe("needs.configuration.outputs.configured == 'true'");
+    expect(smoke.steps.some((step) => step.run?.includes('telegram smoke-test'))).toBe(true);
   });
 
-  it('guards every networked step behind the secrets check', () => {
-    const steps = smokeJob().steps ?? [];
-    // install / build / the live API call. If any of these loses its
-    // guard, a missing secret turns into a confusing CI error instead of
-    // a clean skip.
-    const networked = steps.filter((s) =>
-      /npm ci|npm run build|telegram smoke-test/.test(s.run ?? ''),
-    );
+  it.each([0, 7])('propagates the configured live check exit code %i', (code) => {
+    const steps = workflow.jobs.smoke.steps;
+    const command = steps.find((step) => step.id === 'live')!.run!;
+    const summary = steps.find((step) => step.run?.includes('steps.live.outcome'));
+    expect(summary?.if).toBe('always()');
+    const result = spawnSync('bash', ['-e', '-c', `node() { return ${code}; }\n${command}`], {
+      env: { PATH: '/usr/bin:/bin', GITHUB_SHA: 'fixture' },
+    });
+    expect(result.status).toBe(code);
+  });
 
-    expect(networked.length).toBeGreaterThan(0);
-    for (const step of networked) {
-      expect(step.if, `step "${step.name}" must be guarded`).toContain("skipped != 'true'");
+  it.each([
+    ['', '', 'false'],
+    ['test-token', '', 'false'],
+    ['', 'test-chat', 'false'],
+    ['test-token', 'test-chat', 'true'],
+  ])('reports credential availability for token %j and chat %j', (token, chat, configured) => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'telegram-smoke-'));
+    const output = path.join(directory, 'output');
+    const summary = path.join(directory, 'summary');
+    try {
+      const check = workflow.jobs.configuration.steps.find((step) => step.id === 'check');
+      expect(check).toBeDefined();
+      const result = spawnSync('bash', ['-e', '-c', check!.run], {
+        env: {
+          ...process.env,
+          BOT_TOKEN: token,
+          CHAT_ID: chat,
+          GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: summary,
+        },
+      });
+      expect(result.status, result.stderr.toString()).toBe(0);
+      expect(readFileSync(output, 'utf8')).toBe(`configured=${configured}\n`);
+      if (configured === 'false') {
+        expect(readFileSync(summary, 'utf8')).toContain('Telegram live smoke skipped');
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
-  });
-
-  it('does not let the smoke job gate another workflow', () => {
-    // exit 78 must stay harmless: nothing may depend on this workflow, or
-    // a missing secret would turn into a red main branch.
-    const parsed = YAML.parse(readFileSync(workflowPath, 'utf8')) as {
-      jobs?: Record<string, { needs?: string[] }>;
-    };
-    expect(Object.keys(parsed.jobs ?? {})).toEqual(['smoke']);
   });
 });
