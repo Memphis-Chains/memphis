@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -26,6 +27,31 @@ import { expect, it } from 'vitest';
 
 const repoRoot = resolve(new URL('../..', import.meta.url).pathname);
 const npmrcPath = join(repoRoot, '.npmrc');
+
+it('uses one ONNX runtime for Transformers and the CPU inference path', async () => {
+  const fromRoot = createRequire(import.meta.url);
+  const fromTransformers = createRequire(fromRoot.resolve('@huggingface/transformers'));
+  expect(fromTransformers.resolve('onnxruntime-node')).toBe(fromRoot.resolve('onnxruntime-node'));
+
+  // Synthetic ONNX IR 8, opset 13. One Add(x, x) node, input and output float[1].
+  // No download, GPU or model cache is involved.
+  const model = Buffer.from(
+    '08083a3a0a0e0a01780a017812017922034164641206646f75626c65' +
+      '5a0f0a0178120a0a08080112040a020801620f0a0179120a0a08080112040a0208014202100d',
+    'hex',
+  );
+  const { InferenceSession, Tensor } = await import('onnxruntime-node');
+  const session = await InferenceSession.create(model, {
+    executionProviders: ['cpu'],
+    intraOpNumThreads: 1,
+  });
+  try {
+    const output = await session.run({ x: new Tensor('float32', Float32Array.of(21), [1]) });
+    expect(output.y?.data[0]).toBe(42);
+  } finally {
+    await session.release();
+  }
+});
 
 function readNpmrc(): string {
   try {
