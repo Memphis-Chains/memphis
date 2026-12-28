@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "mode": "check",
+  "timestamp": "2026-12-28T11:32:14Z",
+  "pass": 9,
+  "fail": 0,
+  "autofixChangedFiles": 0,
+  "results": [
+    { "status": "PASS", "name": "Format check", "durationSec": 0 },
+    { "status": "PASS", "name": "Lint", "durationSec": 34 },
+    { "status": "PASS", "name": "Typecheck", "durationSec": 19 },
+    { "status": "PASS", "name": "Secret scan", "durationSec": 1 },
+    { "status": "PASS", "name": "PII scan", "durationSec": 66 },
+    { "status": "PASS", "name": "Dependency audit (npm prod/high)", "durationSec": 1 },
+    { "status": "PASS", "name": "Test", "durationSec": 666 },
+    { "status": "PASS", "name": "Retrieval benchmark gate", "durationSec": 1 },
+    { "status": "PASS", "name": "Build", "durationSec": 24 }
+  ]
+}
