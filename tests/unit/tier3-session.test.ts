@@ -18,6 +18,7 @@ import {
   saveOperatorConfig,
   type OperatorConfig,
 } from '../../src/infra/auth/operator-gate.js';
+import { TIER3_GRANT_SCOPE } from '../../src/security/tier3-session-persistence.js';
 import {
   __resetTier3SessionsForTests,
   __seedTier3SessionForTests,
@@ -25,9 +26,11 @@ import {
   buildTier3EnvOverride,
   getActiveTier3Session,
   getTier3RemainingMs,
+  getTier3RevocationVersion,
   hasAnyActiveTier3Session,
   listActiveTier3Sessions,
   requestTier3Elevation,
+  revokeAllTier3Sessions,
   revokeTier3Session,
   subscribeTier3Lifecycle,
   type Tier3LifecycleEvent,
@@ -74,6 +77,7 @@ beforeEach(() => {
   auditPath = join(testDir, 'security-audit.jsonl');
   testEnv = {
     MEMPHIS_DATA_DIR: testDir,
+    MEMPHIS_HOME: testDir,
     MEMPHIS_SECURITY_AUDIT_LOG_PATH: auditPath,
   };
   __resetTier3SessionsForTests();
@@ -103,6 +107,10 @@ describe('requestTier3Elevation', () => {
     expect(result.session.tier).toBe(3);
     expect(result.session.surface).toBe('tui');
     expect(result.session.actorId).toBe('operator');
+    expect(result.session.grantId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(result.session.principal).toBe('operator');
+    expect(result.session.scope).toEqual([TIER3_GRANT_SCOPE]);
+    expect(result.session.revocationVersion).toBe(0);
     expect(result.session.expiresAt - result.session.grantedAt).toBe(TIER_3_TTL_MS);
 
     const events = readAuditLines();
@@ -162,12 +170,14 @@ describe('requestTier3Elevation', () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.reason).toBe('rate-limited');
+    expect(result.message).toBe('Too many failed passphrase attempts; try again later.');
 
     const events = readAuditLines();
     const rateLimitedEvent = events[events.length - 1];
     expect(rateLimitedEvent.action).toBe('tier3-deny');
     expect(rateLimitedEvent.status).toBe('blocked');
     expect(rateLimitedEvent.details?.reason).toBe('rate-limited');
+    expect(rateLimitedEvent.details).not.toHaveProperty('message');
   });
 
   it('fails even when no operator is configured', () => {
@@ -228,6 +238,25 @@ describe('TTL auto-expiry', () => {
     expect(expireEvents[0].status).toBe('allowed');
     expect(expireEvents[0].details?.surface).toBe('tui');
     expect(expireEvents[0].details?.actorId).toBe('operator');
+  });
+
+  it('durably removes an expired grant so a later clock rollback cannot revive it', () => {
+    vi.useFakeTimers();
+    const start = new Date('2026-04-13T10:00:00Z').getTime();
+    vi.setSystemTime(start);
+    provisionOperator('good-pass');
+    expect(
+      requestTier3Elevation({
+        surface: 'tui',
+        actorId: 'operator',
+        passphrase: 'good-pass',
+        rawEnv: testEnv,
+      }).ok,
+    ).toBe(true);
+    vi.setSystemTime(start + TIER_3_TTL_MS + 1);
+    expect(getActiveTier3Session('tui', 'operator', testEnv)).toBeNull();
+    vi.setSystemTime(start + TIER_3_TTL_MS - 1000);
+    expect(getActiveTier3Session('tui', 'operator', testEnv)).toBeNull();
   });
 
   it('getTier3RemainingMs counts down toward zero', () => {
@@ -384,9 +413,7 @@ describe('subscribeTier3Lifecycle (Sprint ν)', () => {
         rawEnv: testEnv,
       });
       await vi.advanceTimersByTimeAsync(TIER_3_TTL_MS + 1000);
-      const expired = events.filter(
-        (e) => e.session.actorId === 'bob' && e.kind === 'expired',
-      );
+      const expired = events.filter((e) => e.session.actorId === 'bob' && e.kind === 'expired');
       // Exactly one expiry — the original timer should have been
       // cancelled when we re-elevated.
       expect(expired).toHaveLength(1);
@@ -459,5 +486,84 @@ describe('listActiveTier3Sessions', () => {
     listActiveTier3Sessions(testEnv);
     const expireAgain = readAuditLines().filter((e) => e.action === 'tier3-expire');
     expect(expireAgain).toHaveLength(1);
+  });
+});
+
+describe('explicit grant binding and global revocation (S2.3)', () => {
+  beforeEach(() => {
+    provisionOperator('good-pass');
+  });
+
+  it('issues distinct bound grants with scope and revocation epoch', () => {
+    const a = requestTier3Elevation({
+      surface: 'tui',
+      actorId: 'alice',
+      passphrase: 'good-pass',
+      rawEnv: testEnv,
+    });
+    const b = requestTier3Elevation({
+      surface: 'telegram',
+      actorId: 'alice',
+      passphrase: 'good-pass',
+      rawEnv: testEnv,
+    });
+    expect(a.ok).toBe(true);
+    expect(b.ok).toBe(true);
+    if (!a.ok || !b.ok) return;
+    expect(a.session.grantId).not.toBe(b.session.grantId);
+    expect(a.session.principal).toBe('alice');
+    expect(a.session.scope).toEqual([TIER3_GRANT_SCOPE]);
+    expect(a.session.revocationVersion).toBe(getTier3RevocationVersion());
+  });
+
+  it('scopes the tier-3 env override to the granted surface and actor only', () => {
+    const grant = requestTier3Elevation({
+      surface: 'telegram',
+      actorId: 'alice',
+      passphrase: 'good-pass',
+      rawEnv: testEnv,
+    });
+    expect(grant.ok).toBe(true);
+
+    const override = buildTier3EnvOverride('telegram', 'alice', testEnv);
+    expect(override).toMatchObject({
+      MEMPHIS_SURFACE_TELEGRAM_MAX_TOOL_TIER: '3',
+      MEMPHIS_TIER3_FS_UNRESTRICTED: 'true',
+    });
+    expect(buildTier3EnvOverride('tui', 'alice', testEnv)).toEqual({});
+    expect(buildTier3EnvOverride('telegram', 'bob', testEnv)).toEqual({});
+  });
+
+  it('revokeAll clears every grant, increments the epoch and audits the logout', () => {
+    expect(
+      requestTier3Elevation({
+        surface: 'tui',
+        actorId: 'alice',
+        passphrase: 'good-pass',
+        rawEnv: testEnv,
+      }).ok,
+    ).toBe(true);
+    expect(
+      requestTier3Elevation({
+        surface: 'telegram',
+        actorId: 'bob',
+        passphrase: 'good-pass',
+        rawEnv: testEnv,
+      }).ok,
+    ).toBe(true);
+    expect(getTier3RevocationVersion()).toBe(0);
+
+    expect(revokeAllTier3Sessions('operator-logout', testEnv)).toBe(2);
+    expect(getTier3RevocationVersion()).toBe(1);
+    expect(getActiveTier3Session('tui', 'alice', testEnv)).toBeNull();
+    expect(getActiveTier3Session('telegram', 'bob', testEnv)).toBeNull();
+    expect(listActiveTier3Sessions(testEnv)).toEqual([]);
+
+    const audit = readAuditLines().find((event) => event.action === 'tier3-revoke-all');
+    expect(audit?.details).toMatchObject({
+      reason: 'operator-logout',
+      revokedCount: 2,
+      revocationVersion: 1,
+    });
   });
 });

@@ -183,9 +183,8 @@ export async function handleTelegramTierCommand(ctx: {
         await ctx.reply('Incorrect passphrase. Tier unchanged.');
         return;
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      await ctx.reply(`Passphrase check failed: ${msg}`);
+    } catch {
+      await ctx.reply('Passphrase check failed. Try again later.');
       return;
     }
   }
