@@ -130,9 +130,9 @@ describe('nightly-crystal-pass.sh', () => {
         {
           type: 'module',
           scripts: {
-            'format:check:changed': 'node -e "process.exit(7)"',
+            'format:check:changed': 'echo noisy-format-output && node -e "process.exit(7)"',
             'format:changed': 'node -e "process.exit(0)"',
-            lint: 'node -e "process.exit(0)"',
+            lint: 'echo noisy-lint-output',
             typecheck: 'node -e "process.exit(0)"',
           },
         },
@@ -148,6 +148,8 @@ describe('nightly-crystal-pass.sh', () => {
     );
 
     expect(result.status).toBe(1);
+    expect(result.stderr).toContain('noisy-format-output');
+    expect(result.stderr).toContain('noisy-lint-output');
     const parsed = JSON.parse(result.stdout) as {
       ok: boolean;
       results: Array<{ name: string; status: string; info?: string }>;

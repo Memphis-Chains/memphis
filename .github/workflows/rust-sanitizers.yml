@@ -1,13 +1,13 @@
 name: rust-sanitizers
 
 # Phase A3 — Rust sanitizer instrumentation deferred from the security-scan
-# sprint (PR #141 + PR #146). ASan / UBSan / TSan are too expensive to gate
+# sprint (PR #141 + PR #146). ASan, Miri and TSan are too expensive to gate
 # every PR but should run reliably so memory-safety / undefined-behaviour /
 # data-race regressions in unsafe-adjacent code (Argon2id, ed25519, NAPI
-# bridges, append-lock concurrency) surface within a day.
+# bridges) surface in the scheduled run.
 #
-# Each sanitizer runs in its own job so a failure in one does not mask the
-# others. Nightly Rust is required for `-Z sanitizer` flags.
+# Each tool runs in its own job so failures are reported independently.
+# Miri detects undefined behavior in Rust test code and its dependencies.
 
 on:
   workflow_dispatch:
@@ -54,34 +54,22 @@ jobs:
             -Zbuild-std=std,panic_abort \
             -- --test-threads=1
 
-  ubsan:
-    name: UndefinedBehaviorSanitizer (memphis-core)
+  miri:
+    name: Miri (memphis-core)
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      RUSTFLAGS: -Z sanitizer=undefined
-      RUSTDOCFLAGS: -Z sanitizer=undefined
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Install nightly Rust + rust-src
-        run: |
-          rustup toolchain install nightly --profile minimal --no-self-update
-          rustup component add --toolchain nightly rust-src
-          rustup default nightly
+      - name: Install nightly Rust with Miri
+        run: rustup toolchain install nightly --profile minimal --component miri,rust-src --no-self-update
 
-      - name: Run memphis-core tests under UBSan
-        run: |
-          cargo +nightly test \
-            -p memphis-core \
-            --lib \
-            --target x86_64-unknown-linux-gnu \
-            -Zbuild-std=std,panic_abort \
-            -- --test-threads=1
+      - name: Run memphis-core library tests under Miri
+        run: cargo +nightly miri test --locked -p memphis-core --lib
 
   tsan:
-    name: ThreadSanitizer (memphis-core, append-lock concurrency)
+    name: ThreadSanitizer (memphis-core, parallel library tests)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -98,7 +86,7 @@ jobs:
           rustup component add --toolchain nightly rust-src
           rustup default nightly
 
-      - name: Run memphis-core concurrency tests under TSan
+      - name: Run memphis-core library tests under TSan
         run: |
           cargo +nightly test \
             -p memphis-core \
@@ -110,16 +98,16 @@ jobs:
   report:
     name: Sanitizer summary
     runs-on: ubuntu-latest
-    needs: [asan, ubsan, tsan]
+    needs: [asan, miri, tsan]
     if: always()
     steps:
       - name: Summary
         run: |
           echo "ASan:  ${{ needs.asan.result }}"
-          echo "UBSan: ${{ needs.ubsan.result }}"
+          echo "Miri:  ${{ needs.miri.result }}"
           echo "TSan:  ${{ needs.tsan.result }}"
           if [[ "${{ needs.asan.result }}" != "success" || \
-                "${{ needs.ubsan.result }}" != "success" || \
+                "${{ needs.miri.result }}" != "success" || \
                 "${{ needs.tsan.result }}" != "success" ]]; then
             echo "::error::At least one sanitizer reported issues"
             exit 1
