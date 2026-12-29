@@ -29,6 +29,7 @@ mod ssrf_guard;
 mod telemetry;
 mod text_truncation;
 mod think_stripper;
+pub mod tool_api;
 
 pub use chat::{ChatExchange, ChatSessionView, ChatTranscriptEntry, JournalWriteResult};
 pub use chat_basal::normalize_classify_criteria;
@@ -47,6 +48,7 @@ pub use runtime::{
     VaultEntryMetadata, VaultSecretView, VaultSummary,
 };
 pub use text_truncation::{truncate_on_char_boundary, truncate_with_ellipsis};
+pub use tool_api::{native_tool_catalog, pending_evolve_requests, run_native_tool, NativeToolInfo};
 pub mod brave_search;
 pub mod code_read;
 /// The chain directory names the verifier may open — a plain chain or an
