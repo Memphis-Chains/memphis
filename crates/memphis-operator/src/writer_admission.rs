@@ -76,9 +76,29 @@ pub fn verify_writer_admission(
         .map_err(|_| refused("enrollment marker unreadable"))?;
     let marker: serde_json::Value =
         serde_json::from_slice(&raw).map_err(|_| refused("malformed enrollment marker"))?;
-    if marker
-        != serde_json::json!({"version":1,"scope":"synthetic-fixture-only","protocol":PROTOCOL,"surfaces":SURFACES})
-    {
+    // Two exact shapes: the synthetic fixture enrollment, and the production
+    // enrollment written by `scripts/writer-supervisor.py enroll` (it adds
+    // `enrolled_at`). Same wording and same predicate as the Node arm in
+    // bin/writer-admission.mjs. What actually gates a writer is the inherited
+    // lease checked below, not the scope word.
+    let fixture = serde_json::json!({
+        "version": 1,
+        "scope": "synthetic-fixture-only",
+        "protocol": PROTOCOL,
+        "surfaces": SURFACES,
+    });
+    let production = marker.as_object().is_some_and(|record| {
+        record.len() == 5
+            && record.get("version") == Some(&serde_json::json!(1))
+            && record.get("scope") == Some(&serde_json::json!("production"))
+            && record.get("protocol") == Some(&serde_json::json!(PROTOCOL))
+            && record.get("surfaces") == Some(&serde_json::json!(SURFACES))
+            && record
+                .get("enrolled_at")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|value| !value.trim().is_empty() && value.len() <= 64)
+    });
+    if marker != fixture && !production {
         return Err(refused(
             "production enrollment unavailable or incomplete surface inventory",
         ));
@@ -223,6 +243,33 @@ mod tests {
         )
         .is_err());
         drop(exclusive);
+        // Production enrollment: the shape scripts/writer-supervisor.py enroll
+        // writes (it adds enrolled_at). Accepted with the stamp; a production
+        // marker without it is refused like any other wrong shape.
+        let production = |with_stamp: bool| {
+            let mut value = serde_json::json!({
+                "version": 1,
+                "scope": "production",
+                "protocol": PROTOCOL,
+                "surfaces": SURFACES,
+            });
+            if with_stamp {
+                value["enrolled_at"] = serde_json::json!("2026-12-29T18:00:00Z");
+            }
+            value
+        };
+        fs::write(&marker, production(true).to_string()).unwrap();
+        assert!(verify_writer_admission(
+            &config(true, lease.as_raw_fd(), "native-tui"),
+            "native-tui"
+        )
+        .is_ok());
+        fs::write(&marker, production(false).to_string()).unwrap();
+        assert!(verify_writer_admission(
+            &config(true, lease.as_raw_fd(), "native-tui"),
+            "native-tui"
+        )
+        .is_err());
         drop(lease);
         let _ = fs::remove_dir_all(root);
     }

@@ -92,13 +92,25 @@ export function verifyWriterAdmission(dataDir, expectedSurfaces, rawEnv) {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     refused('malformed enrollment marker');
   const record = value;
-  if (
-    Object.keys(record).sort().join(',') !== 'protocol,scope,surfaces,version' ||
-    record.version !== 1 ||
-    record.protocol !== PROTOCOL ||
-    record.scope !== 'synthetic-fixture-only' ||
-    JSON.stringify(record.surfaces) !== JSON.stringify(WRITER_SURFACES)
-  )
+  // Two exact shapes: the synthetic fixture enrollment, and the production
+  // enrollment written by `scripts/writer-supervisor.py enroll`. Production
+  // adds `enrolled_at`; a partial marker, an unknown scope or a missing
+  // surface is refused with the same message. What actually gates a writer
+  // is the inherited lease checked below, not the scope word.
+  const keys = Object.keys(record).sort().join(',');
+  const common =
+    record.version === 1 &&
+    record.protocol === PROTOCOL &&
+    JSON.stringify(record.surfaces) === JSON.stringify(WRITER_SURFACES);
+  const fixture =
+    keys === 'protocol,scope,surfaces,version' && record.scope === 'synthetic-fixture-only';
+  const production =
+    keys === 'enrolled_at,protocol,scope,surfaces,version' &&
+    record.scope === 'production' &&
+    typeof record.enrolled_at === 'string' &&
+    record.enrolled_at.trim() !== '' &&
+    record.enrolled_at.length <= 64;
+  if (!common || (!fixture && !production))
     refused('production enrollment unavailable or incomplete surface inventory');
   const surface = rawEnv.MEMPHIS_WRITER_ADMISSION_SURFACE;
   if (

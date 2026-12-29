@@ -96,6 +96,67 @@ it.skipIf(process.platform !== 'linux')(
   },
 );
 
+it.skipIf(process.platform !== 'linux')(
+  'production enrollment is accepted with its enrolled_at stamp and refused without one',
+  () => {
+    const root = mkdtempSync(join(tmpdir(), 'memphis-writer-production-'));
+    const state = join(root, 'state');
+    mkdirSync(state, { mode: 0o700 });
+    const marker = join(state, 'writer-admission.json');
+    const path = join(state, 'writers.lock');
+    let fd: number | undefined;
+    try {
+      fd = openSync(path, 'wx+', 0o600);
+      const env = {
+        MEMPHIS_WRITER_ADMISSION_REQUIRED: '1',
+        MEMPHIS_WRITER_ADMISSION_SURFACE: 'ts-cli',
+        MEMPHIS_WRITER_ADMISSION_FD: String(fd),
+        MEMPHIS_WRITER_ADMISSION_LOCK: path,
+        MEMPHIS_WRITER_ADMISSION_MODE: 'shared',
+      };
+      const production = (stamp: string | undefined) =>
+        writeFileSync(
+          marker,
+          JSON.stringify({
+            version: 1,
+            scope: 'production',
+            protocol: 'memphis-writer-admission-v1',
+            surfaces: WRITER_SURFACES,
+            ...(stamp === undefined ? {} : { enrolled_at: stamp }),
+          }),
+          { mode: 0o600 },
+        );
+      production(undefined);
+      expect(() => verifyWriterAdmission(root, ['ts-cli'], env)).toThrow(
+        'production enrollment unavailable',
+      );
+      production('');
+      expect(() => verifyWriterAdmission(root, ['ts-cli'], env)).toThrow(
+        'production enrollment unavailable',
+      );
+      production('2026-12-29T18:00:00Z');
+      expect(() => verifyWriterAdmission(root, ['ts-cli'], env)).not.toThrow();
+      writeFileSync(
+        marker,
+        JSON.stringify({
+          version: 1,
+          scope: 'production',
+          protocol: 'memphis-writer-admission-v1',
+          surfaces: WRITER_SURFACES.slice(0, -1),
+          enrolled_at: '2026-12-29T18:00:00Z',
+        }),
+        { mode: 0o600 },
+      );
+      expect(() => verifyWriterAdmission(root, ['ts-cli'], env)).toThrow(
+        'production enrollment unavailable',
+      );
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 it('blocks unsupported no-DDL operation even without enrollment', () => {
   expect(() =>
     verifyWriterAdmission(tmpdir(), ['ts-cli'], { MEMPHIS_CODE_CUTOVER_MODE: 'no-ddl' }),

@@ -70,3 +70,26 @@ optionalDependencies) — bez rozjazdu; bramka z dokumentu S2–S9 spełniona.
 - produkcyjny nadzorca writer-admission w jednostkach + okno kontrolowanego restartu
 - Brave 422 (nieważny token subskrypcji) — po rotacji klucza
 - iPhone: certyfikat zaufany na urządzeniu; Tauri na iOS (Mac + Xcode)
+
+## 6. Nadzorca writer-admission i okno restartu (po P6)
+
+Dwa z trzech warunków wdrożenia z P6 (nadzorca produkcyjny, okno kontrolowanego
+restartu) mają teraz kod; trzeci (34 blocked tur) czeka na operatora z passphrasą.
+
+- `scripts/writer-supervisor.py` — `run <surface> -- <cmd>` (shared flock na
+  `writers.lock` + brama `writer-ingress.json`, env `MEMPHIS_WRITER_ADMISSION_*`,
+  dziedziczony fd), `status`, `enroll --confirm` (znacznik `production` z
+  `enrolled_at`, jednorazowy), `close --timeout`, `reopen`, `window --timeout -- <cmd>`.
+- Weryfikatory przyjmują drugi dokładny kształt znacznika: `scope: production` +
+  `enrolled_at` (≤64 znaki). Node `bin/writer-admission.mjs` i Rust
+  `writer_admission.rs` — ten sam predykat, ta sama treść odmowy. Fixture bez zmian.
+- Testy: `tests/test_writer_supervisor.py` (7 — w tym dziecko z Node-owym
+  weryfikatorem przechodzi na fd od nadzorcy, brama zamyka, drain timeout,
+  window reopens po błędzie komendy), `tests/unit/writer-admission.test.ts` +1,
+  `writer_admission.rs` + produkcja.
+- Runbook: `docs/runbooks/WRITER-ADMISSION.md`.
+- Stan hosta: **niezarejestrowany** (brak markera). Zmierzone 29.12:
+  `~/.memphis` i `~/.memphis/state` mają 0775 — przed enroll `chmod 700` obu;
+  `monday-admin.sh`, `tuesday-code.sh`, `backup-to-usb.sh` odmawiają (exit 75)
+  przy znaczniku, więc trzeba je rozstrzygnąć przed enroll. Jednostki nadal
+  wołają programy bezpośrednio (bez nadzorcy).
