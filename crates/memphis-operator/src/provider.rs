@@ -575,7 +575,7 @@ impl ProviderRuntime {
                 Ok(completion)
             }
             ProviderKind::Ollama => {
-                self.chat_ollama_stream(messages, opts, tools, model, cancel_flag, on_event)
+                self.chat_ollama_stream(messages, opts, tools, (model, None), cancel_flag, on_event)
             }
             ProviderKind::Minimax => self.chat_openai_compatible_stream(
                 messages,
@@ -737,12 +737,12 @@ impl ProviderRuntime {
         })
     }
 
-    fn chat_ollama_stream<F>(
+    pub(crate) fn chat_ollama_stream<F>(
         &self,
         messages: &[ChatMessage],
         opts: &ChatRequestOptions,
         tools: &[ChatToolDefinition],
-        model: &str,
+        (model, context): (&str, Option<u32>),
         cancel_flag: Option<&AtomicBool>,
         mut on_event: F,
     ) -> Result<ChatCompletion, OperatorError>
@@ -766,18 +766,22 @@ impl ProviderRuntime {
             ollama_messages
         };
 
+        let mut payload = json!({
+            "model": model,
+            "messages": all_messages,
+            "stream": true,
+            "options": {
+                "temperature": opts.temperature.unwrap_or(0.7),
+                "num_predict": opts.max_tokens.unwrap_or(2048),
+            },
+            "tools": build_tools_json(tools),
+        });
+        if let Some(window) = context {
+            payload["options"]["num_ctx"] = json!(window);
+        }
         let response = post_response_with_provider(
             format!("{}/api/chat", base_url.trim_end_matches('/')).as_str(),
-            json!({
-                "model": model,
-                "messages": all_messages,
-                "stream": true,
-                "options": {
-                    "temperature": opts.temperature.unwrap_or(0.7),
-                    "num_predict": opts.max_tokens.unwrap_or(2048),
-                },
-                "tools": build_tools_json(tools),
-            }),
+            payload,
             None,
             self.timeout_ms,
             &[],
@@ -4872,7 +4876,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).unwrap();
+            assert!(socket.read(&mut request).unwrap() > 0);
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\n")
                 .unwrap();
@@ -4909,7 +4913,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).unwrap();
+            assert!(socket.read(&mut request).unwrap() > 0);
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nx")
                 .unwrap();

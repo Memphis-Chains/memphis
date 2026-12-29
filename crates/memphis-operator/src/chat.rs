@@ -356,7 +356,7 @@ impl OperatorRuntime {
             .into_iter()
             .filter(|t| tool_tier(t.name.as_str()) <= max_tier)
             .collect();
-        let system_prompt = build_runtime_system_prompt(self, &tool_definitions)?;
+        let system_prompt = build_runtime_system_prompt(self, &tool_definitions, trimmed_prompt)?;
         let resolved_provider = resolve_provider(&self.config, provider)?;
         // Cascade: if the operator-selected provider isn't configured (e.g.
         // /provider minimax with no vault entry), fall back to local-fallback
@@ -444,6 +444,15 @@ impl OperatorRuntime {
             on_chunk(ChatStreamEvent::Text(format!(
                 "[recovery] Earlier work is incomplete. Side-effecting tools are paused. Inspect it with `/recovery` in the cockpit (or `memphis recovery list` in a terminal) before operator acknowledgement.\n{incomplete}\n{unsettled}\n"
             )));
+        }
+        if crate::chat_prompt::project_greeting_history(
+            &mut messages,
+            trimmed_prompt,
+            recovery_guard,
+        ) {
+            if let Some(prompt) = options.system_prompt.as_mut() {
+                prompt.push_str("\nRespond naturally to this greeting. Do not start or resume work from a greeting alone.");
+            }
         }
         let user_content = if !recovery_guard {
             wrapped_user
@@ -1390,26 +1399,30 @@ mod tests {
 
         let runtime = runtime_for(&root);
         let tools = native_tool_definitions();
-        let prompt =
-            build_runtime_system_prompt(&runtime, &tools).expect("build runtime system prompt");
+        let prompt = build_runtime_system_prompt(&runtime, &tools, "continue")
+            .expect("build runtime system prompt");
 
-        // The prompt must name the NATIVE tools. Which one comes first is
-        // not part of the contract: the list order changed when the
-        // schemas became a projection of the TypeScript registry (the
-        // registry's order), so the assertion names the whole set rather
-        // than one position in it.
-        let available = prompt
-            .split("Available tools: ")
-            .nth(1)
-            .and_then(|rest| rest.split('\n').next())
-            .unwrap_or_default();
-        for tool in &tools {
-            assert!(
-                available.contains(tool.name.as_str()),
-                "the prompt must list the native tool {} — it lists: {available}",
-                tool.name
-            );
-        }
+        // The compact prompt lists tools once in the structured capabilities.
+        let capabilities: serde_json::Value = serde_json::from_str(
+            prompt
+                .split_once("<capabilities>")
+                .unwrap()
+                .1
+                .split_once("</capabilities>")
+                .unwrap()
+                .0,
+        )
+        .expect("structured native capabilities");
+        let mut available = capabilities["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let mut expected = tools.iter().map(|tool| tool.name.as_str()).collect::<Vec<_>>();
+        available.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(available, expected);
         assert!(prompt.contains("\"toolSource\":\"native-rust-operator\""));
         assert!(prompt.contains("Before claiming that a chain is corrupt"));
         assert!(prompt.contains("call memphis_chain_verify in the same turn"));

@@ -148,7 +148,7 @@ describe('MCP require-approval policy', () => {
     expect(journalTool.runMemphisJournal).not.toHaveBeenCalled();
   });
 
-  it('full flow: pending → approve → execute', async () => {
+  it.each(['journal', 'soul'])('requires scoped approval for %s', async (chain) => {
     const db = await setupDb();
     const { SqliteToolPermissionRepository } =
       await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
@@ -156,7 +156,7 @@ describe('MCP require-approval policy', () => {
       await import('../../src/infra/storage/sqlite/repositories/tool-call-approval-repository.js');
     const permRepo = new SqliteToolPermissionRepository(db);
     const approvalRepo = new SqliteToolCallApprovalRepository(db);
-    permRepo.set('memphis_journal', 'require-approval');
+    permRepo.set('memphis_journal', chain === 'soul' ? 'allow' : 'require-approval');
 
     vi.spyOn(journalTool, 'runMemphisJournal').mockResolvedValue({
       success: true,
@@ -169,7 +169,7 @@ describe('MCP require-approval policy', () => {
     // Step 1: Call tool → get pending
     const pendingResult = await c.callTool({
       name: 'memphis_journal',
-      arguments: { content: 'needs approval' },
+      arguments: { chain, content: 'needs approval' },
     });
     const pendingContent = pendingResult.content as Array<{ type: string; text: string }>;
     const pendingParsed = JSON.parse(pendingContent[0].text);
@@ -182,14 +182,19 @@ describe('MCP require-approval policy', () => {
     // Step 3: Agent re-calls with approval_request_id
     const approvedResult = await c.callTool({
       name: 'memphis_journal',
-      arguments: { content: 'needs approval', approval_request_id: requestId },
+      arguments: { chain, content: 'needs approval', approval_request_id: requestId },
     });
 
     const approvedContent = approvedResult.content as Array<{ type: string; text: string }>;
     const approvedParsed = JSON.parse(approvedContent[0].text);
     expect(approvedParsed.success).toBe(true);
     expect(approvedParsed.index).toBe(42);
-    expect(journalTool.runMemphisJournal).toHaveBeenCalled();
+    expect(journalTool.runMemphisJournal).toHaveBeenCalledOnce();
+    await c.callTool({
+      name: 'memphis_journal',
+      arguments: { chain, content: 'needs approval', approval_request_id: requestId },
+    });
+    expect(journalTool.runMemphisJournal).toHaveBeenCalledOnce();
   });
 
   it('rejects approval issued to another MCP session and accepts it only in the originating session', async () => {

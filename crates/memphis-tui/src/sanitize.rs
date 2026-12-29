@@ -154,6 +154,10 @@ fn strip_orphan_mouse_reports(input: &str) -> String {
                 break;
             }
             if groups >= 2 && j < bytes.len() && (bytes[j] == 'M' || bytes[j] == 'm') {
+                // VTE may paste a visible escape symbol before the SGR report.
+                if i > 0 && bytes[i - 1] == '␛' && out.ends_with('␛') {
+                    out.pop();
+                }
                 in_report_run = true;
                 i = j + 1;
                 continue;
@@ -231,6 +235,12 @@ pub fn sanitize_reason(reason: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xfce_visible_escape_is_removed_only_with_a_mouse_report() {
+        assert_eq!(sanitize_input("␛[<35;55;5Mhaslo␛[<35;85;12m"), "haslo");
+        assert_eq!(sanitize_input("␛[<text ␛"), "␛[<text ␛");
+    }
 
     #[test]
     fn input_drops_the_cursor_sequences_a_paste_carries() {

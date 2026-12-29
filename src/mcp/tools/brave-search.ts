@@ -149,24 +149,11 @@ export function parseBravePayload(payload: BraveResponse): BraveSearchResult[] {
   return [...webResults, ...newsResults];
 }
 
-function describeFetchError(err: unknown): string {
-  if (!(err instanceof Error)) return String(err);
-  const cause = (err as Error & { cause?: unknown }).cause;
-  if (cause instanceof Error) {
-    const code = (cause as Error & { code?: string }).code;
-    return code ? `${err.message} (${code}: ${cause.message})` : `${err.message} (${cause.message})`;
-  }
-  return err.message;
-}
-
 /**
  * Resolve a `VAULT:<entry>` reference. Injectable so the contract test
  * never touches the real vault.
  */
-export type BraveSecretResolver = (
-  value: string,
-  env: NodeJS.ProcessEnv,
-) => string | undefined;
+export type BraveSecretResolver = (value: string, env: NodeJS.ProcessEnv) => string | undefined;
 
 export async function runMemphisBraveSearch(
   input: MemphisBraveSearchInput,
@@ -192,10 +179,9 @@ export async function runMemphisBraveSearch(
 
   const url = braveSearchUrl(input.query, limit, input.country, input.search_lang);
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-
     const response = await fetch(url, {
       headers: {
         Accept: 'application/json',
@@ -206,19 +192,28 @@ export async function runMemphisBraveSearch(
       signal: controller.signal,
     });
 
-    clearTimeout(timer);
-
     if (!response.ok) {
-      const body = await response.text().catch(() => '');
-      // Brave returns 401 on bad key, 429 on rate limit, 422 on bad query
+      // A 422 can also signal a rejected subscription. Never echo the
+      // upstream body, which can include submitted parameters or headers.
       let hint = '';
       if (response.status === 401) hint = ' (BRAVE_API_KEY rejected — check it)';
-      else if (response.status === 429) hint = ' (rate limit hit — Brave free tier is 1 query/sec)';
+      else if (response.status === 429) hint = ' (rate limit hit)';
+      else if (response.status === 422) {
+        const detail = (await response.text().catch(() => '')).toLowerCase();
+        if (
+          detail.includes('subscription_token_invalid') ||
+          (detail.includes('authentication') &&
+            detail.includes('invalid') &&
+            detail.includes('token'))
+        ) {
+          hint = ' (subscription token rejected — verify Brave configuration)';
+        }
+      }
       return {
         query: input.query,
         results: [],
         count: 0,
-        error: `Brave Search API error: HTTP ${response.status}${hint} ${body.slice(0, 200)}`,
+        error: `Brave Search API error: HTTP ${response.status}${hint}`,
       };
     }
 
@@ -230,12 +225,14 @@ export async function runMemphisBraveSearch(
       results: merged,
       count: merged.length,
     };
-  } catch (err) {
+  } catch {
     return {
       query: input.query,
       results: [],
       count: 0,
-      error: `Brave Search failed: ${describeFetchError(err)}`,
+      error: 'Brave Search failed',
     };
+  } finally {
+    clearTimeout(timer);
   }
 }

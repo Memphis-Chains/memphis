@@ -65,6 +65,7 @@ const defaultDeps: JournalDeps = { store: storeDurableMemory };
 export async function runMemphisJournal(
   input: MemphisJournalInput,
   deps: JournalDeps = defaultDeps,
+  authorization?: { soulApproved: boolean },
 ): Promise<MemphisJournalOutput> {
   const scan = scanContent(input.content, 'memory');
   if (!scan.allowed) {
@@ -106,6 +107,16 @@ export async function runMemphisJournal(
   // refuses writes from processes that have not opted in.
   if (input.chain !== undefined) {
     const requested = input.chain.trim();
+    if (requested === 'soul' && !authorization?.soulApproved) {
+      return {
+        success: false,
+        memoryId: '',
+        index: 0,
+        hash: '',
+        indexed: false,
+        error: 'Writing to soul requires one-time operator approval through MCP.',
+      };
+    }
     if (!isJournalTargetChain(requested)) {
       return {
         success: false,
@@ -123,7 +134,7 @@ export async function runMemphisJournal(
   return deps.store({
     content: input.content,
     tags: input.tags,
-    chain: input.chain,
+    chain: input.chain?.trim(),
     source: 'mcp',
     // Route surface through resolveConsent so MEMPHIS_SURFACE_<SURFACE>_
     // DEFAULT_CONSENT overrides apply per caller. Default 'mcp' kept for

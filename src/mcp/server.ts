@@ -324,7 +324,12 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
         remedy: denial.remedy,
       });
     }
-    if (policy === 'allow') return execute();
+    // A generic allow rule never authorizes a model to append to soul.
+    const soulAppend =
+      toolName === 'memphis_journal' &&
+      typeof args.chain === 'string' &&
+      args.chain.trim() === 'soul';
+    if (policy === 'allow' && !soulAppend) return execute();
     const operationArgs = { ...args };
     delete operationArgs.approval_request_id;
     const binding = createHmac('sha256', approvalBindingKey)
@@ -425,7 +430,11 @@ export function createMemphisMcpServer(
         journalPolicy,
         approvals,
         async ({ content, tags, chain }) => {
-          const result = await runMemphisJournal({ content, tags, chain });
+          const input = { content, tags, chain };
+          const result =
+            chain?.trim() === 'soul'
+              ? await runMemphisJournal(input, undefined, { soulApproved: true })
+              : await runMemphisJournal(input);
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(result) }],
             structuredContent: result as unknown as Record<string, unknown>,

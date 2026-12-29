@@ -496,6 +496,11 @@ fn execute_native_tool_inner(
             // different results. The name is validated against
             // `JOURNAL_TARGET_CHAINS` inside the tool.
             let chain = call.arguments.get("chain").and_then(Value::as_str);
+            if chain.map(str::trim) == Some("soul") {
+                return Err(OperatorError::ToolNotDispatched(
+                    "Writing to soul requires one-time operator approval through MCP.".to_string(),
+                ));
+            }
             let result = run_native_journal(runtime, content, tags, chain)?;
             let json = serde_json::to_string(&result)
                 .map_err(|error| OperatorError::Json(error.to_string()))?;
@@ -2241,6 +2246,23 @@ mod tests {
             !chains.join("journal").exists(),
             "the entry must NOT also land in the default chain — that was the divergence"
         );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn native_soul_journal_requires_operator_approval() {
+        let root = temp_root("journal-soul");
+        let runtime = runtime_for(&root);
+        let call = ChatToolCall {
+            id: "soul".into(),
+            name: "memphis_journal".into(),
+            arguments: json!({"content":"test", "chain":" soul ", "approved":true}),
+        };
+        assert!(matches!(
+            execute_native_tool(&runtime, &call, 2),
+            Err(OperatorError::ToolNotDispatched(_))
+        ));
+        assert!(!root.join("chains/soul").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 
