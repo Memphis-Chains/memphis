@@ -21,8 +21,9 @@ if (installed) args.shift();
 const binary = installed
   ? join(homedir(), '.local/lib/memphis-desktop/memphis-desktop')
   : join(root, 'apps/memphis-desktop/target/release/memphis-desktop');
-if (args.length > 1 || (args.length && !['--version', '--check-only'].includes(args[0]))) {
-  console.error('memphis-desktop [--check-only | --version]');
+const FLAGS = ['--version', '--check-only', '--check-api', '--check-tools', '--check-chat'];
+if (args.length > 1 || (args.length && !FLAGS.includes(args[0]))) {
+  console.error('memphis-desktop [--check-only | --check-api | --check-tools | --check-chat | --version]');
   process.exit(2);
 }
 if (!existsSync(binary)) {

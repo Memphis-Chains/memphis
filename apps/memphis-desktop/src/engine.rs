@@ -32,6 +32,10 @@ impl Model {
             effort: flash.map(|m| m.effort(effort)),
         }
     }
+    pub fn from_parts(provider: &str, model: Option<&str>, effort: Option<&str>) -> Self {
+        Self::new(provider, model, effort)
+    }
+
     fn with_effort(&self, value: Option<&str>) -> Result<Option<(MinimaxFlash, &'static str)>> {
         let Some(level) = value else { return Ok(None) };
         let flash = self
@@ -300,6 +304,19 @@ fn turn_error(error: OperatorError) -> &'static str {
             "Nieznany wynik narzędzia. Sprawdź memphis recovery list przed ponowieniem."
         }
         OperatorError::Sqlite(_) => "Baza jest niedostępna. Sprawdź stan silnika.",
+        OperatorError::Vault(_) | OperatorError::VaultState(_) | OperatorError::VaultEntry(_) => {
+            "Nie można odczytać klucza dostawcy z vaulta. Sprawdź stan vaulta w terminalu."
+        }
+        OperatorError::ProviderStreamTimeout => "Dostawca nie odpowiedział na czas. Spróbuj ponownie.",
+        OperatorError::ProviderHttp { status, .. } if status == 401 || status == 403 => {
+            "Dostawca odrzucił klucz (HTTP 401/403). Sprawdź konfigurację dostawcy w terminalu."
+        }
+        OperatorError::ProviderHttp { status, .. } if status == 429 => {
+            "Dostawca ogranicza tempo (HTTP 429). Poczekaj chwilę i spróbuj ponownie."
+        }
+        OperatorError::ProviderHttp { .. } | OperatorError::ProviderTransport { .. } => {
+            "Brak połączenia z dostawcą. Sprawdź sieć i wybrany model."
+        }
         OperatorError::Message(text) if text.contains("recovery") => {
             "Rozmowa wymaga sprawdzenia. Użyj memphis recovery list w terminalu."
         }
@@ -373,6 +390,25 @@ mod tests {
             assert!(validate_session(id).is_err())
         }
     }
+    #[test]
+    fn vault_and_provider_errors_get_their_own_operator_facing_message() {
+        let vault = turn_error(OperatorError::Vault("VAULT_PEPPER_REQUIRED: internal".into()));
+        assert!(vault.contains("vault"), "{vault}");
+        assert!(!vault.contains("VAULT_PEPPER_REQUIRED"), "internals must not leak");
+        let unauthorized = turn_error(OperatorError::ProviderHttp {
+            status: 401,
+            message: "private payload".into(),
+        });
+        assert!(unauthorized.contains("401"), "{unauthorized}");
+        assert!(!unauthorized.contains("private payload"));
+        let transport = turn_error(OperatorError::ProviderTransport {
+            transient: true,
+            message: "private payload".into(),
+        });
+        assert!(transport.contains("połączenia"), "{transport}");
+        assert!(!transport.contains("private payload"));
+    }
+
     #[test]
     fn transport_errors_cannot_expose_provider_payloads() {
         let message = turn_error(OperatorError::ProviderTransport {

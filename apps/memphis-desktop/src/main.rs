@@ -213,6 +213,52 @@ fn run() -> Result<()> {
                 Err("Nie udało się otworzyć bazy rozmów.")
             };
         }
+        Some("--check-chat") => {
+            let defaults = engine::overview(&desktop.runtime).map(|v| v["models"].clone());
+            let first = defaults
+                .ok()
+                .and_then(|models| models.as_array().and_then(|list| list.first().cloned()));
+            let Some(model) = first else {
+                return Err("Brak modeli do sprawdzenia.");
+            };
+            let turn: Turn = serde_json::from_value(json!({
+                "session": "desktop-check-chat",
+                "prompt": "Odpowiedz jednym słowem: gotowe",
+                "provider": model["provider"],
+                "model": model["model"],
+                "effort": model["effort"],
+            }))
+            .map_err(|_| "Nie można zbudować tury sprawdzającej.")?;
+            let provider = model["provider"].as_str().unwrap_or_default().to_string();
+            let selected = engine::Model::from_parts(
+                &provider,
+                model["model"].as_str(),
+                model["effort"].as_str(),
+            );
+            let flag = std::sync::atomic::AtomicBool::new(false);
+            let result = engine::generate(desktop.runtime.clone(), turn, selected, &flag, |_| {});
+            match result {
+                Ok(reply) => {
+                    println!(
+                        "{}",
+                        json!({
+                            "ok": true,
+                            "provider": reply["provider"],
+                            "model": reply["model"],
+                            "reply": reply["text"],
+                        })
+                    );
+                    return Ok(());
+                }
+                Err(message) => {
+                    println!(
+                        "{}",
+                        json!({ "ok": false, "provider": provider, "error": message })
+                    );
+                    return Err(message);
+                }
+            }
+        }
         Some("--check-api") => {
             let providers = engine::providers(&desktop.runtime);
             let system = engine::system(&desktop.runtime);
