@@ -14,6 +14,7 @@
     "dist",
     "bin",
     "bin/writer-admission.mjs",
+    ".env.example",
     "scripts/install.sh",
     "scripts/check-ollama.js",
     "scripts/setup-githooks.mjs",
@@ -225,7 +226,7 @@
     "vitest": "^4.1.12"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.7.6",
+    "@huggingface/transformers": "4.4.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/exporter-trace-otlp-http": "^0.219.0",
@@ -238,9 +239,10 @@
     "dotenv": "^17.3.1",
     "fastify": "^5.12.1",
     "grammy": "^1.41.1",
-    "onnxruntime-node": "1.22.0",
+    "onnxruntime-node": "1.31.1",
     "pino": "^10.3.1",
     "prompts": "^2.4.2",
+    "sharp": "^0.35.6",
     "yaml": "^2.8.2",
     "zod": "^4.6.7"
   },
@@ -254,7 +256,7 @@
   "overrides": {
     "@babel/core": "^7.29.7",
     "@grpc/grpc-js": "^1.14.5",
-    "@hono/node-server": "^1.19.15",
+    "@hono/node-server": "^2.2.0",
     "@opentelemetry/propagator-jaeger": "^2.10.0",
     "body-parser": "^2.4.0",
     "brace-expansion": "^5.0.12",
@@ -275,11 +277,14 @@
     "postcss": "^8.5.31",
     "protobufjs": "^8.7.0",
     "proxy-addr": "^2.0.8",
-    "qs": "6.16.0",
-    "sharp": "^0.35.5",
+    "qs": "6.17.2",
+    "sharp": "^0.35.6",
     "smol-toml": "^1.9.1",
     "source-map-js": "^1.2.2",
-    "vite": "^8.3.5"
+    "vite": "^8.3.5",
+    "global-agent": {
+      "semver": "^7.8.6"
+    }
   },
   "peerDependencies": {
     "ollama": ">=0.5.0"

@@ -32,6 +32,14 @@ it('uses one ONNX runtime for Transformers and the CPU inference path', async ()
   const fromRoot = createRequire(import.meta.url);
   const fromTransformers = createRequire(fromRoot.resolve('@huggingface/transformers'));
   expect(fromTransformers.resolve('onnxruntime-node')).toBe(fromRoot.resolve('onnxruntime-node'));
+  expect(fromTransformers.resolve('sharp')).toBe(fromRoot.resolve('sharp'));
+  const sharp = fromTransformers('sharp');
+  const pixel = await sharp(Buffer.from([40, 50, 60]), {
+    raw: { width: 1, height: 1, channels: 3 },
+  })
+    .png()
+    .toBuffer();
+  expect((await sharp(pixel).metadata()).format).toBe('png');
 
   // Synthetic ONNX IR 8, opset 13. One Add(x, x) node, input and output float[1].
   // No download, GPU or model cache is involved.

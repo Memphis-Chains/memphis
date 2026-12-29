@@ -310,7 +310,7 @@ ensure_ollama() {
   if have ollama; then
     log "Ollama detected: $(ollama --version 2>&1 | head -n1)"
   else
-    warn "Ollama not found — required for local embeddings and the default cogito:3b chat model."
+    warn "The default local chat preset requires Ollama."
     confirm "Install Ollama now via the official script (curl | sh)?" || {
       warn "Skipping Ollama install; embeddings and local chat will be degraded."
       return
@@ -325,7 +325,7 @@ ensure_ollama() {
     sleep 3
   fi
 
-  for model in nomic-embed-text cogito:3b; do
+  for model in nomic-embed-text "${OLLAMA_MODEL:-qwen2.5-coder:0.5b}"; do
     if ollama list 2>/dev/null | awk '{print $1}' | grep -Fxq "$model"; then
       log "Ollama model already present: $model"
       continue

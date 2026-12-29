@@ -34,13 +34,20 @@ Instalator przygotowuje zależności, kod, lokalną konfigurację i scaffold pro
 
 ```bash
 memphis init
+ollama pull qwen2.5-coder:0.5b   # jeśli instalator pominął pobranie modelu
 memphis doctor
 memphis service install
 memphis service restart
 memphis tui
 ```
 
-Możesz połączyć instalację z interaktywnym pierwszym uruchomieniem:
+Nowy szablon używa Ollamy do rozmów. Wyszukiwanie w pamięci korzysta z lokalnych
+embeddingów. Przy włączonej Ollamie sprawdź model poleceniem
+`memphis chat --provider-only --input "Ile to dwa plus dwa?"`.
+Gdy model jest niedostępny, `local-fallback` może podać stan usługi.
+Dostawcę chmurowego można włączyć osobno.
+
+Instalację i interaktywne pierwsze uruchomienie możesz połączyć jednym poleceniem.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Memphis-Chains/memphis/main/scripts/install.sh | bash -s -- --with-init

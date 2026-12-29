@@ -1,20 +1,62 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parse } from 'dotenv';
 import { describe, expect, it } from 'vitest';
 
 const thisDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(thisDir, '..', '..');
 
 describe('published package files contract', () => {
+  it('locks the same native runtimes for the package and Transformers', () => {
+    const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
+    const lock = JSON.parse(readFileSync(path.join(repoRoot, 'npm-shrinkwrap.json'), 'utf8'));
+    const transformers = lock.packages['node_modules/@huggingface/transformers'];
+    const onnx = pkg.dependencies['onnxruntime-node'];
+    expect(onnx).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(transformers.dependencies['onnxruntime-node']).toBe(onnx);
+    expect(transformers.version).toBe(pkg.dependencies['@huggingface/transformers']);
+    expect(pkg.dependencies.sharp).toBe(transformers.dependencies.sharp);
+    for (const name of ['@huggingface/transformers', 'onnxruntime-node', 'sharp']) {
+      expect(lock.packages[''].dependencies[name]).toBe(pkg.dependencies[name]);
+      expect(
+        lock.packages['node_modules/@huggingface/transformers/node_modules/' + name],
+      ).toBeUndefined();
+    }
+    expect(lock.packages['node_modules/onnxruntime-node'].version).toBe(onnx);
+  });
+
+  it('ships the tracked public first-run configuration template', () => {
+    const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8')) as {
+      files?: string[];
+    };
+    expect(existsSync(path.join(repoRoot, '.env.example'))).toBe(true);
+    expect(pkg.files).toContain('.env.example');
+    const config = parse(readFileSync(path.join(repoRoot, '.env.example'), 'utf8'));
+    expect(config.DEFAULT_PROVIDER).toBe('ollama');
+    expect(config.MEMPHIS_PROVIDER_CASCADE).toBe('ollama,local-fallback');
+    expect(config.RUST_EMBED_MODE).toBe('local');
+    expect(config.OLLAMA_MODEL).toBe('qwen2.5-coder:0.5b');
+    for (const script of ['install.sh', 'check-ollama.js']) {
+      expect(readFileSync(path.join(repoRoot, 'scripts', script), 'utf8')).toContain(
+        config.OLLAMA_MODEL,
+      );
+    }
+  });
+
   it('packs its Node install hooks and the files served by the public gateway', () => {
     const pkg = JSON.parse(readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
     for (const hook of ['preinstall', 'postinstall', 'prepare']) {
       expect(pkg.files).toContain(pkg.scripts[hook].replace(/^node /, ''));
     }
-    for (const file of ['scripts/public-chat-gateway.mjs', 'sites/memphis-v5/chat/index.html',
-      'sites/memphis-v5/chat/chat.js', 'sites/memphis-v5/chat/style.css', 'sites/memphis-v5/favicon.svg']) {
+    for (const file of [
+      'scripts/public-chat-gateway.mjs',
+      'sites/memphis-v5/chat/index.html',
+      'sites/memphis-v5/chat/chat.js',
+      'sites/memphis-v5/chat/style.css',
+      'sites/memphis-v5/favicon.svg',
+    ]) {
       expect(pkg.files).toContain(file);
     }
   });

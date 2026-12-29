@@ -173,11 +173,36 @@ function readOllamaEnvNumber(rawEnv: NodeJS.ProcessEnv, key: string): number | u
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+const OLLAMA_MIN_NUM_CTX = 512;
+const OLLAMA_MAX_NUM_CTX = 131_072;
+const OLLAMA_MIN_CONFIGURED_NUM_PREDICT = 64;
+const OLLAMA_MAX_CONFIGURED_NUM_PREDICT = 32_768;
+const OLLAMA_DEFAULT_NUM_CTX = 8192;
+const OLLAMA_DEFAULT_NUM_PREDICT = 4096;
+
+function validOllamaBudget(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : undefined;
+}
+
 /**
  * Resolve Ollama generation options with this precedence:
  *   1. explicit ChatOptions from caller
  *   2. OLLAMA_* env tuning knobs
  *   3. offline-friendly defaults (low temp, bounded but generous context)
+ *
+ * Token budgets are bounded: context requests/config may be 512..131072
+ * and configured completion ceilings 64..32768. Invalid values fall back
+ * to the next valid value/default, not an upward clamp. Explicit requests
+ * may narrow a valid configured ceiling; a positive explicit completion
+ * request below 64 stays small. Completion never exceeds half the effective
+ * context or the configured ceiling (4096 by default).
+ * Other Ollama tuning knobs keep their existing behavior.
  *
  * Exported for tests.
  */
@@ -196,16 +221,37 @@ export function resolveOllamaOptions(
   const envTopP = readOllamaEnvNumber(rawEnv, 'OLLAMA_TOP_P');
   const envTopK = readOllamaEnvNumber(rawEnv, 'OLLAMA_TOP_K');
   const envRepeatPenalty = readOllamaEnvNumber(rawEnv, 'OLLAMA_REPEAT_PENALTY');
-  const envNumCtx = readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_CTX');
-  const envNumPredict = readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_PREDICT_OFFLINE');
+  const envNumCtx = validOllamaBudget(
+    readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_CTX'),
+    OLLAMA_MIN_NUM_CTX,
+    OLLAMA_MAX_NUM_CTX,
+  );
+  const envNumPredict = validOllamaBudget(
+    readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_PREDICT_OFFLINE'),
+    OLLAMA_MIN_CONFIGURED_NUM_PREDICT,
+    OLLAMA_MAX_CONFIGURED_NUM_PREDICT,
+  );
+  const explicitNumCtx = validOllamaBudget(opts?.numCtx, OLLAMA_MIN_NUM_CTX, OLLAMA_MAX_NUM_CTX);
+  const explicitNumPredict = validOllamaBudget(opts?.maxTokens, 1, Number.MAX_SAFE_INTEGER);
+
+  const num_ctx = Math.min(
+    explicitNumCtx ?? envNumCtx ?? OLLAMA_DEFAULT_NUM_CTX,
+    envNumCtx ?? OLLAMA_MAX_NUM_CTX,
+  );
+  const predictCeiling = envNumPredict ?? OLLAMA_DEFAULT_NUM_PREDICT;
+  const num_predict = Math.min(
+    explicitNumPredict ?? predictCeiling,
+    predictCeiling,
+    Math.floor(num_ctx / 2),
+  );
 
   return {
     temperature: opts?.temperature ?? envTemp ?? 0.2,
-    num_predict: opts?.maxTokens ?? envNumPredict ?? 4096,
+    num_predict,
     top_p: opts?.topP ?? envTopP ?? 0.85,
     top_k: opts?.topK ?? envTopK,
     repeat_penalty: opts?.repeatPenalty ?? envRepeatPenalty ?? 1.15,
-    num_ctx: opts?.numCtx ?? envNumCtx ?? 8192,
+    num_ctx,
   };
 }
 

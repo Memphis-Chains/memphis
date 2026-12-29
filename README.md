@@ -42,10 +42,16 @@ Then (or if you left `--with-init` off) walk the canonical first-run:
 
 ```bash
 memphis init                    # passphrase, vault, identity, first chain writes
+ollama pull qwen2.5-coder:0.5b   # if the installer skipped the local chat model
 memphis provider add anthropic  # (optional) cloud provider — repeat for minimax/deepseek/glm
 memphis service install && memphis service restart  # Linux / WSL systemd-user only; see macOS note below
 memphis tui                     # open the native operator cockpit
 ```
+
+The new installation template uses Ollama for chat. Embeddings run locally without Ollama.
+Keep Ollama running and try `memphis chat --provider-only --input "What is two plus two?"`.
+If Ollama is unavailable, `local-fallback` can report the runtime status.
+Configure a cloud provider explicitly to use it for generation.
 
 `memphis init` also installs seven safe, typed scheduler jobs (health/SLO
 watch, scoped backup retention, read-only doctor diagnosis, daily/weekly
@@ -285,10 +291,10 @@ memphis evolve                   # Self-modification (tier 2)
 Memphis uses `.env` for non-secret configuration, vault references, and two bootstrap secrets generated locally (`MEMPHIS_API_TOKEN` and `MEMPHIS_VAULT_PEPPER`). Provider and integration credentials should be stored in the encrypted vault.
 
 ```dotenv
-DEFAULT_PROVIDER=anthropic           # requested default; requires configured credentials
-MEMPHIS_PROVIDER_CASCADE=ollama,anthropic,minimax,local-fallback
+DEFAULT_PROVIDER=ollama
+MEMPHIS_PROVIDER_CASCADE=ollama,local-fallback
 OLLAMA_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=cogito:3b
+OLLAMA_MODEL=qwen2.5-coder:0.5b
 RUST_CHAIN_ENABLED=true
 MEMPHIS_AGENT_NAME=Memphis Agent
 MEMPHIS_OWNER_NAME=local operator

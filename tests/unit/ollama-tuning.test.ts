@@ -31,7 +31,7 @@ describe('resolveOllamaOptions', () => {
     expect(out.num_predict).toBe(8192);
   });
 
-  it('ChatOptions override env (explicit > env > default)', () => {
+  it('explicit sampling options override env and token budgets narrow configured ceilings', () => {
     const out = resolveOllamaOptions(
       {
         temperature: 0.1,
@@ -59,6 +59,103 @@ describe('resolveOllamaOptions', () => {
       OLLAMA_TEMPERATURE: 'not-a-number',
     });
     expect(out.temperature).toBe(0.2);
+  });
+
+  it('lets explicit options narrow but not widen configured caps', () => {
+    const narrowed = resolveOllamaOptions(
+      { numCtx: 8192, maxTokens: 1024 },
+      { OLLAMA_NUM_CTX: '32768', OLLAMA_NUM_PREDICT_OFFLINE: '4096' },
+    );
+    expect(narrowed.num_ctx).toBe(8192);
+    expect(narrowed.num_predict).toBe(1024);
+
+    const widened = resolveOllamaOptions(
+      { numCtx: 65536, maxTokens: 16384 },
+      { OLLAMA_NUM_CTX: '32768', OLLAMA_NUM_PREDICT_OFFLINE: '4096' },
+    );
+    expect(widened.num_ctx).toBe(32768);
+    expect(widened.num_predict).toBe(4096);
+    expect(
+      resolveOllamaOptions(
+        { numCtx: 32768, maxTokens: 4096 },
+        { OLLAMA_NUM_CTX: '4096', OLLAMA_NUM_PREDICT_OFFLINE: '128' },
+      ),
+    ).toMatchObject({ num_ctx: 4096, num_predict: 128 });
+    expect(resolveOllamaOptions({ numCtx: 32768, maxTokens: 32768 }, {})).toMatchObject({
+      num_ctx: 32768,
+      num_predict: 4096,
+    });
+  });
+
+  it('ignores invalid and out-of-range budgets rather than raising a tiny request', () => {
+    const ignored = resolveOllamaOptions(
+      { numCtx: -4096, maxTokens: 128.5 },
+      { OLLAMA_NUM_CTX: '-10', OLLAMA_NUM_PREDICT_OFFLINE: '12.5' },
+    );
+    expect(ignored.num_ctx).toBe(8192);
+    expect(ignored.num_predict).toBe(4096);
+
+    const lowInvalidEnv = resolveOllamaOptions(undefined, {
+      OLLAMA_NUM_CTX: '1',
+      OLLAMA_NUM_PREDICT_OFFLINE: '1',
+    });
+    expect(lowInvalidEnv.num_ctx).toBe(8192);
+    expect(lowInvalidEnv.num_predict).toBe(4096);
+
+    const highInvalidEnv = resolveOllamaOptions(
+      { numCtx: 4096, maxTokens: 3 },
+      { OLLAMA_NUM_CTX: '900000', OLLAMA_NUM_PREDICT_OFFLINE: '900000' },
+    );
+    expect(highInvalidEnv.num_ctx).toBe(4096);
+    expect(highInvalidEnv.num_predict).toBe(3);
+
+    const oversizedExplicit = resolveOllamaOptions({ numCtx: 900_000, maxTokens: 900_000 }, {});
+    expect(oversizedExplicit.num_ctx).toBe(8192);
+    expect(oversizedExplicit.num_predict).toBe(4096);
+  });
+
+  it.each([NaN, Infinity, -Infinity, -1, 0, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'falls back to valid configured ceilings for invalid explicit budget %s',
+    (invalid) => {
+      const out = resolveOllamaOptions(
+        { numCtx: invalid, maxTokens: invalid },
+        { OLLAMA_NUM_CTX: '4096', OLLAMA_NUM_PREDICT_OFFLINE: '512' },
+      );
+      expect(out.num_ctx).toBe(4096);
+      expect(out.num_predict).toBe(512);
+    },
+  );
+
+  it('keeps tiny explicit completion requests and exact valid range boundaries', () => {
+    const tiny = resolveOllamaOptions(
+      { numCtx: 512, maxTokens: 1 },
+      { OLLAMA_NUM_CTX: '512', OLLAMA_NUM_PREDICT_OFFLINE: '64' },
+    );
+    expect(tiny.num_ctx).toBe(512);
+    expect(tiny.num_predict).toBe(1);
+    const validMaximum = resolveOllamaOptions(
+      { numCtx: 131_072, maxTokens: 50_000 },
+      { OLLAMA_NUM_CTX: '131072', OLLAMA_NUM_PREDICT_OFFLINE: '32768' },
+    );
+    expect(validMaximum.num_ctx).toBe(131_072);
+    expect(validMaximum.num_predict).toBe(32_768);
+  });
+
+  it('bounds completion by half effective context and safe ceiling', () => {
+    const halfContext = resolveOllamaOptions({ numCtx: 4096, maxTokens: 4096 }, {});
+    expect(halfContext.num_ctx).toBe(4096);
+    expect(halfContext.num_predict).toBe(2048);
+
+    const smallContextDefaultCompletion = resolveOllamaOptions(
+      { numCtx: 512 },
+      { OLLAMA_NUM_PREDICT_OFFLINE: '4096' },
+    );
+    expect(smallContextDefaultCompletion.num_ctx).toBe(512);
+    expect(smallContextDefaultCompletion.num_predict).toBe(256);
+
+    const largeContextCeiling = resolveOllamaOptions({ numCtx: 131_072, maxTokens: 65_536 }, {});
+    expect(largeContextCeiling.num_ctx).toBe(131_072);
+    expect(largeContextCeiling.num_predict).toBe(4096);
   });
 });
 
