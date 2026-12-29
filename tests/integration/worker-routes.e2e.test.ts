@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createAppContainer } from '../../src/app/container.js';
 import type { AppConfig } from '../../src/infra/config/schema.js';
 import { createHttpServer } from '../../src/infra/http/server.js';
-import { loadTasks, MemphisScheduler } from '../../src/infra/runtime/scheduler.js';
+import {
+  beginScheduledTaskRun,
+  loadTasks,
+  MemphisScheduler,
+} from '../../src/infra/runtime/scheduler.js';
+import { buildScheduledTaskWorkItem } from '../../src/infra/work/scheduler-work.js';
 import { SCHEDULER_EXECUTE_WORK_CAPABILITY } from '../../src/infra/work/work-capabilities.js';
 
 function cfg(db: string): AppConfig {
@@ -250,6 +255,8 @@ describe('worker routes', () => {
     });
     const taskState = loadTasks().find((entry) => entry.id === task.id);
     expect(taskState?.nextRun).toEqual(expect.any(String));
+    const claim = beginScheduledTaskRun(task.id, new Date(taskState!.nextRun!))!;
+    expect(claim.task.leaseOwner).toBeTruthy();
 
     const register = await app.inject({
       method: 'POST',
@@ -272,14 +279,10 @@ describe('worker routes', () => {
         actorId: 'system:scheduler',
         conversationId: 'system::scheduler',
         capabilityScope: [SCHEDULER_EXECUTE_WORK_CAPABILITY],
-        payload: {
-          taskId: task.id,
-          taskName: task.name,
-          command: task.command,
-          nextRun: taskState?.nextRun,
-          triggeredAt: new Date().toISOString(),
-          source: 'test.worker-route',
-        },
+        payload: buildScheduledTaskWorkItem(claim.task, {
+          nextRun: claim.nextRun,
+          source: 'scheduler.tick',
+        }).workInput.payload,
       },
     });
     expect(enqueue.statusCode).toBe(200);

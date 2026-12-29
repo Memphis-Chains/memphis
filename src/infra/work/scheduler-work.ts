@@ -1,9 +1,11 @@
 import { z } from 'zod';
 
 import { SCHEDULER_EXECUTE_WORK_CAPABILITY } from './work-capabilities.js';
+import { isSchedulerTaskOutcome } from '../runtime/scheduler-status.js';
 import {
   completeScheduledTaskRun,
   executeCommand as executeSchedulerCommand,
+  ownsScheduledTaskRun,
   type ScheduledTask,
   type TaskResult,
 } from '../runtime/scheduler.js';
@@ -43,6 +45,8 @@ const schedulerWorkPayloadSchema = z.object({
   command: schedulerCommandSchema,
   nextRun: z.string().trim().min(1),
   triggeredAt: z.string().trim().min(1),
+  scheduledFor: z.string().datetime({ offset: true }).optional(),
+  leaseOwner: z.string().trim().min(1).optional(),
   source: z.string().trim().min(1).optional(),
 });
 
@@ -58,7 +62,8 @@ function parseTaskResult(value: unknown): TaskResult | null {
     typeof raw.taskId !== 'string' ||
     typeof raw.success !== 'boolean' ||
     typeof raw.output !== 'string' ||
-    typeof raw.durationMs !== 'number'
+    typeof raw.durationMs !== 'number' ||
+    (raw.status !== undefined && !isSchedulerTaskOutcome(raw.status))
   ) {
     return null;
   }
@@ -66,6 +71,7 @@ function parseTaskResult(value: unknown): TaskResult | null {
   return {
     taskId: raw.taskId,
     success: raw.success,
+    status: raw.status,
     output: raw.output,
     error: typeof raw.error === 'string' ? raw.error : undefined,
     durationMs: raw.durationMs,
@@ -101,6 +107,8 @@ export function buildScheduledTaskWorkItem(
         nextRun: input.nextRun,
         triggeredAt: input.triggeredAt ?? new Date().toISOString(),
         source: input.source,
+        scheduledFor: task.lastScheduledFor ?? undefined,
+        leaseOwner: task.leaseOwner ?? undefined,
       },
     },
   };
@@ -114,6 +122,18 @@ export function parseScheduledTaskWorkPayload(value: unknown): SchedulerWorkPayl
 export function executeScheduledTaskWorkPayload(
   payload: SchedulerWorkPayload,
 ): Promise<TaskResult> {
+  if (
+    payload.source === 'scheduler.tick' &&
+    !ownsScheduledTaskRun(payload.taskId, payload.leaseOwner, payload.scheduledFor)
+  ) {
+    return Promise.resolve({
+      taskId: payload.taskId,
+      success: true,
+      status: 'skipped',
+      output: 'Scheduler lease no longer active',
+      durationMs: 0,
+    });
+  }
   return executeSchedulerCommand(payload.command, { taskId: payload.taskId });
 }
 
@@ -124,9 +144,15 @@ export async function finalizeCompletedScheduledTaskWork(work: WorkItemRecord): 
 
   const payload = parseScheduledTaskWorkPayload(work.payload);
   const result = parseTaskResult(work.result);
-  if (!payload || !result) {
+  if (payload?.source !== 'scheduler.tick' || !payload.leaseOwner || !result) {
     return;
   }
 
-  await completeScheduledTaskRun(payload.taskId, payload.taskName, payload.nextRun, result);
+  await completeScheduledTaskRun(
+    payload.taskId,
+    payload.taskName,
+    payload.nextRun,
+    result,
+    payload.leaseOwner,
+  );
 }
