@@ -42,18 +42,15 @@ export function registerDecisionRoute(app: FastifyInstance): void {
           details: { index: result.index },
         });
         return { ok: true, index: result.index, hash: result.hash };
-      } catch (error) {
+      } catch {
         writeSecurityAudit({
           action: 'decision.append',
           status: 'error',
           ip: request.ip,
           route: '/api/decide',
-          details: { message: error instanceof Error ? error.message : 'decision_append_failed' },
+          details: { reason: 'DECISION_APPEND_FAILED' },
         });
-        return reply.status(503).send({
-          ok: false,
-          error: error instanceof Error ? error.message : 'decision_append_failed',
-        });
+        return reply.status(503).send({ ok: false, error: 'DECISION_APPEND_FAILED' });
       }
     },
   );

@@ -20,6 +20,7 @@ import {
   resolveFsPath,
   type FsPermissionOperation,
 } from './fs-permission.js';
+import { safeIoErrorCode } from '../../infra/storage/io-error-code.js';
 
 export type MemphisFsWriteInput = {
   /** Path (absolute or ~-relative) to write to */
@@ -100,11 +101,12 @@ export function runMemphisFsWrite(
       created: !existed,
     };
   } catch (err) {
+    const code = safeIoErrorCode(err);
     return {
       path: resolvedPath,
       bytesWritten: 0,
       created: false,
-      error: `Write failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: code ? `Write failed (${code})` : 'Write failed',
     };
   }
 }

@@ -58,12 +58,12 @@ async function checkTarget(target: HealthTarget): Promise<HealthCheckResult> {
       latencyMs,
       error: healthy ? undefined : `Expected ${expectedStatus}, got ${response.status}`,
     };
-  } catch (err) {
+  } catch {
     return {
       url: target.url,
       status: 'error',
       latencyMs: Date.now() - startMs,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'Health check failed',
     };
   }
 }

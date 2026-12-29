@@ -143,8 +143,8 @@ export async function runMemphisSoulWrite(
       changedKeys: buildChangedKeys(input.updates),
     });
     soulChain = { index: audit.index, hash: audit.hash, chain: audit.chain };
-  } catch (error) {
-    auditWarning = `soul chain audit write failed: ${error instanceof Error ? error.message : String(error)}`;
+  } catch {
+    auditWarning = 'soul chain audit write failed';
   }
 
   // Record soul changes to case chain for auditability

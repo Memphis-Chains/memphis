@@ -161,18 +161,29 @@ describe('runtime audit · skill facts', () => {
     await writeFile(path.join(dir, 'b', 'SKILL.md'), 'x', 'utf8');
     await writeFile(
       path.join(dir, 'a', 'manifest.json'),
-      JSON.stringify({ id: 'demo', tags: ['b', 'a'] }),
+      JSON.stringify({ id: 'demo', tags: ['b', 'a'], tools: ['write', 'read'] }),
       'utf8',
     );
     await writeFile(
       path.join(dir, 'b', 'manifest.json'),
-      JSON.stringify({ tags: ['b', 'a'], id: 'demo' }, null, 2),
+      JSON.stringify({ tags: ['a', 'b'], tools: ['read', 'write'], id: 'demo' }, null, 2),
       'utf8',
     );
 
     const first = await readSkillFact(path.join(dir, 'a'), 'demo');
     const second = await readSkillFact(path.join(dir, 'b'), 'demo');
     expect(first.manifestDigest).toBe(second.manifestDigest);
+  });
+
+  it('still detects changed tool membership and reordered workflow steps', async () => {
+    const file = path.join(dir, 'manifest.json');
+    const measure = async (tools: string[], workflow: string[]) => {
+      await writeFile(file, JSON.stringify({ tools, workflow }));
+      return (await readSkillFact(dir, 'demo')).manifestDigest;
+    };
+    const original = await measure(['read'], ['review', 'publish']);
+    expect(await measure(['read', 'write'], ['review', 'publish'])).not.toBe(original);
+    expect(await measure(['read'], ['publish', 'review'])).not.toBe(original);
   });
 
   it('reports an unreadable manifest instead of pretending it matches', async () => {

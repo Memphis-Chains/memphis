@@ -217,6 +217,7 @@ describe('memphis_self_deploy_verify', () => {
       { rawEnv: env, runCommand: wrappedRunner, statFn: () => ({ mtimeMs: 0 }) },
     );
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('gh pr view failed');
+    expect(result.error).toBe('gh pr view failed');
+    expect(result.error).not.toContain('not authenticated');
   });
 });

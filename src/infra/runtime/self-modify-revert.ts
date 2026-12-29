@@ -298,18 +298,17 @@ export async function performAutoRevert(
 
   try {
     await gitReset(decision.marker.previousHash, projectRoot);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+  } catch {
     writeSecurityAudit({
       action: 'self_modify.auto_revert.failed',
       status: 'blocked',
       details: {
         previousHash: decision.marker.previousHash,
         commitHash: decision.marker.commitHash,
-        error: message,
+        reason: 'SELF_MODIFY_AUTO_REVERT_FAILED',
       },
     });
-    return { ok: false, error: message };
+    return { ok: false, error: 'auto revert failed' };
   }
 
   // Clear marker so a second boot doesn't try to re-revert

@@ -1,3 +1,5 @@
+import { types } from 'node:util';
+
 import type { RuntimeTelemetry, TokenUsage } from '../../core/types.js';
 import type { ChatMessage } from '../../providers/index.js';
 import { resolveModelCapabilitySnapshot } from '../../providers/model-capabilities.js';
@@ -59,34 +61,58 @@ function estimateTokensFromText(value: string): number {
   return Math.ceil(value.length / ESTIMATED_CHARS_PER_TOKEN);
 }
 
-export function normalizeTokenUsage(usage?: TokenUsage): TokenUsage | undefined {
-  if (!usage) return undefined;
+function readOwnDataProperty(usage: object, key: string): unknown {
+  let descriptor: PropertyDescriptor | undefined;
+  try {
+    descriptor = Object.getOwnPropertyDescriptor(usage, key);
+  } catch {
+    return undefined;
+  }
+  return descriptor?.enumerable === true && Object.hasOwn(descriptor, 'value')
+    ? descriptor.value
+    : undefined;
+}
 
-  const inputTokens =
-    typeof usage.inputTokens === 'number' && Number.isFinite(usage.inputTokens)
-      ? Math.max(0, Math.trunc(usage.inputTokens))
-      : undefined;
-  const outputTokens =
-    typeof usage.outputTokens === 'number' && Number.isFinite(usage.outputTokens)
-      ? Math.max(0, Math.trunc(usage.outputTokens))
-      : undefined;
-  const totalTokens =
-    typeof usage.totalTokens === 'number' && Number.isFinite(usage.totalTokens)
-      ? Math.max(0, Math.trunc(usage.totalTokens))
-      : inputTokens !== undefined || outputTokens !== undefined
-        ? (inputTokens ?? 0) + (outputTokens ?? 0)
-        : undefined;
+function normalizeObservedCount(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    return undefined;
+  }
+  return value === 0 ? 0 : value;
+}
+
+export function normalizeTokenUsage(usage?: TokenUsage): TokenUsage | undefined {
+  // Reject proxies (including revoked ones) before any descriptor/prototype
+  // operation; catch alone would still allow arbitrary proxy traps to run.
+  if (typeof usage !== 'object' || usage === null || types.isProxy(usage) || Array.isArray(usage)) {
+    return undefined;
+  }
+  const prototype = Object.getPrototypeOf(usage);
+  if (prototype !== Object.prototype && prototype !== null) return undefined;
+
+  const inputTokens = normalizeObservedCount(readOwnDataProperty(usage, 'inputTokens'));
+  const outputTokens = normalizeObservedCount(readOwnDataProperty(usage, 'outputTokens'));
+  let totalTokens = normalizeObservedCount(readOwnDataProperty(usage, 'totalTokens'));
+
+  if (totalTokens !== undefined) {
+    const contradictsKnownCounts =
+      (inputTokens !== undefined && totalTokens < inputTokens) ||
+      (outputTokens !== undefined && totalTokens < outputTokens) ||
+      (inputTokens !== undefined &&
+        outputTokens !== undefined &&
+        totalTokens - inputTokens < outputTokens);
+    if (contradictsKnownCounts) totalTokens = undefined;
+  }
 
   if (inputTokens === undefined && outputTokens === undefined && totalTokens === undefined) {
     return undefined;
   }
 
-  return {
-    inputTokens,
-    outputTokens,
-    totalTokens,
-    estimated: usage.estimated === true,
-  };
+  const normalized: TokenUsage = {};
+  if (inputTokens !== undefined) normalized.inputTokens = inputTokens;
+  if (outputTokens !== undefined) normalized.outputTokens = outputTokens;
+  if (totalTokens !== undefined) normalized.totalTokens = totalTokens;
+  normalized.estimated = readOwnDataProperty(usage, 'estimated') === true;
+  return normalized;
 }
 
 export function estimatePromptTokens(input: {

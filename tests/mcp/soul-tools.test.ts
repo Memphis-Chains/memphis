@@ -207,6 +207,7 @@ describe('runMemphisSoulWrite', () => {
 
     expect(result.success).toBe(true);
     expect(result.updated).toEqual(['user']);
-    expect(result.auditWarning).toMatch(/soul chain audit write failed: hash mismatch/);
+    expect(result.auditWarning).toBe('soul chain audit write failed');
+    expect(result.auditWarning).not.toContain('hash mismatch');
   });
 });

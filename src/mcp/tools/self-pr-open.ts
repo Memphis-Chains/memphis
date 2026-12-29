@@ -54,11 +54,7 @@ export interface SelfPrOpenDeps {
   runCommand?: (cmd: string, args: string[], cwd?: string) => Promise<{ stdout: string }>;
 }
 
-function defaultRunCommand(
-  cmd: string,
-  args: string[],
-  cwd?: string,
-): Promise<{ stdout: string }> {
+function defaultRunCommand(cmd: string, args: string[], cwd?: string): Promise<{ stdout: string }> {
   return execFileAsync(cmd, args, {
     cwd,
     maxBuffer: 4 * 1024 * 1024,
@@ -67,9 +63,7 @@ function defaultRunCommand(
 }
 
 function validatePreconditions(plan: SelfCodingPlan): string | null {
-  const unfinished = plan.steps.filter(
-    (s) => s.status !== 'done' && s.status !== 'skipped',
-  );
+  const unfinished = plan.steps.filter((s) => s.status !== 'done' && s.status !== 'skipped');
   if (unfinished.length > 0) {
     return `${unfinished.length} step(s) not done or skipped: ${unfinished.map((s) => s.idx).join(', ')}`;
   }
@@ -156,11 +150,11 @@ export async function runMemphisSelfPrOpen(
   let branch: string;
   try {
     branch = input.branch ?? (await detectCurrentBranch(projectRoot, runCommand));
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       plan_id: plan.id,
-      error: `failed to detect current branch: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'failed to detect current branch',
     };
   }
   if (branch === base || branch === 'main' || branch === 'master') {
@@ -176,12 +170,12 @@ export async function runMemphisSelfPrOpen(
 
   try {
     await runCommand('git', ['push', '-u', 'origin', branch], projectRoot);
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       plan_id: plan.id,
       branch,
-      error: `git push failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'git push failed',
     };
   }
 
@@ -198,16 +192,16 @@ export async function runMemphisSelfPrOpen(
         ok: false,
         plan_id: plan.id,
         branch,
-        error: `gh pr create did not return a URL — gh output: ${stdout.slice(-500)}`,
+        error: 'gh pr create did not return a URL',
       };
     }
     prUrl = extracted;
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       plan_id: plan.id,
       branch,
-      error: `gh pr create failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'gh pr create failed',
     };
   }
 

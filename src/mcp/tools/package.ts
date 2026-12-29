@@ -148,7 +148,7 @@ export function runMemphisPackage(input: MemphisPackageInput): MemphisPackageOut
       action: input.action,
       output,
       exitCode: execErr.status ?? 1,
-      error: execErr.message ?? 'Command failed',
+      error: 'Command failed',
     };
   }
 }

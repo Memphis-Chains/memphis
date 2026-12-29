@@ -98,6 +98,21 @@ describe('mcp tools', () => {
     ]);
   });
 
+  it('memphis_recall projects fixed warnings without dependency exception text', () => {
+    const sentinel = 'SYNTHETIC_RECALL_SENTINEL_9f3a';
+    const fail = vi.fn(() => {
+      throw new Error(sentinel);
+    });
+    const out = runMemphisRecall(
+      { query: 'x', limit: 3 },
+      { search: fail as never, exactSearch: fail as never, chainSearch: fail as never },
+    );
+
+    expect(out.mode).toBe('none');
+    expect(out.warning).toBe('semantic recall failed; exact recall failed; chain recall failed');
+    expect(JSON.stringify(out)).not.toContain(sentinel);
+  });
+
   it('memphis_recall falls back to exact search when semantic embeddings fail', () => {
     const search = vi.fn(() => {
       throw new Error('embed_search_failed');

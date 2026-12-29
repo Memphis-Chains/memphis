@@ -20,6 +20,7 @@ import {
   resolveFsPath,
   type FsPermissionOperation,
 } from './fs-permission.js';
+import { safeIoErrorCode } from '../../infra/storage/io-error-code.js';
 
 export type FsOperation = 'copy' | 'move' | 'delete' | 'mkdir' | 'stat';
 
@@ -132,12 +133,13 @@ export function runMemphisFsOps(
         };
     }
   } catch (err) {
+    const code = safeIoErrorCode(err);
     return {
       operation: input.operation,
       success: false,
       source,
       destination: dest,
-      error: err instanceof Error ? err.message : String(err),
+      error: code ? `Filesystem operation failed (${code})` : 'Filesystem operation failed',
     };
   }
 }

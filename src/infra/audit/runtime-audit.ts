@@ -403,6 +403,31 @@ interface BranchFacts {
   protectedBranch: string | null;
 }
 
+// The upstream is public. Do not send arbitrary remote names or credentials
+// in the unauthenticated fallback, or infer ruleset enforcement from HEAD.
+export async function publicUpstreamDefaultBranch(
+  slug: string,
+  request: typeof fetch = fetch,
+): Promise<string | null> {
+  const upstream = 'Memphis-Chains/memphis';
+  if (slug.toLowerCase() !== upstream.toLowerCase()) return null;
+  try {
+    const response = await request('https://api.github.com/repos/' + upstream, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return null;
+    const metadata = (await response.json()) as Record<string, unknown>;
+    const branch = metadata.default_branch;
+    if (metadata.full_name !== upstream || metadata.private !== false) return null;
+    return typeof branch === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/.test(branch)
+      ? branch
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 async function collectBranchBoundary(repoRoot: string | null): Promise<BranchFacts> {
   const pushers: { file: string; line: number; target: string }[] = [];
 
@@ -466,6 +491,7 @@ async function collectBranchBoundary(repoRoot: string | null): Promise<BranchFac
       } catch {
         protectedBranch = null;
       }
+      protectedBranch ??= await publicUpstreamDefaultBranch(slug);
     }
   }
 

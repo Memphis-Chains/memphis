@@ -80,10 +80,7 @@ export function runMemphisSelfPlanCreate(
   input: PlanCreateInput,
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): PlanCreateOutput {
-  const { plan, persisted } = createPlan(
-    { goal: input.goal, steps: input.steps },
-    rawEnv,
-  );
+  const { plan, persisted } = createPlan({ goal: input.goal, steps: input.steps }, rawEnv);
   return { ok: true, plan_id: plan.id, persisted, plan };
 }
 
@@ -109,8 +106,15 @@ export function runMemphisSelfPlanAdvance(
   if (!input.plan_id || input.plan_id.trim().length === 0) {
     return { ok: false, error: 'plan_id is required' };
   }
-  if (typeof input.step_idx !== 'number' || !Number.isInteger(input.step_idx) || input.step_idx < 0) {
+  if (
+    typeof input.step_idx !== 'number' ||
+    !Number.isInteger(input.step_idx) ||
+    input.step_idx < 0
+  ) {
     return { ok: false, error: 'step_idx must be a non-negative integer' };
+  }
+  if (!['pending', 'in_progress', 'done', 'failed', 'skipped'].includes(input.status)) {
+    return { ok: false, error: 'invalid step status' };
   }
   let plan;
   try {
@@ -124,8 +128,8 @@ export function runMemphisSelfPlanAdvance(
       },
       rawEnv,
     );
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  } catch {
+    return { ok: false, error: 'plan advance failed' };
   }
   if (!plan) {
     return {

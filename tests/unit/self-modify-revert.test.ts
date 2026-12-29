@@ -163,7 +163,8 @@ describe('self-modify boot-failure auto-revert (Phase 2.3)', () => {
       },
     });
     expect(result.ok).toBe(false);
-    expect(result.error).toMatch(/git: bad ref/);
+    expect(result.error).toBe('auto revert failed');
+    expect(result.error).not.toContain('git: bad ref');
   });
 
   // Codex P1 follow-up on PR #141. bin/memphis.js records the boot

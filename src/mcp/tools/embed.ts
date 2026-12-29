@@ -48,9 +48,9 @@ export function runMemphisEmbedStore(input: EmbedStoreInput): EmbedStoreOutput {
   try {
     const result = embedStore(input.id, input.text, undefined, input.tags);
     return { stored: true, ...result };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { stored: false, id: input.id, error: msg };
+  } catch {
+    // Bridge exception text is never projected into the model-visible result.
+    return { stored: false, id: input.id, error: 'Embedding store failed' };
   }
 }
 
@@ -62,8 +62,7 @@ export function runMemphisEmbedSearch(input: EmbedSearchInput): EmbedSearchOutpu
   try {
     const result = embedSearch(input.query, input.topK ?? 5, undefined, input.tags);
     return result;
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { query: input.query, count: 0, hits: [], error: msg };
+  } catch {
+    return { query: input.query, count: 0, hits: [], error: 'Embedding search failed' };
   }
 }

@@ -109,12 +109,12 @@ function jsSearch(
   let regex: RegExp;
   try {
     regex = new RegExp(pattern, flags);
-  } catch (error) {
+  } catch {
     return {
       matches: '',
       matchCount: 0,
       truncated: false,
-      error: `invalid regex pattern: ${error instanceof Error ? error.message : String(error)}`,
+      error: 'invalid regex pattern',
     };
   }
 
@@ -303,7 +303,7 @@ export function runMemphisGrep(input: MemphisGrepInput): MemphisGrepOutput {
       matches: '',
       matchCount: 0,
       truncated: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'Search failed',
     };
   }
 }

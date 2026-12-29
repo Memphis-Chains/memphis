@@ -222,24 +222,18 @@ export function registerMemoryRoutes(
         memoryId: result.memoryId,
         indexed: result.indexed,
       };
-    } catch (error) {
+    } catch {
       deps.audit(
         {
           action: 'journal.append',
           status: 'error',
           ip: request.ip,
           route: '/api/journal',
-          details: {
-            chain,
-            message: error instanceof Error ? error.message : 'journal_append_failed',
-          },
+          details: { chain, reason: 'JOURNAL_APPEND_FAILED' },
         },
         process.env,
       );
-      return reply.status(503).send({
-        ok: false,
-        error: error instanceof Error ? error.message : 'journal_append_failed',
-      });
+      return reply.status(503).send({ ok: false, error: 'JOURNAL_APPEND_FAILED' });
     }
   });
 
@@ -328,21 +322,18 @@ export function registerMemoryRoutes(
         );
       }
       return { ok: true, results: payload };
-    } catch (error) {
+    } catch {
       deps.audit(
         {
           action: 'recall.query',
           status: 'error',
           ip: request.ip,
           route: '/api/recall',
-          details: { message: error instanceof Error ? error.message : 'recall_failed' },
+          details: { reason: 'RECALL_FAILED' },
         },
         process.env,
       );
-      return reply.status(503).send({
-        ok: false,
-        error: error instanceof Error ? error.message : 'recall_failed',
-      });
+      return reply.status(503).send({ ok: false, error: 'RECALL_FAILED' });
     }
   });
 
@@ -394,21 +385,18 @@ export function registerMemoryRoutes(
         process.env,
       );
       return { ok: true, results: filteredPayload };
-    } catch (error) {
+    } catch {
       deps.audit(
         {
           action: 'search.query',
           status: 'error',
           ip: request.ip,
           route: '/api/search',
-          details: { message: error instanceof Error ? error.message : 'search_failed' },
+          details: { reason: 'SEARCH_FAILED' },
         },
         process.env,
       );
-      return reply.status(503).send({
-        ok: false,
-        error: error instanceof Error ? error.message : 'search_failed',
-      });
+      return reply.status(503).send({ ok: false, error: 'SEARCH_FAILED' });
     }
   });
 }

@@ -15,6 +15,7 @@ describe('CLI soul commands', () => {
     writeFileSync(
       bridgePath,
       `module.exports = {
+  pathsResolveDataDir: require(${JSON.stringify(process.env.RUST_CHAIN_BRIDGE_PATH)}).pathsResolveDataDir,
   chain_append: () => JSON.stringify({ ok: true, data: { appended: true, length: 1, chain: [] } }),
   chain_validate: () => JSON.stringify({ ok: true, data: { valid: true } }),
   chain_query: () => JSON.stringify({ ok: true, data: { count: 0, blocks: [] } }),

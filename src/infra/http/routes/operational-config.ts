@@ -104,10 +104,9 @@ export function registerOperationalConfigRoutes(app: FastifyInstance): void {
     const candidate = { ...process.env, [key]: value };
     const parsed = schema.safeParse(candidate);
     if (!parsed.success) {
-      const issue = parsed.error.issues.find((i) => i.path.includes(key));
       return reply.status(400).send({
         ok: false,
-        error: `validation failed: ${issue?.message ?? 'invalid value'}`,
+        error: 'validation failed',
         key,
       });
     }
@@ -167,11 +166,11 @@ export function registerOperationalConfigRoutes(app: FastifyInstance): void {
             message: 'restart refused — operator passphrase did not validate.',
           });
         }
-      } catch (err) {
+      } catch {
         return reply.status(403).send({
           ok: false,
           reason: 'not-elevated' as const,
-          message: `restart refused — ${err instanceof Error ? err.message : 'passphrase check failed'}`,
+          message: 'restart refused — passphrase check failed',
         });
       }
       alreadyElevated = true;
