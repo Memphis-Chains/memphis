@@ -1244,7 +1244,18 @@ fn read_vault_inputs(
             return Err(VaultStateError::Unreadable.into());
         }
     };
-    let pepper = Zeroizing::new(std::env::var("MEMPHIS_VAULT_PEPPER").unwrap_or_default());
+    // The config snapshot is authoritative: a surface that drops credential
+    // material from the process environment after `from_env()` (the desktop
+    // window does — WebKit helpers inherit the process env) still has the
+    // pepper here. Reading it only from `std::env` broke every vault-backed
+    // provider key on that surface: `VAULT_PEPPER_REQUIRED` on every turn.
+    let pepper = Zeroizing::new(
+        config
+            .env("MEMPHIS_VAULT_PEPPER")
+            .map(str::to_string)
+            .or_else(|| std::env::var("MEMPHIS_VAULT_PEPPER").ok())
+            .unwrap_or_default(),
+    );
     let mut identity = Sha256::new();
     // Internal only: this digest includes credential material. Never log it.
     for bytes in [
@@ -1466,6 +1477,34 @@ mod tests {
                 super::VaultStateError::Malformed
             ))
         ));
+    }
+
+    /// A surface that drops credentials from the process environment after
+    /// `from_env()` (the desktop window does, so WebKit helpers cannot read
+    /// them) must still be able to open the vault: the config snapshot is the
+    /// authority. Before the fix `read_vault_inputs` read only `std::env`, so
+    /// every vault-backed provider key failed with `VAULT_PEPPER_REQUIRED`
+    /// and the window showed "Silnik nie ukończył odpowiedzi".
+    #[test]
+    fn vault_inputs_prefer_the_config_snapshot_over_the_process_env() {
+        let dir = TestRuntimeDir::new("pepper-snapshot");
+        let state = dir.path.join("vault-state.json");
+        fs::write(&state, "{}").unwrap();
+        let config = crate::OperatorConfig::from_iter([
+            (
+                "MEMPHIS_VAULT_STATE_PATH",
+                state.to_string_lossy().into_owned(),
+            ),
+            ("MEMPHIS_VAULT_PEPPER", "configured-pepper-1234".to_string()),
+        ]);
+        let inputs = super::read_vault_inputs(&config, true)
+            .expect("read inputs")
+            .expect("state present");
+        assert_eq!(
+            inputs.pepper.as_str(),
+            "configured-pepper-1234",
+            "the pepper must come from the config snapshot, not the process environment"
+        );
     }
 
     #[test]
