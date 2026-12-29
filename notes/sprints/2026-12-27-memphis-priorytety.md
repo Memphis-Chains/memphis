@@ -46,7 +46,8 @@ Przed tą serią gałąź robocza zawierała 20 commitów ponad `origin/main` z 
 | [KPI #638](https://github.com/Memphis-Chains/memphis/issues/638)               | [21 grudnia](https://github.com/Memphis-Chains/memphis/actions/runs/50785676088) zawiódł etap obliczeń, podczas gdy zgłoszenie dotyczy HTTP 403 przy publikacji. Odczyt używa [tokenu uruchomienia](https://docs.github.com/en/actions/how-tos/security-for-github-actions/security-guides/use-github_token-in-workflows). Publikacja preferuje skonfigurowanego bota. Testy obejmują wiele stron, datę zamknięcia, wykluczenie PR, brak duplikatów i obsługę błędu API. |
 
 - [x] 28 grudnia o 12:08 CET etap obliczeniowy z lokalnego workflow uruchomiony na publicznych danych REST przez adapter odczytu zwrócił 0 zamkniętych incydentów z ostatnich siedmiu dni i MTTR `n/a`. Bez próby publikacji.
-- [ ] W [historii KPI](https://github.com/Memphis-Chains/memphis/actions/workflows/weekly-runtime-kpi.yml) o 12:30 CET nadal ostatnim zaplanowanym uruchomieniem był 21 grudnia. Nie ma wyniku na 28 grudnia. Po restarcie przywrócono jednorazowy timer użytkownika `memphis-kpi-check-20261228.timer` na 20:00 CET. Odczytuje publiczne dane. Wynik będzie dostępny przez `journalctl --user -u memphis-kpi-check-20261228.service`. W razie następnego restartu użyć `python3 scripts/tuesday_priorities.py --weekly-kpi`. Potwierdzenie uprawnień organizacji wymaga prawdziwego wykonania etapu publikacji.
+- [x] Timer kontrolny zakończył się 28 grudnia. [Przebieg KPI 52291024374](https://github.com/Memphis-Chains/memphis/actions/runs/52291024374) użył `ecd38ad9`. Obliczenia zakończyły się błędem, publikację pominięto. Lokalna wersja workflow różni się od tej rewizji. Przeszły trzy testy workflow z atrapą GitHuba.
+- [ ] Potwierdzenie obliczeń i publikacji poprawionego workflow na GitHubie pozostaje po publikacji zmian. Sam wynik pominiętego etapu nie rozstrzyga uprawnień bota.
 
 ### Wyniki nightly i instalacji
 

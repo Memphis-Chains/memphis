@@ -1,5 +1,15 @@
 ## Unreleased
 
+## v1.15.0 - 2026-12-29
+
+### Memphis Desktop for Linux
+
+The [Tauri 2 desktop application](./apps/memphis-desktop/README.md) uses
+`memphis-operator` for streaming chat, session history, model selection,
+reasoning effort and local memory search. The Linux build lives outside the
+headless Cargo workspace. The [local build notes](./docs/releases/v1.15.0.md)
+cover installation, verification and distribution limits.
+
 ### A background child holding a pipe is not an unknown outcome — the recovery guard no longer needs `/recovery` for a finished command
 
 Measured 2026-12-27 15:56 UTC in session `tui-6b3132b5`: the model ran
