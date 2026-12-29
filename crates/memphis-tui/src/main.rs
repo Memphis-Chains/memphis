@@ -300,6 +300,18 @@ fn main() -> ExitCode {
         }
     };
 
+    // Check admission before client initialization, including non-interactive modes.
+    let operator = memphis_operator::OperatorConfig::from_env();
+    if operator.env("MEMPHIS_CODE_CUTOVER_MODE").is_some() {
+        eprintln!("TUI cannot guarantee no-DDL operation during conversation cutover");
+        return ExitCode::from(75);
+    }
+    if let Err(error) = memphis_operator::verify_writer_admission(&operator, "native-tui") {
+        eprintln!("{error}");
+        return ExitCode::from(75);
+    }
+    drop(operator);
+
     let config = TuiConfig::from_env();
     let mut client = MemphisClient::new();
     let mut app = AppState::new(config.clone());

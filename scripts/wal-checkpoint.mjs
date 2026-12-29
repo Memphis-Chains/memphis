@@ -5,9 +5,18 @@
 // Usage: node scripts/wal-checkpoint.js [--dry-run]
 
 import { existsSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const DB_PATH = '/home/memphis/memphis/data/memphis.db';
+import { verifyWriterAdmission } from '../bin/writer-admission.mjs';
+
+const dataDir = resolve(process.env.MEMPHIS_DATA_DIR || '/home/memphis/.memphis');
+const fixture = verifyWriterAdmission(dataDir, ['wal-checkpoint'], process.env);
+if (!fixture && dataDir !== '/home/memphis/.memphis') {
+  throw new Error('WAL checkpoint refused for an unregistered alternate data directory');
+}
+// The enrolled fixture must never checkpoint the host installation.
+const DB_PATH = fixture ? join(dataDir, 'memphis.db') : '/home/memphis/memphis/data/memphis.db';
 const WAL_PATH = DB_PATH + '-wal';
 const SHM_PATH = DB_PATH + '-shm';
 

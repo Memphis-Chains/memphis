@@ -13,6 +13,7 @@
   "files": [
     "dist",
     "bin",
+    "bin/writer-admission.mjs",
     "scripts/install.sh",
     "scripts/check-ollama.js",
     "scripts/setup-githooks.mjs",

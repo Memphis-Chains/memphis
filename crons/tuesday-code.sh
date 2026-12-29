@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Tuesday 13:00, run by memphis-tuesday-code.service. Use --dry-run to read only.
 set -euo pipefail
+# These host-only jobs can copy files or contact external services. They
+# must stay outside synthetic enrollment and code-only maintenance.
+for root in "$HOME/.memphis" "${MEMPHIS_DATA_DIR:-$HOME/.memphis}"; do
+  marker="$root/state/writer-admission.json"
+  if [[ -e "$marker" || -L "$marker" || -v MEMPHIS_WRITER_ADMISSION_REQUIRED ||
+        -v MEMPHIS_CODE_CUTOVER_MODE || -v MEMPHIS_WRITER_ADMISSION_FD ]]; then
+    echo "Host job refused during writer admission or conversation cutover" >&2
+    exit 75
+  fi
+done
+unset root marker
+
 umask 077
 export PATH="$HOME/.local/share/npm-global/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH:/usr/local/bin:/usr/bin:/bin"
 export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1

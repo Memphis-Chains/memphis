@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Scheduled backups with consistent SQLite snapshots and gated publication.
 
+import { verifyWriterAdmission } from '../bin/writer-admission.mjs';
 import { execFile } from 'node:child_process';
 import {
   existsSync,
@@ -103,6 +104,7 @@ if (!EXPLICIT_DATA_DIR && !DRY_RUN) {
   process.exit(2);
 }
 const DATA_DIR = resolve(getArg('data-dir', join(homedir(), '.memphis')));
+verifyWriterAdmission(DATA_DIR, ['backup-runner'], process.env);
 const BACKUPS_DIR = join(DATA_DIR, 'backups');
 // Custom data roots are isolated by default. An external repository/database
 // must be supplied explicitly; the standard live root uses this installation.

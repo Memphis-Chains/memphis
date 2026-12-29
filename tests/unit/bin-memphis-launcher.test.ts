@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +18,10 @@ function createLauncherFixture(distEntrySource?: string, options?: { withRemedy?
 
   writeFileSync(path.join(fixtureDir, 'package.json'), JSON.stringify({ type: 'module' }, null, 2));
   mkdirSync(path.join(fixtureDir, 'bin'), { recursive: true });
+  writeFileSync(
+    path.join(fixtureDir, 'bin', 'writer-admission.mjs'),
+    readFileSync(path.join(repoRoot, 'bin', 'writer-admission.mjs')),
+  );
   writeFileSync(path.join(fixtureDir, 'bin', 'memphis.js'), launcherSource);
 
   // The launcher loads the remedy module lazily, from its own directory.
@@ -54,6 +58,19 @@ afterAll(() => {
 });
 
 describe('bin/memphis.js', () => {
+  it('refuses an unenrolled service before recording a boot attempt', () => {
+    const launcher = createLauncherFixture('export async function runCli() {}');
+    const data = path.join(path.dirname(launcher), 'data');
+    const result = spawnSync(process.execPath, [launcher, 'serve'], {
+      env: { MEMPHIS_DATA_DIR: data, MEMPHIS_WRITER_ADMISSION_REQUIRED: '1' },
+      encoding: 'utf8',
+      timeout: 10000,
+    });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('required enrollment marker missing');
+    expect(existsSync(path.join(data, 'state', 'boot-failures.json'))).toBe(false);
+  });
+
   it.each([101, 102, 103])('preserves permanent startup exit code %s', (exitCode) => {
     const launcherPath = createLauncherFixture(`
       import { MemphisExitError } from '../runtime/exit-codes.js';

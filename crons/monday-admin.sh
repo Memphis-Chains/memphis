@@ -3,6 +3,18 @@
 # Zbiera: health runtime, stan witryn, otwarte issue GH, plan naprawczy.
 # Dostarcza: Telegram digest (operator trigger).
 set -uo pipefail
+# These host-only jobs can copy files or contact external services. They
+# must stay outside synthetic enrollment and code-only maintenance.
+for root in "$HOME/.memphis" "${MEMPHIS_DATA_DIR:-$HOME/.memphis}"; do
+  marker="$root/state/writer-admission.json"
+  if [[ -e "$marker" || -L "$marker" || -v MEMPHIS_WRITER_ADMISSION_REQUIRED ||
+        -v MEMPHIS_CODE_CUTOVER_MODE || -v MEMPHIS_WRITER_ADMISSION_FD ]]; then
+    echo "Host job refused during writer admission or conversation cutover" >&2
+    exit 75
+  fi
+done
+unset root marker
+
 
 # systemd user units NIE dziedzicza PATH z shella — musimy ustawic recznie.
 export PATH="/home/memphis/.local/share/npm-global/bin:/home/memphis/.cargo/bin:/home/memphis/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
