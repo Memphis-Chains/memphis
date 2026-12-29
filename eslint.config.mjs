@@ -148,6 +148,35 @@ export default [
     },
   },
   {
+    // The desktop window's static assets (Tauri webview). Like the public
+    // site they run in a browser, not in Node. `app.js` loads first and
+    // defines the shared helpers (`$`, `node`, `icon`, `button`, `dialog`,
+    // `notify`, `state`, `title`, `recent`, `show`, `paths`, `invoke`) that
+    // `panel.js` calls as globals.
+    files: ['apps/memphis-desktop/ui/**/*.js'],
+    languageOptions: {
+      globals: {
+        ...nodeGlobals,
+        crypto: 'readonly',
+        document: 'readonly',
+        navigator: 'readonly',
+        window: 'readonly',
+        $: 'readonly',
+        button: 'readonly',
+        dialog: 'readonly',
+        icon: 'readonly',
+        invoke: 'readonly',
+        node: 'readonly',
+        notify: 'readonly',
+        paths: 'readonly',
+        recent: 'readonly',
+        show: 'readonly',
+        state: 'readonly',
+        title: 'readonly',
+      },
+    },
+  },
+  {
     // Paths that are not application source and must never be linted.
     //
     // `sites/` holds the web estate: static HTML, browser JavaScript belonging
@@ -179,6 +208,10 @@ export default [
       // pre-commit gate red on files no commit contains, which is how a
       // gate that cannot be passed gets bypassed instead of fixed.
       'tmp/**',
+      // Tauri build artifacts: generated JavaScript from the bundled
+      // frontend, never source.
+      'apps/memphis-desktop/target/**',
+      'apps/memphis-desktop/gen/**',
     ],
   },
 ];

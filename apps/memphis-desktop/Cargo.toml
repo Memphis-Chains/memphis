@@ -1,0 +1,28 @@
+[package]
+name = "memphis-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Keep WebKitGTK out of the headless workspace and its CI builds.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+memphis-operator = { path = "../../crates/memphis-operator" }
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+opt-level = 1
+strip = "debuginfo"
+
+[profile.dev]
+debug = 0
