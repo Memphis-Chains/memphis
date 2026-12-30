@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -65,7 +67,7 @@ describe('sites/memphis-v5/index.html — claims match the code', () => {
     // version of this assertion only matched `v1.2.3`, so the JSON-LD
     // `"softwareVersion": "1.13.3"` — the copy most search engines read —
     // drifted to 1.13.3 while the test stayed green. Mutation-verified.
-    const declared = [...html.matchAll(/v?(\d+\.\d+\.\d+)/g)].map((m) => m[1]);
+    const declared = [...html.matchAll(/v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)/g)].map((m) => m[1]);
     // No `startsWith('1.')` filter here. That filter was added to skip
     // unrelated numbers on the page, and it quietly gave the page a free
     // pass: a wrong major — 0.0.1, 2.0.0 — would have been dropped from the
@@ -75,6 +77,35 @@ describe('sites/memphis-v5/index.html — claims match the code', () => {
     expect(versions.length, 'no version found on landing page').toBeGreaterThan(0);
     for (const v of versions) {
       expect(v, `landing page declares v${v}, package.json says v${pkg.version}`).toBe(pkg.version);
+    }
+  });
+
+  it('synchronizes both release markers and rejects a missing one before changing metadata', () => {
+    const work = mkdtempSync(resolve(tmpdir(), 'memphis-version-'));
+    const page = resolve(work, 'sites/memphis-v5/index.html');
+    const sync = (version: string) =>
+      execFileSync(process.execPath, [resolve('scripts/set-release-version.mjs'), version], {
+        cwd: work,
+        stdio: 'pipe',
+      });
+    try {
+      mkdirSync(resolve(work, 'sites/memphis-v5'), { recursive: true });
+      for (const file of ['package.json', 'npm-shrinkwrap.json', 'README.md', 'README.pl.md'])
+        writeFileSync(resolve(work, file), readFileSync(resolve(file)));
+      writeFileSync(page, html);
+      for (const v of ['8.0.0-rc.2', '8.0.0']) {
+        sync(v);
+        const result = readFileSync(page, 'utf8');
+        expect(result).toContain(`"softwareVersion": "${v}"`);
+        expect(result).toContain(`<span data-release>v${v}</span>`);
+        expect(JSON.parse(readFileSync(resolve(work, 'package.json'), 'utf8')).version).toBe(v);
+      }
+      writeFileSync(page, html.replace('data-release', 'missing'));
+      const before = readFileSync(resolve(work, 'package.json'), 'utf8');
+      expect(() => sync('8.0.1')).toThrow();
+      expect(readFileSync(resolve(work, 'package.json'), 'utf8')).toBe(before);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
     }
   });
 
@@ -88,6 +119,43 @@ describe('sites/memphis-v5/index.html — claims match the code', () => {
       !claimsLive || fetchesRuntime,
       'landing page captions its metrics as runtime-generated but contains no fetch()',
     ).toBe(true);
+  });
+
+  it('refreshes example metrics once without duplicating an RC suffix', () => {
+    const work = mkdtempSync(resolve(tmpdir(), 'memphis-site-example-'));
+    const page = resolve(work, 'sites/memphis-v5/index.html');
+    const refresh = (...args: string[]) =>
+      execFileSync(
+        process.execPath,
+        [
+          '--import',
+          resolve('node_modules/tsx/dist/loader.mjs'),
+          resolve('scripts/sync-site-metrics.mts'),
+          ...args,
+        ],
+        { cwd: work, env: { ...process.env, HOME: work, USERPROFILE: work }, stdio: 'pipe' },
+      );
+    try {
+      mkdirSync(resolve(work, 'sites/memphis-v5'), { recursive: true });
+      writeFileSync(page, html);
+      writeFileSync(resolve(work, 'package.json'), JSON.stringify({ version: '8.0.0-rc.2' }));
+      const fixture = resolve(work, 'sample');
+      for (let i = 1; i <= 5; i++) {
+        const group = resolve(fixture, String(i));
+        mkdirSync(group, { recursive: true });
+        writeFileSync(resolve(group, 'example.json'), '{}');
+      }
+      mkdirSync(resolve(work, '.memphis'));
+      symlinkSync(fixture, resolve(work, '.memphis/chains'), 'junction');
+      refresh();
+      const result = readFileSync(page, 'utf8');
+      expect(result).toContain('status ok · 5 bloków w 5 łańcuchach');
+      expect(result).toContain('"softwareVersion": "8.0.0-rc.2"');
+      expect(result).toContain('<span data-release>v8.0.0-rc.2</span>');
+      refresh('--check');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
   });
 
   it('reports the measured tool counts, not hand-maintained ones', () => {

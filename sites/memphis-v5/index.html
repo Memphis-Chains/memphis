@@ -47,7 +47,7 @@
             "name": "Memphis v5",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Linux, macOS, Windows via WSL2",
-            "softwareVersion": "1.14.2",
+            "softwareVersion": "1.15.0",
             "license": "https://www.apache.org/licenses/LICENSE-2.0",
             "url": "https://memphis-v5.pl/",
             "codeRepository": "https://github.com/Memphis-Chains/memphis",
@@ -191,7 +191,7 @@
     <main id="main">
       <section class="hero">
         <div class="wrap hero-in">
-          <p class="eyebrow">Open-source · Apache-2.0 · v1.14.2</p>
+          <p class="eyebrow">Open-source · Apache-2.0 · Kod źródłowy <span data-release>v1.15.0</span></p>
           <h1>Runtime dla agentów AI,<br />który <em>pamięta</em> i <em>nie kłamie</em>.</h1>
           <p class="lede">
             Memphis trzyma pamięć agenta w podpisanych łańcuchach, sekrety w szyfrowanym sejfie, a
@@ -254,11 +254,11 @@
         </div>
       </section>
 
-      <section class="metrics" aria-label="Stan projektu na żywo">
+      <section class="metrics" aria-label="Pomiary z lokalnej instancji">
         <div class="wrap">
           <p class="metrics-note">
             <span class="live" aria-hidden="true"></span>
-            Liczby z uruchomionej instancji, odświeżone ręcznie przy zmianie wersji.
+            Liczby pochodzą z jednorazowego pomiaru lokalnej instancji.
           </p>
           <div class="metric-grid">
             <div class="metric">
@@ -293,11 +293,10 @@
       <section class="proof" id="dowody">
         <div class="wrap">
           <div class="sec-head">
-            <p class="sec-label">Dowód · nie obietnica</p>
-            <h2>Nie opisuję. Pokazuję wyjście.</h2>
+            <p class="sec-label">Przykład z lokalnej instancji</p>
+            <h2>Co pokazuje kontrola stanu?</h2>
             <p class="sec-sub">
-              Poniżej — output z tej samej maszyny, na której działa ta strona. Zero screenshotów
-              stockowych, zero mockupów.
+              Przykładowy wynik pokazuje stan łańcuchów i pamięci na komputerze operatora.
             </p>
           </div>
 
@@ -305,17 +304,17 @@
             <div class="term-bar">
               <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
               <span class="term-title">memphis@zawaja:~/memphis</span>
-              <span class="term-badge">live</span>
+              <span class="term-badge">archiwum</span>
             </div>
             <pre
               class="term-body"
               id="term-body"
-            ><code><span data-line><span class="t-cmd">$</span> memphis health</span><span data-line>status          <span class="t-ok">ok</span>  (v1.14.2)</span><span data-line>chain blocks    <span class="t-val">11 257</span></span><span data-line>chains          <span class="t-val">12</span> active, <span class="t-val">0</span> corrupt</span><span data-line>vault           <span class="t-ok">ok</span>  12 entries, integrity verified</span><span data-line>provider        minimax + cascade → ollama → local-fallback</span><span data-line>embedding       <span class="t-ok">ok</span>  ollama, 7 ms</span><span data-line>telemetry       <span class="t-val">0</span> outbound calls</span><span data-line><span class="t-ok">✓</span> wszystko w porządku</span></code></pre>
+            ><code><span data-line><span class="t-cmd">$</span> memphis health</span><span data-line>status          <span class="t-ok">ok</span></span><span data-line>chain blocks    <span class="t-val">11 257</span></span><span data-line>chains          <span class="t-val">12</span> active, <span class="t-val">0</span> corrupt</span><span data-line>vault           <span class="t-ok">ok</span>  12 entries, integrity verified</span><span data-line>provider        minimax + cascade → ollama → local-fallback</span><span data-line>embedding       <span class="t-ok">ok</span>  ollama, 7 ms</span><span data-line>telemetry       <span class="t-val">0</span> outbound calls</span><span data-line><span class="t-ok">✓</span> wszystko w porządku</span></code></pre>
           </div>
 
           <noscript>
             <p class="term-static">
-              <code>memphis health</code> → status ok (v1.14.2) · 11 257 bloków w 12 łańcuchach, 0
+              <code>memphis health</code> → status ok · 11 257 bloków w 12 łańcuchach, 0
               uszkodzonych · vault ok, 12 wpisów, integralność zweryfikowana · 0 wywołań na zewnątrz
             </p>
           </noscript>
@@ -455,7 +454,7 @@
             <p class="sec-label">Zastosowania</p>
             <h2>Do czego to się nadaje</h2>
             <p class="sec-sub">
-              Przełącz zakładkę. Każda odpowiada realnej możliwości v1.14.2, nie planowi na 2027.
+              Wybierz zakładkę, żeby zobaczyć, jak korzystać z poszczególnych funkcji.
             </p>
           </div>
 
@@ -912,7 +911,7 @@
             <div>
               <h3>Uczciwie: co jest</h3>
               <ul class="ticks">
-                <li>Działający runtime v1.14.2, używany produkcyjnie</li>
+                <li>Silnik i aplikacja działające lokalnie na Linuksie</li>
                 <li>7 łańcuchów z automatycznym sprzężeniem hashy</li>
                 <li>62 narzędzi w domyślnej instalacji, 65 z flagami eksperymentalnymi</li>
                 <li>3 publiczne skille i 3 publiczne postmortemy</li>
@@ -965,7 +964,7 @@
           </p>
           <p>
             <a href="https://github.com/Memphis-Chains/memphis" rel="noopener">Memphis-Chains</a> ·
-            v1.14.2 · <span id="foot-year">2026</span>
+            <span id="foot-year">2026</span>
           </p>
         </div>
       </div>

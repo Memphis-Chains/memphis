@@ -196,7 +196,7 @@ else
 fi
 
 if [[ "$DRY_RUN" == "true" ]]; then
-  echo "[dry-run] synchronize package, lockfile, and README versions to ${NEW_VERSION}"
+  echo "[dry-run] synchronize package, lockfile, README and landing page versions to ${NEW_VERSION}"
 else
   node ./scripts/set-release-version.mjs "${NEW_VERSION}"
 fi
@@ -220,7 +220,7 @@ fi
 
 run_cmd bash ./scripts/run-release-gates.sh
 run_cmd npm run build
-run_cmd git add package.json npm-shrinkwrap.json README.md README.pl.md CHANGELOG.md
+run_cmd git add package.json npm-shrinkwrap.json README.md README.pl.md CHANGELOG.md sites/memphis-v5/index.html
 run_cmd git commit -m "chore(release): ${TAG}"
 run_cmd git tag "${TAG}"
 run_cmd git push
