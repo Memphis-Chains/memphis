@@ -1561,7 +1561,7 @@ async function runTurnRuntimeImpl(options: TurnRuntimeInput): Promise<TurnRuntim
     let confabAudit: ConfabAuditResult | null = null;
     if (confabPhase !== 0) {
       try {
-        const toolsCalledInTurn = extractToolsCalled(result.messages);
+        const toolsCalledInTurn = new Set(result.completedTools ?? []);
         confabAudit = detectConfabulationClaims(guarded.output, toolsCalledInTurn);
         if (confabAudit.violations.length > 0) {
           const action =

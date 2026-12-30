@@ -246,7 +246,65 @@ export function buildRuntimeSystemPrompt(options: AgentPromptOptions = {}): stri
   return fragments.length > 0 ? `${full}\n\n${fragments.join('\n\n')}` : full;
 }
 
+// This set is populated only by the executor, never from assistant history.
+// An acknowledgement supports a claim about this operation, not about the
+// user's entire objective. The worker verifies that separately.
+export function completedToolNames(results: ToolExecutionResult[]): string[] {
+  const names = new Set<string>();
+  for (const { call, output, error } of results) {
+    if (error) continue;
+    const verdict = classifyToolResult(output);
+    const p = verdict.payload;
+    if (
+      verdict.classification !== 'success' ||
+      !p ||
+      p.success === false ||
+      p.dryRun === true ||
+      p.dry_run === true ||
+      p.executed === false ||
+      p.applied === false ||
+      p.verified === false ||
+      p.denied === true ||
+      p.cancelled === true ||
+      p.pending === true ||
+      p.aborted === true
+    )
+      continue;
+    if (
+      typeof p.status === 'string' &&
+      [
+        'pending',
+        'queued',
+        'rejected',
+        'refused',
+        'denied',
+        'failed',
+        'cancelled',
+        'draft',
+        'blocked',
+        'skipped',
+        'unknown',
+      ].includes(p.status.trim().toLowerCase())
+    )
+      continue;
+    if (call.arguments.dryRun === true || call.arguments.dry_run === true) continue;
+    if (
+      p.ok !== true &&
+      p.success !== true &&
+      p.executed !== true &&
+      p.applied !== true &&
+      !(Number.isInteger(p.index) && typeof p.hash === 'string' && p.hash.length > 0)
+    )
+      continue;
+    names.add(call.name);
+    if (call.name === 'memphis_lr_dashboard' && call.arguments.action === 'add_entry')
+      names.add('memphis_lr_dashboard:add_entry');
+  }
+  return [...names];
+}
+
 export type AgentLoopResult = {
+  completedTools?: string[];
   reply: string;
   messages: ChatMessage[];
   haltReason?: string;
@@ -398,6 +456,7 @@ export async function runAgentLoop(options: {
   let usage: TokenUsage | undefined;
   let effectiveContextWindow: number | undefined;
 
+  const completedTools = new Set<string>();
   const workingMessages = [...options.messages];
   const deadline =
     options.turnTimeoutMs === undefined ? undefined : Date.now() + options.turnTimeoutMs;
@@ -405,7 +464,13 @@ export async function runAgentLoop(options: {
     const reply =
       'Zatrzymałem tę odpowiedź po upływie czasu. Część działań mogła już zostać wykonana; nie zakładam, że zadanie jest skończone. Poproś mnie o sprawdzenie i kontynuację.';
     workingMessages.push({ role: 'assistant', content: reply });
-    return { reply, messages: workingMessages, haltReason: 'turn_deadline_exceeded', usage };
+    return {
+      reply,
+      completedTools: [...completedTools],
+      messages: workingMessages,
+      haltReason: 'turn_deadline_exceeded',
+      usage,
+    };
   };
   // Sprint 0.2: snapshot of the most recent tool results, used by the
   // confabulation detector to compare the model's eventual claim against
@@ -508,6 +573,7 @@ export async function runAgentLoop(options: {
       });
       return {
         reply: response.content,
+        completedTools: [...completedTools],
         messages: workingMessages,
         usage,
         finishReason: response.finishReason,
@@ -580,6 +646,7 @@ export async function runAgentLoop(options: {
 
     // Sprint 0.2: capture this batch's tool outputs for the
     // confabulation detector to inspect on the next assistant claim.
+    for (const name of completedToolNames(toolResults)) completedTools.add(name);
     lastToolResults = toolResults.map((tr) => ({
       name: tr.call.name,
       output: tr.output,
@@ -693,6 +760,7 @@ export async function runAgentLoop(options: {
       workingMessages.push({ role: 'assistant', content: reply });
       return {
         reply,
+        completedTools: [...completedTools],
         messages: workingMessages,
         haltReason: state.halt_reason ?? undefined,
         usage,
