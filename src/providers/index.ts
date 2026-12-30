@@ -10,6 +10,7 @@
 // non-provider code reads (BRAVE_API_KEY etc.) still live in
 // env-registry as before.
 //
+import { knownOllamaLimit, ollamaModelContext, recordOllamaLimit } from './ollama-context.js';
 import { AppError } from '../core/errors.js';
 import { createContextualLogger } from '../infra/logging/contextual.js';
 import { sanitizeForJsonRequest } from '../infra/security/sanitizers.js';
@@ -215,7 +216,7 @@ export function resolveOllamaOptions(
   top_p?: number;
   top_k?: number;
   repeat_penalty?: number;
-  num_ctx?: number;
+  num_ctx: number;
 } {
   const envTemp = readOllamaEnvNumber(rawEnv, 'OLLAMA_TEMPERATURE');
   const envTopP = readOllamaEnvNumber(rawEnv, 'OLLAMA_TOP_P');
@@ -287,6 +288,9 @@ export class OllamaProvider implements Provider {
     try {
       const r = await fetch(`${this.baseUrl}/api/tags`);
       const d = (await r.json()) as { models?: Array<{ name: string }> };
+      for (const row of d.models ?? [])
+        if (typeof row.name === 'string')
+          recordOllamaLimit(this.baseUrl, row.name, ollamaModelContext(row));
       return d.models?.map((m) => m.name) || [];
     } catch (e) {
       const cause = e instanceof Error ? e : new Error(String(e));
@@ -331,6 +335,14 @@ export class OllamaProvider implements Provider {
     }));
 
     const ollamaOptions = resolveOllamaOptions(opts, this.rawEnv);
+    const limit = knownOllamaLimit(this.baseUrl, model);
+    if (limit !== undefined) {
+      ollamaOptions.num_ctx = Math.min(ollamaOptions.num_ctx, limit);
+      ollamaOptions.num_predict = Math.min(
+        ollamaOptions.num_predict,
+        Math.floor(ollamaOptions.num_ctx / 2),
+      );
+    }
     // Drop undefineds so we don't send noise keys to Ollama.
     const optionsBody: Record<string, number> = {};
     for (const [k, v] of Object.entries(ollamaOptions)) {

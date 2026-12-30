@@ -203,6 +203,39 @@ describe('OllamaProvider.chat plumbs tuning into request body', () => {
     });
   });
 
+  it('limits requests using only fresh metadata for the selected server and model', async () => {
+    const server = 'http://127.0.0.1:11111';
+    const provider = new OllamaProvider({ url: server, model: 'narrow', rawEnv: {} });
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    try {
+      fetchMock.mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          models: [{ name: 'narrow:latest', details: { context_length: 2048 } }],
+        }),
+      });
+      await provider.listModels();
+      const options = async (subject: OllamaProvider) => {
+        await subject.chat([{ role: 'user', content: 'hi' }]);
+        return JSON.parse(fetchMock.mock.calls.at(-1)?.[1].body).options;
+      };
+      expect(await options(provider)).toMatchObject({ num_ctx: 2048, num_predict: 1024 });
+      expect(
+        (await options(new OllamaProvider({ url: server, model: 'wide', rawEnv: {} }))).num_ctx,
+      ).toBe(8192);
+      expect(
+        (
+          await options(
+            new OllamaProvider({ url: 'http://127.0.0.1:11112', model: 'narrow', rawEnv: {} }),
+          )
+        ).num_ctx,
+      ).toBe(8192);
+      clock.mockReturnValue(1_300_001);
+      expect((await options(provider)).num_ctx).toBe(8192);
+    } finally {
+      clock.mockRestore();
+    }
+  });
   it('uses OLLAMA_REQUEST_TIMEOUT_MS for the abort signal', async () => {
     const timeoutSpy = vi.spyOn(AbortSignal, 'timeout');
     const provider = new OllamaProvider({

@@ -1,3 +1,5 @@
+mod ollama_context;
+
 use std::{
     io::{BufRead, BufReader, ErrorKind, Read},
     sync::{
@@ -353,6 +355,7 @@ enum ProviderKind {
 
 #[derive(Clone)]
 pub struct ProviderRuntime {
+    ollama: Option<ollama_context::Limits>,
     codex: Option<CodexBridge>,
     kind: ProviderKind,
     name: String,
@@ -403,6 +406,10 @@ impl ProviderRuntime {
     /// the account is stricter than the model. `None` means neither the
     /// provider nor the account publishes one.
     pub(crate) fn declared_context_window_tokens(&self, model: &str) -> Option<u64> {
+        if let Some(settings) = &self.ollama {
+            let base = self.base_url.as_deref().unwrap_or("http://127.0.0.1:11434");
+            return Some(u64::from(settings.resolve(base, model)));
+        }
         self.model_capability(model)
             .context_window_tokens
             .map(u64::from)
@@ -684,6 +691,7 @@ impl ProviderRuntime {
             .base_url
             .clone()
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+        let (window, predict) = self.ollama.as_ref().expect("Ollama settings").budget(model, opts.max_tokens, None);
         let ollama_messages = messages
             .iter()
             .map(ollama_message_to_json)
@@ -703,7 +711,8 @@ impl ProviderRuntime {
                 "stream": false,
                 "options": {
                     "temperature": opts.temperature.unwrap_or(0.7),
-                    "num_predict": opts.max_tokens.unwrap_or(2048),
+                    "num_predict": predict,
+                    "num_ctx": window,
                 },
                 "tools": build_tools_json(tools),
             }),
@@ -754,6 +763,7 @@ impl ProviderRuntime {
             .base_url
             .clone()
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+        let (window, predict) = self.ollama.as_ref().expect("Ollama settings").budget(model, opts.max_tokens, context);
         let ollama_messages = messages
             .iter()
             .map(ollama_message_to_json)
@@ -766,19 +776,17 @@ impl ProviderRuntime {
             ollama_messages
         };
 
-        let mut payload = json!({
+        let payload = json!({
             "model": model,
             "messages": all_messages,
             "stream": true,
             "options": {
                 "temperature": opts.temperature.unwrap_or(0.7),
-                "num_predict": opts.max_tokens.unwrap_or(2048),
+                "num_predict": predict,
+                "num_ctx": window,
             },
             "tools": build_tools_json(tools),
         });
-        if let Some(window) = context {
-            payload["options"]["num_ctx"] = json!(window);
-        }
         let response = post_response_with_provider(
             format!("{}/api/chat", base_url.trim_end_matches('/')).as_str(),
             payload,
@@ -1579,6 +1587,9 @@ impl ProviderRuntime {
             None,
             3000,
         )?;
+        if let Some(settings) = &self.ollama {
+            settings.remember_tags(&body);
+        }
         Ok(body
             .get("models")
             .and_then(Value::as_array)
@@ -1620,7 +1631,7 @@ impl ProviderRuntime {
             }
             ProviderKind::LocalFallback => (Some(2048), false),
             ProviderKind::Ollama => (
-                Some(8192),
+                self.ollama.as_ref().map(|settings| settings.window(model)),
                 normalized.contains("llava")
                     || normalized.contains("vision")
                     || normalized.contains("moondream"),
@@ -1950,6 +1961,7 @@ pub fn resolve_provider(
         .unwrap_or(30_000);
     match name {
         "openai" => Ok(ProviderRuntime {
+            ollama: None,
             codex: Some(CodexBridge::from_config(config)?),
             kind: ProviderKind::OpenAiCodex,
             name: "openai".into(),
@@ -1963,6 +1975,7 @@ pub fn resolve_provider(
             timeout_ms,
         }),
         "local-fallback" => Ok(ProviderRuntime {
+            ollama: None,
             codex: None,
             kind: ProviderKind::LocalFallback,
             name: "local-fallback".to_string(),
@@ -1981,6 +1994,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::SharedLlm,
                 name: "shared-llm".to_string(),
@@ -2006,6 +2020,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::DecentralizedLlm,
                 name: "decentralized-llm".to_string(),
@@ -2022,6 +2037,7 @@ pub fn resolve_provider(
             })
         }
         "ollama" => Ok(ProviderRuntime {
+            ollama: Some(ollama_context::Limits::from_config(config)),
             codex: None,
             kind: ProviderKind::Ollama,
             name: "ollama".to_string(),
@@ -2046,6 +2062,7 @@ pub fn resolve_provider(
                 .filter(|value| (1_000..=86_400_000).contains(value))
                 .unwrap_or(timeout_ms);
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Minimax,
                 name: "minimax".to_string(),
@@ -2067,6 +2084,7 @@ pub fn resolve_provider(
             let (api_key, api_key_missing_hint) =
                 resolve_api_key_with_diagnostic(config, "DEEPSEEK_VAULT_KEY", "DEEPSEEK_API_KEY")?;
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Deepseek,
                 name: "deepseek".to_string(),
@@ -2087,6 +2105,7 @@ pub fn resolve_provider(
             let (api_key, api_key_missing_hint) =
                 resolve_api_key_with_diagnostic(config, "GLM_VAULT_KEY", "GLM_API_KEY")?;
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Glm,
                 name: "glm".to_string(),
@@ -2108,6 +2127,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Anthropic,
                 name: "anthropic".to_string(),
