@@ -195,8 +195,28 @@ export class SqliteMemorySearchRepository {
     }));
   }
 
-  clear(): void {
-    this.db.prepare('DELETE FROM memory_search_entries').run();
+  clear(chain?: string): void {
+    if (chain) this.db.prepare('DELETE FROM memory_search_entries WHERE chain_name = ?').run(chain);
+    else this.db.prepare('DELETE FROM memory_search_entries').run();
+  }
+
+  seedIfEmpty(populate: () => void): void {
+    this.db
+      .transaction(() => {
+        if (this.count() === 0) populate();
+      })
+      .immediate();
+  }
+
+  replace<T>(chain: string | undefined, populate: () => T): T {
+    // Writers wait until the entire projection is ready. WAL readers continue to
+    // see the prior snapshot, including when a source fails mid-rebuild.
+    return this.db
+      .transaction(() => {
+        this.clear(chain);
+        return populate();
+      })
+      .immediate();
   }
 
   count(): number {

@@ -375,7 +375,7 @@ export function searchExactMemory(
 
   return withMemorySearchRepository(rawEnv, (repo) => {
     if (repo.count() === 0) {
-      populateRepositoryFromChains(repo, rawEnv);
+      repo.seedIfEmpty(() => populateRepositoryFromChains(repo, rawEnv, { strict: true }));
     }
     const hits = repo.search(trimmed, limit, normalizeChainName(chain));
     return {
@@ -468,16 +468,31 @@ function collectSearchableChains(rawEnv: NodeJS.ProcessEnv, requestedChain?: str
   }
 }
 
-function readChainBlocks(chain: string, rawEnv: NodeJS.ProcessEnv): RawChainBlock[] {
+export function readChainBlocks(
+  chain: string,
+  rawEnv: NodeJS.ProcessEnv,
+  strict = false,
+): RawChainBlock[] {
   const results: RawChainBlock[] = [];
   const seen = new Set<string>();
 
   for (const dir of getReadableChainPaths(chain, rawEnv)) {
+    let readingDirectory = true;
     try {
       for (const file of readdirSync(dir)
         .filter((entry) => /^\d+\.json$/.test(entry))
         .sort()) {
+        readingDirectory = false;
         const block = JSON.parse(readFileSync(join(dir, file), 'utf8')) as RawChainBlock;
+        if (
+          strict &&
+          (!Number.isSafeInteger(block?.index) ||
+            !block?.hash ||
+            typeof block.hash !== 'string' ||
+            !block.data ||
+            typeof block.data !== 'object')
+        )
+          throw new Error('Invalid memory record');
         const key = `${block.hash}:${block.index}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -489,8 +504,9 @@ function readChainBlocks(chain: string, rawEnv: NodeJS.ProcessEnv): RawChainBloc
               : block.data,
         });
       }
-    } catch {
-      // ignore missing alias directories
+    } catch (error) {
+      if (strict && !(readingDirectory && (error as NodeJS.ErrnoException).code === 'ENOENT'))
+        throw new Error('Memory source cannot be read. Previous search index retained.');
     }
   }
 
@@ -500,7 +516,7 @@ function readChainBlocks(chain: string, rawEnv: NodeJS.ProcessEnv): RawChainBloc
 function populateRepositoryFromChains(
   repo: SqliteMemorySearchRepository,
   rawEnv: NodeJS.ProcessEnv,
-  options: { chain?: string } = {},
+  options: { chain?: string; strict?: boolean } = {},
 ): ExactSearchRebuildResult {
   const chains = collectSearchableChains(rawEnv, options.chain);
   let indexed = 0;
@@ -508,7 +524,7 @@ function populateRepositoryFromChains(
   let total = 0;
 
   for (const chain of chains) {
-    const blocks = readChainBlocks(chain, rawEnv);
+    const blocks = readChainBlocks(chain, rawEnv, options.strict);
     total += blocks.length;
 
     for (const block of blocks) {
@@ -535,7 +551,15 @@ export function rebuildExactSearchIndex(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): ExactSearchRebuildResult {
   return withMemorySearchRepository(rawEnv, (repo) => {
-    repo.clear();
-    return populateRepositoryFromChains(repo, rawEnv, options);
+    const chain = options.chain === undefined ? undefined : normalizeChainName(options.chain);
+    if (options.chain !== undefined && (!chain || !SEARCHABLE_CHAINS.has(chain)))
+      throw new Error('Unsupported search chain');
+    const before = repo.count();
+    return repo.replace(chain, () => {
+      const next = populateRepositoryFromChains(repo, rawEnv, { chain, strict: true });
+      if (next.indexed === 0 && before > repo.count())
+        throw new Error('Empty rebuild refused. Previous search index retained.');
+      return next;
+    });
   });
 }

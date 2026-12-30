@@ -1,9 +1,8 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync } from 'node:fs';
 
 import { buildDefaultMemoryId, buildEmbedTags } from './durable-memory.js';
-import { deriveExactSearchEntry } from './exact-search.js';
-import { getChainPath, getReadableChainPaths, normalizeChainName } from '../../config/paths.js';
+import { deriveExactSearchEntry, readChainBlocks } from './exact-search.js';
+import { getChainPath, normalizeChainName } from '../../config/paths.js';
 import { getSearchableChainNames } from '../../memory/chain-catalog.js';
 import {
   embedFlush,
@@ -170,12 +169,6 @@ export function baseMemoryIdFromChunkId(id: string): string {
 // collective.
 const SEARCHABLE_CHAINS = new Set<string>(getSearchableChainNames());
 
-type RawChainBlock = {
-  index: number;
-  hash: string;
-  data: Record<string, unknown>;
-};
-
 export type DerivedEmbeddingRebuildResult = {
   chains: string[];
   total: number;
@@ -202,29 +195,6 @@ function collectSearchableChains(rawEnv: NodeJS.ProcessEnv, requestedChain?: str
   } catch {
     return [];
   }
-}
-
-function readChainBlocks(chain: string, rawEnv: NodeJS.ProcessEnv): RawChainBlock[] {
-  const results: RawChainBlock[] = [];
-  const seen = new Set<string>();
-
-  for (const dir of getReadableChainPaths(chain, rawEnv)) {
-    try {
-      for (const file of readdirSync(dir)
-        .filter((entry) => /^\d+\.json$/.test(entry))
-        .sort()) {
-        const block = JSON.parse(readFileSync(join(dir, file), 'utf8')) as RawChainBlock;
-        const key = `${block.hash}:${block.index}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        results.push(block);
-      }
-    } catch {
-      // Ignore unreadable alias directories and keep scanning readable chain paths.
-    }
-  }
-
-  return results.sort((left, right) => left.index - right.index);
 }
 
 interface PreparedEmbedItem {
@@ -257,7 +227,7 @@ export function rebuildDerivedEmbeddings(
   const prepared: PreparedEmbedItem[] = [];
 
   for (const chain of chains) {
-    for (const block of readChainBlocks(chain, rawEnv)) {
+    for (const block of readChainBlocks(chain, rawEnv, true)) {
       total += 1;
       const entry = deriveExactSearchEntry({
         chain,
