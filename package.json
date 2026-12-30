@@ -58,6 +58,7 @@
     "desktop:test": "bash apps/memphis-desktop/build-linux.sh test",
     "desktop:smoke": "python3 apps/memphis-desktop/smoke.py",
     "desktop:install": "node apps/memphis-desktop/install.mjs",
+    "linux:profile": "node scripts/linux-profile.mjs",
     "build:release": "npm run build:rust:release && tsc -p tsconfig.json",
     "ops:rust-core:safety": "./scripts/rust-core-safety-check.sh",
     "ops:default-secret-scan": "./scripts/default-secret-scan.sh",

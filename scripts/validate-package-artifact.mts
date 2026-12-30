@@ -104,12 +104,7 @@ function firstLine(value: string | null | undefined): string | null {
   return trimmed.split(/\r?\n/, 1)[0] ?? null;
 }
 
-function run(
-  command: string,
-  args: string[],
-  cwd: string,
-  extraEnv: NodeJS.ProcessEnv = {},
-) {
+function run(command: string, args: string[], cwd: string, extraEnv: NodeJS.ProcessEnv = {}) {
   const result = spawnSync(command, args, {
     cwd,
     encoding: 'utf8',
@@ -250,6 +245,25 @@ function allowedScriptPolicy(): Record<string, boolean> {
   return Object.fromEntries(
     Object.entries(CONSUMER_ALLOW_SCRIPTS).filter(([, allowed]) => allowed),
   );
+}
+
+// Exercise the installed CPU package graph, including its platform-specific
+// dependencies. A file listing alone cannot prove that the bindings load.
+function probeInstalledDependencies(prefixDir: string): void {
+  const script = [
+    "import assert from 'node:assert/strict';",
+    "import sharp from 'sharp';",
+    "import Database from 'better-sqlite3';",
+    "import {Tensor} from 'onnxruntime-node';",
+    "const db = new Database(':memory:');",
+    "assert.equal(db.prepare('SELECT 1 AS n').get().n,1); db.close();",
+    "assert.equal(new Tensor('float32', Float32Array.of(1), [1]).size,1);",
+    "const png = await sharp({create:{width:3,height:2,channels:3,background:'white'}}).png().toBuffer();",
+    'const image = await sharp(png).metadata();',
+    "assert.deepEqual([image.format,image.width,image.height],['png',3,2]);",
+  ].join('\n');
+  const result = run(process.execPath, ['--input-type=module', '-e', script], prefixDir);
+  if (result.status !== 0) throw new Error('Installed SQLite, ONNX or Sharp runtime check failed');
 }
 
 function resolveInstalledBinary(prefixDir: string): string {
@@ -438,6 +452,7 @@ try {
   validateEntries(extractDir);
   installArtifactIntoPrefix(artifactPath, installPrefix);
   const nativeBinding = resolveNativeBinding(installPrefix);
+  probeInstalledDependencies(installPrefix);
   const cliProbes = runCliProbes(installPrefix, extractDir);
 
   summary = {
