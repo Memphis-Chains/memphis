@@ -1,5 +1,7 @@
 mod chain_write_lock;
 mod chat;
+mod prompt_estimate;
+pub use prompt_estimate::PromptEstimate;
 mod chat_basal;
 mod chat_basal_prompt;
 mod chat_context_guard;

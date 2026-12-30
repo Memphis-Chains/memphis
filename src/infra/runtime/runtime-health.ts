@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 
 import Database from 'better-sqlite3';
 
+import { diagnosticEvidence, type DiagnosticEvidence } from './diagnostic-evidence.js';
 import { readEmbeddingMetadata, type EmbeddingMetadata } from './embedding-metadata.js';
 import { probeOllamaReadiness, type OllamaReadiness } from './ollama-readiness.js';
 import { getChainPath, getDataDir, getReadableChainPaths } from '../../config/paths.js';
@@ -50,6 +51,7 @@ export type ChainIntegrityStatus = 'unavailable' | 'ready' | 'degraded';
 export type RuntimeRepairStatus = 'healthy' | 'degraded-repairable' | 'degraded-manual';
 
 export type RuntimeHealthSnapshot = {
+  evidence?: DiagnosticEvidence;
   firstRun: {
     state: FirstRunState;
     initialized: boolean;
@@ -395,8 +397,7 @@ function collectEmbeddingSnapshot(rawEnv: NodeJS.ProcessEnv): RuntimeHealthSnaps
   if (!adapter.rustEnabled) status = 'disabled';
   else if (mode === EMBED_PROFILE_LOCAL_MODE && adapter.bridgeLoaded && adapter.embedApiAvailable) {
     status = 'local';
-  }
-  else if (adapter.bridgeLoaded && adapter.embedApiAvailable) status = 'active';
+  } else if (adapter.bridgeLoaded && adapter.embedApiAvailable) status = 'active';
   else status = 'degraded';
 
   return {
@@ -651,6 +652,11 @@ export async function buildRuntimeHealthSnapshot(
   const repair = collectRepairSnapshot(firstRun, chainMemory, exactSearch, embeddings, cognition);
 
   return {
+    evidence: diagnosticEvidence(
+      { chainMemory, exactSearch, embeddings },
+      rawEnv,
+      ollamaGeneration,
+    ),
     firstRun,
     offline: {
       activeMode: offlineMode,

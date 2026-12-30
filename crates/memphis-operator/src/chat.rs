@@ -168,6 +168,8 @@ pub struct ChatExchange {
     pub messages: Vec<ChatTranscriptEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_usage: Option<TokenUsageSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_estimate: Option<crate::PromptEstimate>,
     #[serde(default)]
     pub degraded: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -606,6 +608,7 @@ impl OperatorRuntime {
             reply: exchange.reply,
             messages: rows.into_iter().map(transcript_from_row).collect(),
             token_usage: exchange.token_usage,
+            prompt_estimate: exchange.prompt_estimate,
             degraded: exchange.degraded,
             degradation_reason: exchange.degradation_reason,
             effective_context_window: exchange.effective_context_window,
@@ -948,9 +951,14 @@ fn run_turn(
                     reply: guarded,
                     messages: rows.into_iter().map(transcript_from_row).collect(),
                     token_usage: completion.token_usage,
+                    prompt_estimate: Some(crate::prompt_estimate::segments(
+                        options.system_prompt.as_deref(),
+                        &request_context,
+                        tool_definitions,
+                    )),
                     degraded: false,
                     degradation_reason: None,
-                    effective_context_window: completion.effective_context_window,
+                    effective_context_window: completion.effective_context_window.or(effective_context_window),
                     basal_prompt_classification: None,
                 });
             }

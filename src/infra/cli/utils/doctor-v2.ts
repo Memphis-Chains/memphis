@@ -181,6 +181,7 @@ export type DoctorCheck = {
 };
 
 export type DoctorReport = {
+  evidence?: import('../../runtime/diagnostic-evidence.js').DiagnosticEvidence;
   ok: boolean;
   checks: DoctorCheck[];
   summary: {
@@ -2448,6 +2449,7 @@ export async function runDoctorChecksV2(options: DoctorOptions = {}): Promise<Do
     checks: reportChecks,
     summary,
     repairs,
+    evidence: runtimeSnapshot.evidence,
     repairStatus: runtimeSnapshot.repair.status,
     repairable: runtimeSnapshot.repair.repairable,
     recommendedAction: runtimeSnapshot.repair.recommendedAction,

@@ -846,6 +846,7 @@ pub struct AppState {
     /// The worker reading the session transcript, if one is running.
     session_history_loader: Option<std::thread::JoinHandle<(String, Result<ChatSessionView, String>)>>,
     last_token_usage: Option<TokenUsageSummary>,
+    prompt_estimate: Option<memphis_operator::PromptEstimate>,
     live_token_usage: Option<TokenUsageSummary>,
     /// Account-granted context window observed on a completed turn. Lower
     /// than the declared model capability, so pressure reads against the real
@@ -893,6 +894,7 @@ impl AppState {
             session_history_loading: false,
             session_history_loader: None,
             last_token_usage: None,
+            prompt_estimate: None,
             live_token_usage: None,
             account_context_window: None,
             live_output_chars: None,
@@ -2672,6 +2674,7 @@ impl AppState {
                 } else {
                     self.chat_model = Some(exchange.model.clone());
                 }
+                self.prompt_estimate = exchange.prompt_estimate.clone();
                 self.last_token_usage = exchange
                     .token_usage
                     .clone()
@@ -4377,6 +4380,14 @@ impl AppState {
             plain(format!("Provider: {}", context.provider)),
             plain(format!("Model: {}", context.model)),
         ];
+        let backup = crate::backup_evidence::read(&self.config.data_dir);
+        lines.push(plain(format!("Last backup check: {}", backup.state)));
+        if let Some(p) = &self.prompt_estimate {
+            lines.push(plain(format!(
+                "Last input estimate · system {} · memory {} · history {} · request {} · schemas {} · tools {}",
+                p.system, p.memory, p.history, p.request, p.schemas, p.tool_output
+            )));
+        }
         if let Some(level) = context.reasoning_effort {
             lines.push(plain(format!("Reasoning: {level}")));
         }

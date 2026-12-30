@@ -1,4 +1,5 @@
 mod app;
+mod backup_evidence;
 mod clipboard;
 mod client;
 mod config;
@@ -252,6 +253,7 @@ impl CliArgs {
 
 #[derive(Debug, Serialize)]
 struct CheckOnlyReport {
+    backup: backup_evidence::Evidence,
     mode: &'static str,
     #[serde(rename = "uiMode")]
     ui_mode: &'static str,
@@ -630,6 +632,7 @@ fn build_check_only_report_from_parts(
     }
 
     CheckOnlyReport {
+        backup: backup_evidence::read(&app.config.data_dir),
         mode: "check-only",
         ui_mode: "single-view",
         renderer_mode: ui::renderer_mode(),

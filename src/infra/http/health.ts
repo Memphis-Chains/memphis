@@ -370,7 +370,11 @@ async function checkEmbeddingProvider(rawEnv: NodeJS.ProcessEnv): Promise<CheckR
     }
     if (mode !== 'ollama' && response.status < 500) {
       // A generic POST endpoint may require credentials or reject GET.
-      return { status: 'ok', message: 'provider reachable; embedding request unverified', latency_ms };
+      return {
+        status: 'ok',
+        message: 'provider reachable; embedding request unverified',
+        latency_ms,
+      };
     }
     return {
       status: 'fail',
@@ -383,7 +387,8 @@ async function checkEmbeddingProvider(rawEnv: NodeJS.ProcessEnv): Promise<CheckR
       status: 'fail',
       message: 'provider ping failed',
       latency_ms: Date.now() - startedAt,
-      fixAction: 'Verify the embedding service is running and RUST_EMBED_PROVIDER_URL is reachable.',
+      fixAction:
+        'Verify the embedding service is running and RUST_EMBED_PROVIDER_URL is reachable.',
     };
   }
 }
@@ -436,8 +441,7 @@ async function checkEmbedIndexDimension(rawEnv: NodeJS.ProcessEnv): Promise<Chec
   if (facts.dimensionMismatch) {
     return {
       status: 'fail',
-      message:
-        `dim mismatch: config=${facts.configuredDimension} index=${facts.indexDimension}`,
+      message: `dim mismatch: config=${facts.configuredDimension} index=${facts.indexDimension}`,
       fixAction:
         facts.dimensionRemedy ??
         facts.remedy ??
@@ -503,7 +507,10 @@ export async function buildHealthPayload(
   const backupReport = getScheduledBackupState(rawEnv);
   const { listBackups } = await import('../cli/commands/backup.js');
   const { readOffsiteBackupState } = await import('../cli/commands/offsite-backup-state.js');
-  const backupArchives = await listBackups({ memphisRoot: getDataDir(rawEnv) }).catch(() => ({ backups: [], totalSize: 0 }));
+  const backupArchives = await listBackups({ memphisRoot: getDataDir(rawEnv) }).catch(() => ({
+    backups: [],
+    totalSize: 0,
+  }));
   const latestBackupArchive = backupArchives.backups[0];
   const { evaluateSlos } = await import('../../observability/slo-evaluator.js');
   const sloReports = {
@@ -514,13 +521,18 @@ export async function buildHealthPayload(
   const telemetrySinks = readSinkStatusEntries(getDataDir(rawEnv));
   const { getAllProviderBudgets } = await import('../runtime/cost-cap.js');
   const providerBudgets = getAllProviderBudgets(rawEnv);
-  const { budgetDatabasePath, providerBudgetLedgerSnapshot } = await import('../runtime/provider-budget-ledger.js');
+  const { budgetDatabasePath, providerBudgetLedgerSnapshot } =
+    await import('../runtime/provider-budget-ledger.js');
   let providerBudgetLedger: import('../runtime/provider-budget-ledger.js').BudgetLedgerSnapshot;
   try {
     const budgetEnv = { ...rawEnv, DATABASE_URL: config.DATABASE_URL };
     providerBudgetLedger = providerBudgetLedgerSnapshot(budgetDatabasePath(budgetEnv), budgetEnv);
   } catch {
-    providerBudgetLedger = { available: false, coverage: 'recorded-reservations-only', providers: [] };
+    providerBudgetLedger = {
+      available: false,
+      coverage: 'recorded-reservations-only',
+      providers: [],
+    };
   }
   const { getAllBreakerSnapshots } = await import('../runtime/circuit-breaker.js');
   const providerBreakers = getAllBreakerSnapshots(rawEnv);
@@ -546,6 +558,8 @@ export async function buildHealthPayload(
     lastErrorAt: backupReport.state.lastErrorAt,
     lastDrillAt: backupReport.state.lastDrillAt,
     lastDrillOk: backupReport.state.lastDrillOk,
+    lastCoverage: backupReport.state.lastCoverage,
+    lastVerifiedFile: backupReport.state.lastVerifiedFile,
     lastDrillError: backupReport.state.lastDrillError,
     totalSuccess: backupReport.state.totalSuccess,
     totalFailures: backupReport.state.totalFailures,
