@@ -157,6 +157,41 @@ describe('session cache', () => {
 
     vi.useRealTimers();
   });
+
+  it('binds an operator session grant to the explicit subject/session context', async () => {
+    const { withOperatorContext } = await import('../../src/security/operator-context.js');
+    const alpha = { surface: 'cli', subject: 'alice', sessionId: 'sess-alpha' };
+    const sameUserOtherSession = { surface: 'cli', subject: 'alice', sessionId: 'sess-beta' };
+    const sameSessionOtherSurface = {
+      surface: 'telegram',
+      subject: 'alice',
+      sessionId: 'sess-alpha',
+    };
+
+    expect(
+      withOperatorContext(alpha, () => {
+        authorizeSession();
+        return isSessionAuthorized();
+      }),
+    ).toBe(true);
+    expect(withOperatorContext(sameUserOtherSession, () => isSessionAuthorized())).toBe(false);
+    expect(withOperatorContext(sameSessionOtherSurface, () => isSessionAuthorized())).toBe(false);
+    expect(withOperatorContext(alpha, () => isSessionAuthorized())).toBe(true);
+
+    expect(
+      withOperatorContext(alpha, () => {
+        clearSessionAuth();
+        return isSessionAuthorized();
+      }),
+    ).toBe(false);
+    expect(
+      withOperatorContext(sameUserOtherSession, () => {
+        authorizeSession();
+        return isSessionAuthorized();
+      }),
+    ).toBe(true);
+    expect(withOperatorContext(alpha, () => isSessionAuthorized())).toBe(false);
+  });
 });
 
 describe('isGatedOperation', () => {

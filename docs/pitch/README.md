@@ -2,14 +2,14 @@
 
 **Last updated:** 2026-09-26
 
-Printable / presentable summaries of Memphis runtime + Watra.ai + MiniMax partnership. For B2B sales, partnership conversations, conference booths, and investor pitches.
+This deck records the Memphis, Watra.ai and MiniMax pilot proposal from September 2026.
 
-## Current decks
+## September 2026 deck
 
 | File | Format | Audience | Pages | When to use |
 |---|---|---|---|---|
 | **[memphis-watra-minimax-pitch-deck.html](memphis-watra-minimax-pitch-deck.html)** | HTML source | — | — | Edit content here |
-| **[memphis-watra-minimax-pitch-deck.pdf](memphis-watra-minimax-pitch-deck.pdf)** | PDF (A4 landscape, 12 slides) | Polish B2B customers, partners, prospects | 25 (12 slides + overflow) | **Send this. Print this. Present this.** |
+| **[memphis-watra-minimax-pitch-deck.pdf](memphis-watra-minimax-pitch-deck.pdf)** | PDF (A4 landscape, 12 slides) | Polish B2B customers, partners, prospects | 25 (12 slides + overflow) | Original printable copy |
 
 ## What's in the deck
 

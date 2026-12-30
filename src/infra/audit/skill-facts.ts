@@ -83,7 +83,19 @@ export async function readSkillFact(skillDir: string, id: string): Promise<Skill
   let manifestUnreadable = false;
   if (manifestText !== null) {
     try {
-      manifestDigest = digestOf(canonicalJson(JSON.parse(manifestText)));
+      const manifest: unknown = JSON.parse(manifestText);
+      // The installer sorts these two lists. Keep all other arrays ordered
+      // so changes to the execution sequence or prompt still show up.
+      if (manifest && typeof manifest === 'object' && !Array.isArray(manifest)) {
+        const fields = manifest as Record<string, unknown>;
+        for (const key of ['tags', 'tools']) {
+          const values = fields[key];
+          if (Array.isArray(values) && values.every((item) => typeof item === 'string')) {
+            fields[key] = [...values].sort();
+          }
+        }
+      }
+      manifestDigest = digestOf(canonicalJson(manifest));
     } catch {
       manifestUnreadable = true;
     }

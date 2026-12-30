@@ -147,7 +147,9 @@ export function buildFdArgs(pattern: string, searchPath: string, limit: number):
     '--color',
     'never',
     // Vault material inside the listed directory: the file list is indexed.
-    ...VAULT_MATERIAL_GLOBS.flatMap((glob) => ['--glob', glob]),
+    // fd negates with `--exclude`; a `!`-prefixed `--glob` is read by fd
+    // (10.x) as a positional search path, not as an exclusion.
+    ...VAULT_MATERIAL_GLOBS.flatMap((glob) => ['--exclude', glob.replace(/^!/, '')]),
     searchPath,
   ];
 }
@@ -216,7 +218,7 @@ export function runMemphisGlob(input: MemphisGlobInput): MemphisGlobOutput {
       files: [],
       count: 0,
       truncated: false,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'Glob search failed',
     };
   }
 }

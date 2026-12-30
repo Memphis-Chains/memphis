@@ -227,10 +227,11 @@ export async function registerChatRoutes(
       if (queueTicket) {
         repos?.taskQueue?.finish(queueTicket.taskId, 'failed', {
           code: error instanceof AppError ? error.code : 'INTERNAL_ERROR',
-          message: error instanceof Error ? error.message : String(error),
+          reason: 'CHAT_GENERATION_FAILED',
         });
       }
-      throw error;
+      if (error instanceof AppError) throw error;
+      throw new AppError('INTERNAL_ERROR', 'CHAT_GENERATION_FAILED', 500);
     }
 
     if (queueTicket) {

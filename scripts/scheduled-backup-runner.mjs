@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Scheduled backups with consistent SQLite snapshots and gated publication.
 
+import { verifyWriterAdmission } from '../bin/writer-admission.mjs';
 import { execFile } from 'node:child_process';
 import {
   existsSync,
@@ -32,7 +33,11 @@ import {
 // writers cannot drift apart — this runner used to publish archives without
 // recording them and delete archives without forgetting them, which left
 // the index wrong in both directions.
-import { removeManifestEntries, upsertManifestEntry } from './backup-manifest.mjs';
+import {
+  deriveTagFromFileName,
+  removeManifestEntries,
+  upsertManifestEntry,
+} from './backup-manifest.mjs';
 // The rule that invokes tar — ONE owner, TWO runners: this runner and the
 // compiled CLI. The runner used to call `tar` on its own and classify its
 // failures on its own, and the two classifications had already drifted: the
@@ -103,6 +108,33 @@ if (!EXPLICIT_DATA_DIR && !DRY_RUN) {
   process.exit(2);
 }
 const DATA_DIR = resolve(getArg('data-dir', join(homedir(), '.memphis')));
+verifyWriterAdmission(DATA_DIR, ['backup-runner'], process.env);
+if (!DRY_RUN) {
+  const path = join(DATA_DIR, 'config/scheduler/tasks.json');
+  if (existsSync(path)) {
+    let tasks;
+    try {
+      tasks = JSON.parse(readFileSync(path, 'utf8'));
+      if (!Array.isArray(tasks)) throw Error();
+    } catch {
+      console.error('Cannot determine backup ownership from scheduler tasks');
+      process.exit(2);
+    }
+    if (
+      tasks.some(
+        (task) =>
+          task?.enabled === true &&
+          task?.command?.type === 'builtin' &&
+          task.command.job === 'scheduled-backup',
+      )
+    ) {
+      console.log(
+        JSON.stringify({ ok: true, skipped: true, reason: 'builtin-scheduled-backup-enabled' }),
+      );
+      process.exit(0);
+    }
+  }
+}
 const BACKUPS_DIR = join(DATA_DIR, 'backups');
 // Custom data roots are isolated by default. An external repository/database
 // must be supplied explicitly; the standard live root uses this installation.
@@ -161,12 +193,36 @@ function cleanupOldBackups(keepN) {
   // never counted and never removed, so the directory grew without bound and
   // `keep=7` did not mean seven archives.
   const entries = readdirSync(BACKUPS_DIR)
-    .filter((f) => f.startsWith(`${tag}-`) && f.endsWith('.tar.gz') && !f.includes(PARTIAL_SUFFIX))
+    .filter(
+      (f) =>
+        deriveTagFromFileName(f) === tag && f.endsWith('.tar.gz') && !f.includes(PARTIAL_SUFFIX),
+    )
     .sort();
-  const toDelete = entries.slice(0, Math.max(0, entries.length - keepN));
+  const statusPath = join(DATA_DIR, 'state/scheduled-backup.json');
+  let verified;
+  if (existsSync(statusPath)) {
+    try {
+      verified = JSON.parse(readFileSync(statusPath, 'utf8')).state?.lastVerifiedFile;
+    } catch {
+      console.error('Cannot identify the last verified backup, skipping retention');
+      return [];
+    }
+  }
+  const toDelete = entries
+    .slice(0, Math.max(0, entries.length - keepN))
+    .filter(
+      (f) =>
+        f !== verified &&
+        !existsSync(join(BACKUPS_DIR, f + '.retain')) &&
+        !existsSync(join(BACKUPS_DIR, f + '.recovery-set.json')),
+    );
+  const deleted = [];
   for (const f of toDelete) {
     try {
       unlinkSync(join(BACKUPS_DIR, f));
+      deleted.push(f);
+      const coverage = join(BACKUPS_DIR, f + '.coverage.json');
+      if (existsSync(coverage)) unlinkSync(coverage);
       // The sidecar is what makes the archive verifiable; leaving it behind
       // would accumulate orphan .sha256 files that look like live backups.
       const sidecar = join(BACKUPS_DIR, `${f}.sha256`);
@@ -177,8 +233,8 @@ function cleanupOldBackups(keepN) {
   }
   // The index forgets what the disk no longer holds. Without this the
   // manifest kept a ghost for every archive this runner retired.
-  removeManifestEntries(BACKUPS_DIR, toDelete);
-  return toDelete;
+  removeManifestEntries(BACKUPS_DIR, deleted);
+  return deleted;
 }
 
 async function main() {

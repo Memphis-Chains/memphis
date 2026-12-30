@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { TaskQueueWal } from './task-queue-wal.js';
+import { TaskQueueWal, type WalRecord } from './task-queue-wal.js';
 import { AppError } from '../../core/errors.js';
 
 export type TaskQueueMode = 'financial' | 'standard';
@@ -135,17 +135,16 @@ export class TaskQueueService {
       faultInject: options.faultInject,
     });
 
-    this.recover();
+    // The WAL is the single source of truth: state is replayed from it here
+    // and refreshed before every read, so independently initialised
+    // processes sharing the file see the same queue.
+    this.syncFromWal();
+    for (const taskId of this.pending.keys()) {
+      this.recoveredTaskIds.add(taskId);
+    }
   }
 
   public enqueue(task: QueueTaskInput): QueueTicket {
-    if (this.pending.size >= this.maxPendingTasks) {
-      throw new AppError('OVERLOAD', 'task queue is full', 429, {
-        pendingTasks: this.pending.size,
-        maxPendingTasks: this.maxPendingTasks,
-      });
-    }
-
     const taskId = randomUUID();
     const enqueuedAt = new Date().toISOString();
     const envelope: QueueEnvelope = {
@@ -155,11 +154,26 @@ export class TaskQueueService {
       task,
     };
 
-    this.wal.enqueue(envelope);
+    // Capacity is checked against the WAL-recovered pending set inside the
+    // same lock as the append: two processes cannot both take the last slot.
+    const ticket = this.wal.transact((records) => {
+      this.applyRecords(records);
+      if (this.pending.size >= this.maxPendingTasks) {
+        throw new AppError('OVERLOAD', 'task queue is full', 429, {
+          pendingTasks: this.pending.size,
+          maxPendingTasks: this.maxPendingTasks,
+        });
+      }
+      return {
+        result: { taskId, enqueuedAt },
+        append: envelope,
+        checkpoint: () => this.checkpoint(),
+      };
+    });
+
     this.pending.set(taskId, { taskId, enqueuedAt, task });
     this.totalEnqueued += 1;
-
-    return { taskId, enqueuedAt };
+    return ticket;
   }
 
   public finish(
@@ -167,9 +181,6 @@ export class TaskQueueService {
     status: TaskQueueStatus,
     metadata?: Record<string, unknown>,
   ): boolean {
-    const pending = this.pending.get(taskId);
-    if (!pending) return false;
-
     const envelope: QueueEnvelope = {
       op: 'finish',
       taskId,
@@ -177,7 +188,14 @@ export class TaskQueueService {
       finishedAt: new Date().toISOString(),
       metadata,
     };
-    this.wal.enqueue(envelope);
+    // Only a task that is still pending in the WAL can be finished — whoever
+    // enqueued it and whichever process asks.
+    const finished = this.wal.transact((records) => {
+      this.applyRecords(records);
+      if (!this.pending.has(taskId)) return { result: false };
+      return { result: true, append: envelope, checkpoint: () => this.checkpoint() };
+    });
+    if (!finished) return false;
     this.pending.delete(taskId);
     this.recoveredTaskIds.delete(taskId);
     this.totalFinished += 1;
@@ -185,6 +203,7 @@ export class TaskQueueService {
   }
 
   public snapshot(): TaskQueueSnapshot {
+    this.syncFromWal();
     return {
       mode: this.mode,
       resumePolicy: this.defaultResumePolicy,
@@ -200,6 +219,7 @@ export class TaskQueueService {
   }
 
   public listPending(): QueuePendingTask[] {
+    this.syncFromWal();
     return [...this.pending.values()]
       .map((task) => ({ ...task }))
       .sort((a, b) => {
@@ -281,8 +301,24 @@ export class TaskQueueService {
     return this.recordLastResume(out);
   }
 
-  private recover(): void {
-    const records = this.wal.recoverAndRead();
+  private checkpoint() {
+    return [...this.pending.values()].map((task) => ({ op: 'enqueue', ...task }));
+  }
+
+  private syncFromWal(): void {
+    this.applyRecords(this.wal.recoverAndRead());
+  }
+
+  /**
+   * Rebuild the in-memory view from WAL records. `pending` and the counters
+   * therefore always describe the shared WAL, not a private cache.
+   * `recoveredTaskIds` keeps only tasks that are still pending: it is the set
+   * of tasks that were pending when this instance started.
+   */
+  private applyRecords(records: WalRecord[]): void {
+    this.pending.clear();
+    let totalEnqueued = 0;
+    let totalFinished = 0;
     for (const record of records) {
       const envelope = parseEnvelope(record.payload);
       if (!envelope) continue;
@@ -293,14 +329,17 @@ export class TaskQueueService {
           enqueuedAt: envelope.enqueuedAt,
           task: envelope.task,
         });
-        this.recoveredTaskIds.add(envelope.taskId);
-        this.totalEnqueued += 1;
+        totalEnqueued += 1;
         continue;
       }
 
       this.pending.delete(envelope.taskId);
-      this.recoveredTaskIds.delete(envelope.taskId);
-      this.totalFinished += 1;
+      totalFinished += 1;
+    }
+    this.totalEnqueued = totalEnqueued;
+    this.totalFinished = totalFinished;
+    for (const taskId of [...this.recoveredTaskIds]) {
+      if (!this.pending.has(taskId)) this.recoveredTaskIds.delete(taskId);
     }
   }
 

@@ -9,21 +9,25 @@ if (!version || !/^\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]+)?$/.test(version)) {
   process.exit(1);
 }
 
+// Validate every marker before writing any file. The two landing page markers
+// are resolved against one in-memory document, then published together.
+const pending = new Map();
+
 function writeJson(path, mutate) {
   const value = JSON.parse(readFileSync(path, 'utf8'));
   mutate(value);
-  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+  pending.set(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 function replaceExactlyOnce(path, pattern, replacement) {
-  const original = readFileSync(path, 'utf8');
+  const original = pending.get(path) ?? readFileSync(path, 'utf8');
   const matches = original.match(pattern);
   if (matches?.length !== 1) {
     throw new Error(
       `${path}: expected exactly one public version marker, found ${matches?.length ?? 0}`,
     );
   }
-  writeFileSync(path, original.replace(pattern, replacement));
+  pending.set(path, original.replace(pattern, replacement));
 }
 
 writeJson('package.json', (pkg) => {
@@ -49,4 +53,16 @@ replaceExactlyOnce(
   version,
 );
 
+replaceExactlyOnce(
+  'sites/memphis-v5/index.html',
+  /(?<="softwareVersion": ")\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]+)?(?=")/g,
+  version,
+);
+replaceExactlyOnce(
+  'sites/memphis-v5/index.html',
+  /(?<=<span data-release>v)\d+\.\d+\.\d+(?:[.-][0-9A-Za-z.-]+)?(?=<\/span>)/g,
+  version,
+);
+
+for (const [file, contents] of pending) writeFileSync(file, contents);
 console.log(`Synchronized public release version to v${version}.`);

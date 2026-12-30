@@ -101,12 +101,14 @@ export async function runMemphisWebSearch(
       results,
       count: results.length,
     };
-  } catch (err) {
+  } catch {
+    // Exception text is never projected: the public tool output carries a
+    // fixed classification only.
     return {
       query: input.query,
       results: [],
       count: 0,
-      error: `Search failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'Search failed',
     };
   }
 }

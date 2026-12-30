@@ -33,10 +33,16 @@ import { registerHealthMetricsRoutes } from './routes/health-metrics.js';
 import { registerMemoryRoutes } from './routes/memory.js';
 import { registerModelDProposalRoute } from './routes/model-d.js';
 import { registerOpsStatusRoute } from './routes/ops-status.js';
+import { registerProviderDiagnosticRoutes } from './routes/provider-diagnostics.js';
 import { registerSoulRoutes } from './routes/soul.js';
 import { registerStatusRoute } from './routes/status.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
+import { registerWorkerRoutes } from './routes/workers.js';
+import type {
+  GenerationEventRepository,
+  SessionRepository,
+} from '../../core/contracts/repository.js';
 import { AppError } from '../../core/errors.js';
 import { recordSurfaceActivity } from '../../core/surface-presence.js';
 import type { ConversationContextService } from '../../gateway/conversation-context-service.js';
@@ -46,11 +52,6 @@ import type { OrchestrationService } from '../../modules/orchestration/service.j
 import { secureCompare } from '../../security/constant-time.js';
 import { evaluateFailClosed, allow } from '../../security/fail-closed.js';
 import type { AppConfig } from '../config/schema.js';
-import { registerWorkerRoutes } from './routes/workers.js';
-import type {
-  GenerationEventRepository,
-  SessionRepository,
-} from '../../core/contracts/repository.js';
 import { createContextualLogger, type ContextLogger } from '../logging/contextual.js';
 import { createLogger } from '../logging/logger.js';
 import { metrics } from '../logging/metrics.js';
@@ -84,6 +85,8 @@ const SENSITIVE_EXACT_ROUTES = new Set<string>([
   '/v1/vault/entries',
   '/v1/soul/replay',
   '/v1/soul/loop-step',
+  '/v1/providers/credential-probe',
+  '/v1/providers/probe',
 ]);
 const SENSITIVE_PREFIX_ROUTES = ['/v1/sessions/', '/v1/chat/dispatch/'] as const;
 const REVOCATION_FAIL_CLOSED_ROUTES = new Set<string>([
@@ -371,6 +374,7 @@ export function createHttpServer(
   });
 
   registerTierCapabilityRoutes(app);
+  registerProviderDiagnosticRoutes(app as never);
 
   registerOperationalConfigRoutes(app as never);
   registerVaultRoutes(app as never);

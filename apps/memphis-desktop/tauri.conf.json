@@ -1,0 +1,48 @@
+{
+  "productName": "Memphis",
+  "version": "../../package.json",
+  "identifier": "pl.memphis.desktop",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "Memphis",
+        "width": 1180,
+        "height": 790,
+        "minWidth": 740,
+        "minHeight": 560,
+        "center": true,
+        "backgroundColor": "#10121b",
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "local",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:event:allow-listen",
+            "core:event:allow-unlisten"
+          ]
+        }
+      ],
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: memphis-media:; media-src 'self' memphis-media: blob:; style-src 'self'; object-src 'none'; form-action 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "deb"
+    ],
+    "icon": [
+      "icons/icon.png"
+    ]
+  }
+}

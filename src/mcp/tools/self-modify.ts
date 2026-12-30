@@ -24,6 +24,19 @@ import { scanContent } from '../../security/content-scan.js';
 import { emitRuntimeSecurityEvent } from '../../security/runtime-security-events.js';
 import { ensureSoulManifest, loadSoulManifest } from '../../soul/manifest.js';
 
+class SelfModifyBlockedError extends Error {
+  constructor() {
+    super('Blocked self-modify content');
+    this.name = 'SelfModifyBlockedError';
+  }
+}
+
+class ReviewMismatchError extends Error {
+  constructor() {
+    super('commit does not match the reviewed base and paths');
+  }
+}
+
 // ── Types ────────────────────────────────────────────────────────────────────
 
 export interface SelfModifyInput {
@@ -158,10 +171,7 @@ function planAwareErrorResult(
 ): SelfModifyResult {
   const base = errorResult(reason);
   if (typeof planId !== 'string' || typeof stepIdx !== 'number') return base;
-  advanceStep(
-    { planId, stepIdx, status: 'failed', error: reason },
-    rawEnv,
-  );
+  advanceStep({ planId, stepIdx, status: 'failed', error: reason }, rawEnv);
   return { ...base, plan_id: planId, step_idx: stepIdx };
 }
 
@@ -253,7 +263,9 @@ export async function runMemphisSelfModify(
   try {
     const governance = await runMemphisSelfGovernanceStatus(deps.rawEnv);
     if (!governance.canSelfModify) {
-      return errorResult(`Self-modification blocked by governance: ${governance.blockingReasons.join('; ') || 'readiness unavailable'}`);
+      return errorResult(
+        `Self-modification blocked by governance: ${governance.blockingReasons.join('; ') || 'readiness unavailable'}`,
+      );
     }
   } catch {
     return errorResult('Self-modification blocked: governance status unavailable');
@@ -280,20 +292,12 @@ export async function runMemphisSelfModify(
     // Mark step in_progress upfront so a concurrent step-aware call
     // for the same (planId, stepIdx) immediately fails the preflight
     // above. attempts bumps by 1 here.
-    advanceStep(
-      { planId, stepIdx, status: 'in_progress' },
-      deps.rawEnv,
-    );
+    advanceStep({ planId, stepIdx, status: 'in_progress' }, deps.rawEnv);
   }
 
   // 0. Validate inputs
   if (files.length === 0 || Object.keys(changes).length === 0) {
-    return planAwareErrorResult(
-      'No files or changes provided',
-      planId,
-      stepIdx,
-      deps.rawEnv,
-    );
+    return planAwareErrorResult('No files or changes provided', planId, stepIdx, deps.rawEnv);
   }
 
   // Validate all file paths before doing anything
@@ -342,7 +346,9 @@ export async function runMemphisSelfModify(
     }
     if (result !== 'ok') {
       return planAwareErrorResult(
-        usesOperatorForTier2(manifest) ? 'Passphrase rejected — operator authentication failed.' : 'Passphrase rejected — hash mismatch.',
+        usesOperatorForTier2(manifest)
+          ? 'Passphrase rejected — operator authentication failed.'
+          : 'Passphrase rejected — hash mismatch.',
         planId,
         stepIdx,
         deps.rawEnv,
@@ -368,13 +374,15 @@ export async function runMemphisSelfModify(
     originalBranch = workspace.target;
     evolveBranch = workspace.branch;
     sessionRepo.updateStatus(session.id, 'active', {
-      snapshotId, branch: evolveBranch, originalBranch,
+      snapshotId,
+      branch: evolveBranch,
+      originalBranch,
     });
 
     for (const [filePath, content] of Object.entries(changes)) {
       if (!files.includes(filePath)) throw new Error(`File ${filePath} is not in the allowed list`);
       const scan = scanContent(content, 'code-change');
-      if (!scan.allowed) throw new Error(`Blocked self-modify content for ${filePath}: ${scan.reason}`);
+      if (!scan.allowed) throw new SelfModifyBlockedError();
       const fullPath = validateFilePath(filePath, workspace.worktree);
       mkdirSync(dirname(fullPath), { recursive: true });
       writeFileSync(fullPath, content, 'utf-8');
@@ -388,45 +396,104 @@ export async function runMemphisSelfModify(
         const actual = readFileSync(validateFilePath(filePath, workspace.worktree), 'utf8');
         if (actual !== expected) throw new Error(`test changed proposed content: ${filePath}`);
       }
-      const commitHash = await commitEvolveWorktree(workspace.worktree, changedFiles, intent, deps.rawEnv);
-      const parents = (await evolveGit(workspace.worktree, ['rev-list', '--parents', '-n', '1', commitHash])).split(' ');
-      const committedPaths = (await evolveGit(workspace.worktree, ['diff', '--name-only', '-z', workspace.base, commitHash])).split('\0').filter(Boolean);
-      if (parents.length !== 2 || parents[1] !== workspace.base || committedPaths.length !== changedFiles.length ||
-          committedPaths.some((file) => !changedFiles.includes(file)))
-        throw new Error('commit does not match the reviewed base and paths');
-      if (await evolveGit(workspace.worktree, ['status', '--porcelain', '--untracked-files=all']) !== '')
+      const commitHash = await commitEvolveWorktree(
+        workspace.worktree,
+        changedFiles,
+        intent,
+        deps.rawEnv,
+      );
+      const parents = (
+        await evolveGit(workspace.worktree, ['rev-list', '--parents', '-n', '1', commitHash])
+      ).split(' ');
+      const committedPaths = (
+        await evolveGit(workspace.worktree, [
+          'diff',
+          '--name-only',
+          '-z',
+          workspace.base,
+          commitHash,
+        ])
+      )
+        .split('\0')
+        .filter(Boolean);
+      if (
+        parents.length !== 2 ||
+        parents[1] !== workspace.base ||
+        committedPaths.length !== changedFiles.length ||
+        committedPaths.some((file) => !changedFiles.includes(file))
+      )
+        throw new ReviewMismatchError();
+      if (
+        (await evolveGit(workspace.worktree, [
+          'status',
+          '--porcelain',
+          '--untracked-files=all',
+        ])) !== ''
+      )
         throw new Error('commit hooks left the proposal worktree dirty');
-      const objectFormat = await evolveGit(workspace.worktree, ['rev-parse', '--show-object-format']);
-      if (objectFormat !== 'sha1' && objectFormat !== 'sha256') throw new Error('unsupported Git object format');
+      const objectFormat = await evolveGit(workspace.worktree, [
+        'rev-parse',
+        '--show-object-format',
+      ]);
+      if (objectFormat !== 'sha1' && objectFormat !== 'sha256')
+        throw new Error('unsupported Git object format');
       for (const [filePath, expected] of Object.entries(changes)) {
         const actual = readFileSync(validateFilePath(filePath, workspace.worktree));
         if (actual.toString('utf8') !== expected)
           throw new Error(`commit hook changed proposed content: ${filePath}`);
-        const blob = createHash(objectFormat).update(`blob ${actual.length}\0`).update(actual).digest('hex');
-        if (await evolveGit(workspace.worktree, ['rev-parse', `${commitHash}:${filePath}`]) !== blob)
+        const blob = createHash(objectFormat)
+          .update(`blob ${actual.length}\0`)
+          .update(actual)
+          .digest('hex');
+        if (
+          (await evolveGit(workspace.worktree, ['rev-parse', `${commitHash}:${filePath}`])) !== blob
+        )
           throw new Error(`committed content differs from tested content: ${filePath}`);
       }
-      sessionRepo.finalizePrepared({ sessionId: session.id, ...workspace, commit: commitHash,
+      sessionRepo.finalizePrepared({
+        sessionId: session.id,
+        ...workspace,
+        commit: commitHash,
         testSummary: JSON.stringify(testResult.steps.map(({ name, passed }) => ({ name, passed }))),
-        status: 'prepared', ...(planAware ? { planId, stepIdx } : {}) });
+        status: 'prepared',
+        ...(planAware ? { planId, stepIdx } : {}),
+      });
       // Once persisted, audit failures cannot make an approved candidate look
       // rolled back. The review row remains the authoritative state.
-      try { await emitRuntimeSecurityEvent({ action: 'self_modify.prepared', status: 'allowed',
-        details: { sessionId: session.id, commitHash, changedFiles, snapshotId,
-          branch: evolveBranch, originalBranch } }); } catch { /* visible via review store */ }
-      return { success: true, sessionId: session.id, status: 'prepared', commitHash,
-        branch: evolveBranch, testGate: testResult, timestamp: new Date().toISOString(),
-        restartScheduled: false, ...(planAware ? { plan_id: planId, step_idx: stepIdx } : {}) };
+      try {
+        await emitRuntimeSecurityEvent({
+          action: 'self_modify.prepared',
+          status: 'allowed',
+          details: {
+            sessionId: session.id,
+            commitHash,
+            changedFiles,
+            snapshotId,
+            branch: evolveBranch,
+            originalBranch,
+          },
+        });
+      } catch {
+        /* visible via review store */
+      }
+      return {
+        success: true,
+        sessionId: session.id,
+        status: 'prepared',
+        commitHash,
+        branch: evolveBranch,
+        testGate: testResult,
+        timestamp: new Date().toISOString(),
+        restartScheduled: false,
+        ...(planAware ? { plan_id: planId, step_idx: stepIdx } : {}),
+      };
     }
 
     // 6b. Test failed — rollback
     const failedStep = testResult.steps.find((s) => !s.passed);
     const reason = `test gate failed at ${failedStep?.name ?? 'unknown'}: ${failedStep?.output.slice(-200) ?? ''}`;
     if (planAware) {
-      advanceStep(
-        { planId, stepIdx, status: 'failed', error: reason },
-        deps.rawEnv,
-      );
+      advanceStep({ planId, stepIdx, status: 'failed', error: reason }, deps.rawEnv);
     }
     const failResult = await finalizeFailedEvolution({
       sessionId: session.id,
@@ -445,8 +512,9 @@ export async function runMemphisSelfModify(
     return planAware ? { ...failResult, plan_id: planId, step_idx: stepIdx } : failResult;
   } catch (err) {
     // Leave the isolated worktree intact for inspection and keep the live checkout untouched.
-    const errorMsg = err instanceof Error ? err.message : String(err);
-    const blockedByScan = errorMsg.startsWith('Blocked self-modify content');
+    const blockedByScan = err instanceof SelfModifyBlockedError;
+    const errorMsg =
+      blockedByScan || err instanceof ReviewMismatchError ? err.message : 'SELF_MODIFY_FAILED';
     const currentSnapshotId = sessionRepo.getById(session.id)?.snapshotId ?? snapshotId;
     if (planAware) {
       advanceStep(

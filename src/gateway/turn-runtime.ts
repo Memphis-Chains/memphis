@@ -42,6 +42,9 @@ import {
   renderRuntimeEnvironmentBlock,
   buildSessionMemoryFragment,
 } from './system-prompt.js';
+import { getToolContract } from './tool-contract.js';
+import { buildToolDenial } from './tool-denial.js';
+import { getToolMeta, isToolEnabledByFeatureFlag } from './tool-registry.js';
 import { fetchUrlsFromMessage } from './url-extract.js';
 import {
   getRecentFrames,
@@ -551,40 +554,103 @@ function hardenToolExecutor(
   };
 }
 
-function constrainToolExecutorToSurface(
+function isNativeOnlyGatewayHidden(name: string): boolean {
+  const contract = getToolContract(name);
+  return Boolean(contract && (contract.gatewayHidden || !contract.exposures.includes('gateway')));
+}
+
+export function constrainToolExecutorToSurface(
   toolExecutor: ToolExecutor | undefined,
   surfacePolicy: SurfacePolicy,
   surface: string,
+  rawEnv: NodeJS.ProcessEnv = process.env,
 ): SurfaceToolPolicyResult {
   if (!toolExecutor) {
     return { toolExecutor: undefined, blockedToolNames: [] };
   }
 
   const declaredTools = toolExecutor.listTools();
-  const allowedTools = declaredTools.filter((tool) =>
-    isToolAllowedForSurface(tool.name, surfacePolicy),
-  );
-  const blockedToolNames = declaredTools
-    .filter((tool) => !isToolAllowedForSurface(tool.name, surfacePolicy))
-    .map((tool) => tool.name);
+  const isAllowed = (name: string): boolean => {
+    if (!isToolAllowedForSurface(name, surfacePolicy)) return false;
+    if (isNativeOnlyGatewayHidden(name)) return false;
+    if (!isToolEnabledByFeatureFlag(name, rawEnv)) return false;
+    return true;
+  };
+  const allowedTools = declaredTools.filter((tool) => isAllowed(tool.name));
   const allowedNames = new Set(allowedTools.map((tool) => tool.name));
+  const blockedToolNames = declaredTools
+    .filter((tool) => !allowedNames.has(tool.name))
+    .map((tool) => tool.name);
 
   return {
     blockedToolNames,
     toolExecutor: {
       listTools: () => allowedTools,
       async execute(call: ChatToolCall): Promise<string> {
+        const meta = getToolMeta(call.name);
+        const nativeOnly = isNativeOnlyGatewayHidden(call.name);
+        const surfaceAllowed = isToolAllowedForSurface(call.name, surfacePolicy);
+        const featureEnabled = meta ? isToolEnabledByFeatureFlag(call.name, rawEnv) : false;
         if (
-          !isToolAllowedForSurface(call.name, surfacePolicy) ||
-          (allowedNames.size > 0 && !allowedNames.has(call.name))
+          !meta ||
+          !surfaceAllowed ||
+          nativeOnly ||
+          !featureEnabled ||
+          !allowedNames.has(call.name)
         ) {
-          return JSON.stringify({
-            error: 'tool blocked by surface policy',
-            blocked: true,
-            tool: call.name,
-            surface,
-            maxToolTier: surfacePolicy.maxToolTier,
-          });
+          let denial;
+          if (!meta) {
+            denial = buildToolDenial({
+              error: 'tool blocked by surface policy',
+              gate: 'unknown_tool',
+              tool: call.name,
+              surface,
+              maxToolTier: surfacePolicy.maxToolTier,
+              reason: `Tool ${call.name} is not classified in the tool manifest.`,
+            });
+          } else if (!surfaceAllowed) {
+            denial = buildToolDenial({
+              error: 'tool blocked by surface policy',
+              gate: 'tier_limit',
+              tool: call.name,
+              surface,
+              requiredTier: meta.tier,
+              maxToolTier: surfacePolicy.maxToolTier,
+              reason: `Tool ${call.name} requires tier ${meta.tier}; surface ${surface} allows max tier ${surfacePolicy.maxToolTier}.`,
+            });
+          } else if (nativeOnly) {
+            denial = buildToolDenial({
+              error: 'tool blocked by surface policy',
+              gate: 'native_only',
+              tool: call.name,
+              surface,
+              requiredTier: meta.tier,
+              maxToolTier: surfacePolicy.maxToolTier,
+              reason: `Tool ${call.name} is native-only and not exposed on gateway surface ${surface}.`,
+            });
+          } else if (meta.featureFlag && !featureEnabled) {
+            denial = buildToolDenial({
+              error: 'tool blocked by surface policy',
+              gate: 'feature_disabled',
+              tool: call.name,
+              surface,
+              requiredTier: meta.tier,
+              maxToolTier: surfacePolicy.maxToolTier,
+              featureFlag: meta.featureFlag,
+              reason: `Tool ${call.name} requires feature flag ${meta.featureFlag}, which is not enabled on ${surface}.`,
+            });
+          } else {
+            denial = buildToolDenial({
+              error: 'tool blocked by surface policy',
+              gate: 'surface_policy',
+              tool: call.name,
+              surface,
+              requiredTier: meta.tier,
+              maxToolTier: surfacePolicy.maxToolTier,
+              reason: `Tool ${call.name} is not exposed on surface ${surface}.`,
+            });
+          }
+          return JSON.stringify({ ...denial, blocked: true });
         }
         return toolExecutor.execute(call);
       },
@@ -1277,6 +1343,7 @@ async function runTurnRuntimeImpl(options: TurnRuntimeInput): Promise<TurnRuntim
       rawToolExecutor,
       surfacePolicy,
       auditSurface,
+      rawEnvWithTier3,
     );
     const highRisk = classification?.risk === 'high';
     const normalizedToolExecutor = highRisk
@@ -1370,18 +1437,29 @@ async function runTurnRuntimeImpl(options: TurnRuntimeInput): Promise<TurnRuntim
       result = await runAgentLoop({
         systemPrompt: prepared.systemPrompt,
         messages: contextGuard.messages,
-        llm: { complete: (input) => withProviderBudget({
-          provider: llm.provider, model: llm.model, env: rawEnvWithTier3,
-          input: { system: input.system, messages: input.messages, tools: input.tools },
-          outputTokens: input.maxTokens,
-          invoke: (maxTokens) => llm.llm.complete({ ...input, maxTokens }),
-          usage: (response) => response.usage ? {
-            total: response.usage.totalTokens ??
-              (response.usage.inputTokens !== undefined && response.usage.outputTokens !== undefined
-                ? response.usage.inputTokens + response.usage.outputTokens : undefined),
-            estimated: response.usage.estimated,
-          } : undefined,
-        }) },
+        llm: {
+          complete: (input) =>
+            withProviderBudget({
+              provider: llm.provider,
+              model: llm.model,
+              env: rawEnvWithTier3,
+              input: { system: input.system, messages: input.messages, tools: input.tools },
+              outputTokens: input.maxTokens,
+              invoke: (maxTokens) => llm.llm.complete({ ...input, maxTokens }),
+              usage: (response) =>
+                response.usage
+                  ? {
+                      total:
+                        response.usage.totalTokens ??
+                        (response.usage.inputTokens !== undefined &&
+                        response.usage.outputTokens !== undefined
+                          ? response.usage.inputTokens + response.usage.outputTokens
+                          : undefined),
+                      estimated: response.usage.estimated,
+                    }
+                  : undefined,
+            }),
+        },
         toolExecutor: normalizedToolExecutor,
         loopLimits: options.loopLimits,
         // A stalled provider must not hold an interactive Telegram turn for
@@ -1483,7 +1561,7 @@ async function runTurnRuntimeImpl(options: TurnRuntimeInput): Promise<TurnRuntim
     let confabAudit: ConfabAuditResult | null = null;
     if (confabPhase !== 0) {
       try {
-        const toolsCalledInTurn = extractToolsCalled(result.messages);
+        const toolsCalledInTurn = new Set(result.completedTools ?? []);
         confabAudit = detectConfabulationClaims(guarded.output, toolsCalledInTurn);
         if (confabAudit.violations.length > 0) {
           const action =

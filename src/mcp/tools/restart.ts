@@ -43,11 +43,11 @@ export async function runMemphisRestart(
           message: 'restart refused — operator passphrase did not validate.',
         };
       }
-    } catch (err) {
+    } catch {
       return {
         ok: false,
         reason: 'not-elevated',
-        message: `restart refused — ${err instanceof Error ? err.message : 'passphrase check failed'}`,
+        message: 'restart refused — passphrase check failed',
       };
     }
     alreadyElevated = true;

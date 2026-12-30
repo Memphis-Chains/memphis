@@ -1629,6 +1629,29 @@ mod tests {
     /// Serialize tests that mutate the process-wide embed pipeline. Cargo
     /// runs unit tests in parallel, but `EMBED_PIPELINE` and its shutdown
     /// barrier are intentionally process-wide runtime state.
+    /// Sets an env var for the lifetime of a test, restoring the previous
+    /// value on drop - including when an assert panics, which is exactly when
+    /// a hand-written `remove_var` at the end of the body never runs.
+    struct EnvGuard {
+        key: &'static str,
+        previous: Option<std::ffi::OsString>,
+    }
+    impl EnvGuard {
+        fn set(key: &'static str, value: &str) -> Self {
+            let previous = std::env::var_os(key);
+            std::env::set_var(key, value);
+            Self { key, previous }
+        }
+    }
+    impl Drop for EnvGuard {
+        fn drop(&mut self) {
+            match &self.previous {
+                Some(value) => std::env::set_var(self.key, value),
+                None => std::env::remove_var(self.key),
+            }
+        }
+    }
+
     fn embed_lock() -> MutexGuard<'static, ()> {
         static EMBED_MUTEX: OnceLock<Mutex<()>> = OnceLock::new();
         EMBED_MUTEX
@@ -1750,9 +1773,17 @@ mod tests {
         let _embed_guard = embed_lock();
         // The NAPI pipeline is a process-wide singleton. Unit tests must not
         // initialize it against the operator's real ~/.memphis embed index.
-        std::env::set_var("RUST_EMBED_PERSIST_ENABLED", "false");
+        // The operator's shell exports RUST_EMBED_MODE=ollama (bge-m3, 1024
+        // dims) and the pipeline reads it, so this unit test was making real
+        // HTTP calls to 127.0.0.1:11434 with an 8s timeout. Measured
+        // 2026-12-30: one cold bge-m3 embed took 6.4s, the request timed out
+        // and the test failed here while staying green on CI (no env, no
+        // ollama). Pin the mode this test can actually assert on.
+        let _persist_guard = EnvGuard::set("RUST_EMBED_PERSIST_ENABLED", "false");
+        let _mode_guard = EnvGuard::set("RUST_EMBED_MODE", "local");
         let _ = embed_reset();
         let a = embed_store(
+
             "doc-a".to_string(),
             "local deterministic embeddings".to_string(),
             None,
@@ -1771,7 +1802,6 @@ mod tests {
 
         let tuned = embed_search_tuned("DETERMINISTIC?!".to_string(), Some(1), None);
         assert!(tuned.contains("\"ok\":true"));
-        std::env::remove_var("RUST_EMBED_PERSIST_ENABLED");
     }
 
     #[test]
@@ -1781,7 +1811,8 @@ mod tests {
         // Keep singleton initialization hermetic for the same reason as the
         // roundtrip test above. Shutdown then has no operator-owned file to
         // flush and cannot inherit a stale/unwritable persistence path.
-        std::env::set_var("RUST_EMBED_PERSIST_ENABLED", "false");
+        let _persist_guard = EnvGuard::set("RUST_EMBED_PERSIST_ENABLED", "false");
+        let _mode_guard = EnvGuard::set("RUST_EMBED_MODE", "local");
         // After reset the pipeline IS initialized (get_or_init happens in
         // embed_reset path). Still valid to shutdown — should clear.
         let _ = embed_reset();
@@ -1801,7 +1832,6 @@ mod tests {
             "unexpected shutdown response: {second}"
         );
         assert!(second.contains("\"shutdown\":true"));
-        std::env::remove_var("RUST_EMBED_PERSIST_ENABLED");
     }
 
     #[test]

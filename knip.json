@@ -20,7 +20,15 @@
     "scripts/scheduled-backup-runner.mjs",
     "scripts/set-github-pat.mjs",
     "scripts/wal-checkpoint.mjs",
-    "scripts/public-chat-gateway.mjs"
+    "scripts/public-chat-gateway.mjs",
+    "apps/memphis-desktop/ui/app.js",
+    "apps/memphis-desktop/ui/management.js",
+    "apps/memphis-desktop/ui/mission.js",
+    "apps/memphis-desktop/ui/panel.js",
+    "apps/memphis-desktop/ui/workspace.js",
+    "scripts/bootstrap-dotenv.mts",
+    "scripts/check-linux-profile.mjs",
+    "scripts/check-linux-rollback.mjs"
   ],
   "ignore": [
     "benchmark-search.ts",
@@ -37,6 +45,11 @@
     "tests/helpers/secret-cli-process.mts",
     ".probe/probe-audit.mts",
     ".probe/probe-manifest.mts",
-    "analytics/.venv/**"
-  ]
+    "analytics/.venv/**",
+    "bin/writer-admission.d.mts",
+    "scripts/recovery-format.d.mts",
+    "scripts/recovery-network.d.mts",
+    "apps/memphis-desktop/target/**"
+  ],
+  "ignoreDependencies": ["sharp"]
 }

@@ -5,6 +5,7 @@ import {
   fdatasyncSync,
   fstatSync,
   fsyncSync,
+  linkSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -134,38 +135,65 @@ export class TaskQueueWal {
 
   public enqueue(task: unknown): WalRecord {
     const payload = JSON.stringify(task);
-    const encoded = encodeRecord(payload);
-
-    return this.withLock(() => {
-      this.rotateIfNeeded(encoded.length);
-      const fd = openSync(this.walPath, 'a', 0o600);
-      try {
-        const offset = fstatSync(fd).size;
-        writeSync(fd, encoded, 0, encoded.length, offset);
-        if (this.mode === 'financial') {
-          fdatasyncSync(fd);
-        }
-        return {
-          payload,
-          offset,
-          length: encoded.length,
-        };
-      } finally {
-        closeSync(fd);
-      }
-    });
+    return this.withLock(() => this.appendLocked(payload));
   }
 
   public recoverAndRead(): WalRecord[] {
+    return this.withLock(() => this.readRecordsLocked());
+  }
+
+  /**
+   * Run one atomic read → decide → append step under the WAL file lock.
+   *
+   * `fn` receives the records recovered from the WAL (a torn tail is
+   * truncated first) and returns the appends to persist together with its
+   * result. The read, the decision and the appends share one critical
+   * section, so a capacity check or claim derived from `records` cannot
+   * interleave with another process's append.
+   */
+  public transact<T>(
+    fn: (records: WalRecord[]) => { result: T; append?: unknown; checkpoint?: () => unknown[] },
+  ): T {
     return this.withLock(() => {
-      this.ensureActiveWal();
-      const data = readFileSync(this.walPath);
-      const parsed = parseRecords(data);
-      if (parsed.validBytes < data.length) {
-        truncateSync(this.walPath, parsed.validBytes);
+      const records = this.readRecordsLocked();
+      const { result, append, checkpoint } = fn(records);
+      if (append !== undefined) {
+        this.appendLocked(JSON.stringify(append), checkpoint);
       }
-      return parsed.records;
+      return result;
     });
+  }
+
+  private readRecordsLocked(): WalRecord[] {
+    this.ensureActiveWal();
+    const data = readFileSync(this.walPath);
+    const parsed = parseRecords(data);
+    if (parsed.validBytes < data.length) {
+      truncateSync(this.walPath, parsed.validBytes);
+    }
+    return parsed.records;
+  }
+
+  private appendLocked(payload: string, checkpoint?: () => unknown[]): WalRecord {
+    const encoded = encodeRecord(payload);
+    this.rotateIfNeeded(encoded.length, checkpoint);
+    const fd = openSync(this.walPath, 'a', 0o600);
+    try {
+      const offset = fstatSync(fd).size;
+      if (writeSync(fd, encoded, 0, encoded.length, offset) !== encoded.length) {
+        throw new Error('short WAL append');
+      }
+      if (this.mode === 'financial') {
+        fdatasyncSync(fd);
+      }
+      return {
+        payload,
+        offset,
+        length: encoded.length,
+      };
+    } finally {
+      closeSync(fd);
+    }
   }
 
   private ensureActiveWal(): void {
@@ -174,7 +202,7 @@ export class TaskQueueWal {
     closeSync(fd);
   }
 
-  private rotateIfNeeded(nextRecordBytes: number): void {
+  private rotateIfNeeded(nextRecordBytes: number, checkpoint?: () => unknown[]): void {
     const currentSize = existsSync(this.walPath) ? statSync(this.walPath).size : 0;
     if (currentSize + nextRecordBytes <= this.maxWalBytes) {
       return;
@@ -183,6 +211,11 @@ export class TaskQueueWal {
     const tmpPath = `${this.walPath}.tmp`;
     const tmpFd = openSync(tmpPath, 'w', 0o600);
     try {
+      // A new segment must start with the pending work from the previous one.
+      for (const item of checkpoint?.() ?? []) {
+        const bytes = encodeRecord(JSON.stringify(item));
+        if (writeSync(tmpFd, bytes) !== bytes.length) throw new Error('short WAL checkpoint write');
+      }
       fdatasyncSync(tmpFd);
     } finally {
       closeSync(tmpFd);
@@ -192,9 +225,9 @@ export class TaskQueueWal {
       throw new Error('fault-inject: wal-rename-pre-sync');
     }
 
-    const archivePath = `${this.walPath}.${Date.now()}.log`;
+    const archivePath = `${this.walPath}.${Date.now()}-${randomUUID()}.log`;
     if (existsSync(this.walPath)) {
-      renameSync(this.walPath, archivePath);
+      linkSync(this.walPath, archivePath);
     }
     renameSync(tmpPath, this.walPath);
     this.fsyncParentDir();

@@ -153,6 +153,11 @@ struct BoundedExecOutput {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     truncated: bool,
+    /// True when the process exited but something it started in the
+    /// background still held one of the output pipes open. The exit status
+    /// is the process's own; the streams carry what was read before the
+    /// drain gave up.
+    descendant_open: bool,
 }
 
 fn run_bounded_exec(
@@ -174,22 +179,35 @@ fn run_bounded_process(
     use std::sync::mpsc;
     use std::time::{Duration, Instant};
 
-    fn drain(mut input: impl std::io::Read) -> std::io::Result<(Vec<u8>, bool)> {
-        let mut captured = Vec::new();
-        let mut truncated = false;
+    #[derive(Default)]
+    struct Captured {
+        bytes: Vec<u8>,
+        truncated: bool,
+    }
+
+    fn drain(
+        mut input: impl std::io::Read,
+        sink: std::sync::Arc<std::sync::Mutex<Captured>>,
+    ) -> std::io::Result<()> {
         let mut chunk = [0_u8; 8192];
         loop {
             let count = input.read(&mut chunk)?;
             if count == 0 {
                 break;
             }
-            let room = 32_001_usize.saturating_sub(captured.len());
-            captured.extend_from_slice(&chunk[..count.min(room)]);
-            if count > room || captured.len() > 32_000 {
-                truncated = true;
+            let mut captured = sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let room = 32_001_usize.saturating_sub(captured.bytes.len());
+            captured.bytes.extend_from_slice(&chunk[..count.min(room)]);
+            if count > room || captured.bytes.len() > 32_000 {
+                captured.truncated = true;
             }
         }
-        Ok((captured, truncated))
+        Ok(())
+    }
+
+    fn take_captured(sink: std::sync::Arc<std::sync::Mutex<Captured>>) -> Captured {
+        let mut guard = sink.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::mem::take(&mut *guard)
     }
 
     fn stop(child: &mut std::process::Child) {
@@ -211,9 +229,9 @@ fn run_bounded_process(
         use std::os::unix::process::CommandExt;
         process.process_group(0);
     }
-    let mut child = process
-        .spawn()
-        .map_err(|error| OperatorError::Message(format!("exec failed to start: {error}")))?;
+    let mut child = process.spawn().map_err(|error| {
+        OperatorError::ToolNotDispatched(format!("exec failed to start: {error}"))
+    })?;
     let (stdout, stderr) = match (child.stdout.take(), child.stderr.take()) {
         (Some(stdout), Some(stderr)) => (stdout, stderr),
         _ => {
@@ -224,13 +242,21 @@ fn run_bounded_process(
         }
     };
     let (send, receive) = mpsc::channel();
-    let send_stdout = send.clone();
-    std::thread::spawn(move || {
-        let _ = send_stdout.send((0_u8, drain(stdout)));
-    });
-    std::thread::spawn(move || {
-        let _ = send.send((1_u8, drain(stderr)));
-    });
+    let stdout_sink = std::sync::Arc::new(std::sync::Mutex::new(Captured::default()));
+    let stderr_sink = std::sync::Arc::new(std::sync::Mutex::new(Captured::default()));
+    {
+        let sink = std::sync::Arc::clone(&stdout_sink);
+        let send_stdout = send.clone();
+        std::thread::spawn(move || {
+            let _ = send_stdout.send((0_u8, drain(stdout, sink)));
+        });
+    }
+    {
+        let sink = std::sync::Arc::clone(&stderr_sink);
+        std::thread::spawn(move || {
+            let _ = send.send((1_u8, drain(stderr, sink)));
+        });
+    }
     let deadline = Instant::now() + Duration::from_millis(timeout_ms);
     let status = loop {
         if cancel_flag.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
@@ -256,31 +282,32 @@ fn run_bounded_process(
             }
         }
     };
-    let mut results: [Option<(Vec<u8>, bool)>; 2] = [None, None];
+    // The process exited and its status is known. Its pipes normally close
+    // in the same instant; a background child the command started (for
+    // example `( sleep 25 ) | ssh ... &`) inherits them and keeps them
+    // open. That is not an unknown outcome: wait briefly for the streams,
+    // then keep what was captured and say the output may be incomplete.
+    // Until 2026-12-27 this waited two seconds, gave up and returned
+    // `ToolOutcomeUnknown("output pipes did not close cleanly")`, which
+    // armed the recovery guard and paused the session until `/recovery`.
     let drain_deadline = Instant::now() + Duration::from_secs(2);
-    for _ in 0..2 {
+    let mut open_streams = 2usize;
+    while open_streams > 0 {
         let remaining = drain_deadline.saturating_duration_since(Instant::now());
         match receive.recv_timeout(remaining) {
-            Ok((index, Ok(result))) => results[index as usize] = Some(result),
-            _ => {
-                stop(&mut child);
-                return Err(OperatorError::ToolOutcomeUnknown(
-                    "output pipes did not close cleanly; side effects may have occurred".into(),
-                ));
-            }
+            Ok(_) => open_streams -= 1,
+            Err(_) => break,
         }
     }
-    let (stdout, stdout_truncated) = results[0]
-        .take()
-        .ok_or_else(|| OperatorError::ToolOutcomeUnknown("missing stdout result".into()))?;
-    let (stderr, stderr_truncated) = results[1]
-        .take()
-        .ok_or_else(|| OperatorError::ToolOutcomeUnknown("missing stderr result".into()))?;
+    let descendant_open = open_streams > 0;
+    let stdout = take_captured(stdout_sink);
+    let stderr = take_captured(stderr_sink);
     Ok(BoundedExecOutput {
         exit_code: status.code().unwrap_or(1),
-        stdout,
-        stderr,
-        truncated: stdout_truncated || stderr_truncated,
+        stdout: stdout.bytes,
+        stderr: stderr.bytes,
+        truncated: stdout.truncated || stderr.truncated || descendant_open,
+        descendant_open,
     })
 }
 
@@ -324,6 +351,53 @@ pub(crate) fn execute_native_tool_for_turn(
     result
 }
 
+fn explicit_native_tool_policy(runtime: &OperatorRuntime, tool_name: &str) -> Option<String> {
+    let path = std::path::Path::new(&runtime.config.database_path);
+    if matches!(path.try_exists(), Ok(false)) {
+        return None;
+    }
+    let conn = match rusqlite::Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    ) {
+        Ok(conn) => conn,
+        Err(_) => return Some("__unavailable__".to_string()),
+    };
+    let _ = conn.busy_timeout(std::time::Duration::from_millis(2000));
+    match conn.query_row(
+        "SELECT policy FROM tool_permissions WHERE tool_name = ?1",
+        rusqlite::params![tool_name],
+        |row| row.get::<_, String>(0),
+    ) {
+        Ok(policy) => Some(policy),
+        Err(rusqlite::Error::QueryReturnedNoRows) => None,
+        Err(error) if error.to_string() == "no such table: tool_permissions" => None,
+        Err(_) => Some("__unavailable__".to_string()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn native_tool_denied(
+    message: String,
+    gate: &str,
+    tool: &str,
+    required_tier: Option<u8>,
+    max_tier: Option<u8>,
+    remedy_kind: &str,
+    remedy_hint: String,
+) -> OperatorError {
+    OperatorError::ToolDenied {
+        message,
+        gate: gate.to_string(),
+        tool: tool.to_string(),
+        surface: "native".to_string(),
+        required_tier,
+        max_tier,
+        remedy_kind: remedy_kind.to_string(),
+        remedy_hint,
+    }
+}
+
 fn execute_native_tool_inner(
     runtime: &OperatorRuntime,
     call: &ChatToolCall,
@@ -332,17 +406,79 @@ fn execute_native_tool_inner(
 ) -> Result<(String, String), OperatorError> {
     let tier = tool_tier(call.name.as_str());
     if tier == u8::MAX {
-        return Err(OperatorError::Message(format!(
-            "unsupported native rust chat tool: {}",
-            call.name
-        )));
+        return Err(native_tool_denied(
+            format!("unsupported native rust chat tool: {}", call.name),
+            "unknown_tool",
+            call.name.as_str(),
+            None,
+            Some(max_tier),
+            "none",
+            "No manifest entry or executor declares this tool; verify the name against the tool manifest instead of retrying.".to_string(),
+        ));
     }
     if tier > max_tier {
-        return Err(OperatorError::Message(format!(
-            "tool '{}' requires tier {} but current surface allows max tier {}. \
-             Use an authorized surface whose policy permits this operation.",
-            call.name, tier, max_tier
-        )));
+        return Err(native_tool_denied(
+            format!(
+                "tool '{}' requires tier {} but current surface allows max tier {}. \
+                 Use an authorized surface whose policy permits this operation.",
+                call.name, tier, max_tier
+            ),
+            "tier_limit",
+            call.name.as_str(),
+            Some(tier),
+            Some(max_tier),
+            "operator_approval",
+            format!(
+                "Surface 'native' allows up to tier {}; {} requires tier {}. The operator can approve this specific call or run it on an operator surface.",
+                max_tier, call.name, tier
+            ),
+        ));
+    }
+    match explicit_native_tool_policy(runtime, call.name.as_str()).as_deref() {
+        None | Some("allow") => {}
+        Some("deny") => {
+            return Err(native_tool_denied(
+                format!("tool '{}' is denied by operator policy", call.name),
+                "policy_denied",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "operator_policy_change",
+                format!(
+                    "Operator policy explicitly denies {}; the operator must change that tool policy before it can run.",
+                    call.name
+                ),
+            ));
+        }
+        Some("require-approval") => {
+            return Err(native_tool_denied(
+                format!("tool '{}' requires approval", call.name),
+                "approval_required",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "operator_approval",
+                format!(
+                    "The operator must approve this specific {} call before it can run.",
+                    call.name
+                ),
+            ));
+        }
+        Some(_) => {
+            return Err(native_tool_denied(
+                format!(
+                    "tool '{}' has an unrecognized operator policy and is denied",
+                    call.name
+                ),
+                "policy_denied",
+                call.name.as_str(),
+                Some(tier),
+                Some(max_tier),
+                "none",
+                "Fix the tool_permissions row policy to allow, deny or require-approval."
+                    .to_string(),
+            ));
+        }
     }
     match call.name.as_str() {
         "memphis_journal" => {
@@ -351,7 +487,7 @@ fn execute_native_tool_inner(
                 .get("content")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_journal requires content".to_string())
+                    OperatorError::ToolNotDispatched("memphis_journal requires content".to_string())
                 })?;
             let tags = value_string_array(call.arguments.get("tags"));
             // The chain travels with the call. It used to be dropped here,
@@ -360,6 +496,11 @@ fn execute_native_tool_inner(
             // different results. The name is validated against
             // `JOURNAL_TARGET_CHAINS` inside the tool.
             let chain = call.arguments.get("chain").and_then(Value::as_str);
+            if chain.map(str::trim) == Some("soul") {
+                return Err(OperatorError::ToolNotDispatched(
+                    "Writing to soul requires one-time operator approval through MCP.".to_string(),
+                ));
+            }
             let result = run_native_journal(runtime, content, tags, chain)?;
             let json = serde_json::to_string(&result)
                 .map_err(|error| OperatorError::Json(error.to_string()))?;
@@ -377,7 +518,7 @@ fn execute_native_tool_inner(
                 .get("query")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_recall requires query".to_string())
+                    OperatorError::ToolNotDispatched("memphis_recall requires query".to_string())
                 })?;
             let limit = value_usize(call.arguments.get("limit")).unwrap_or(5);
             let result = runtime.search_semantic(query, limit)?;
@@ -394,7 +535,7 @@ fn execute_native_tool_inner(
                 .get("query")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_search requires query".to_string())
+                    OperatorError::ToolNotDispatched("memphis_search requires query".to_string())
                 })?;
             let limit = value_usize(call.arguments.get("limit")).unwrap_or(5);
             let chain = call.arguments.get("chain").and_then(Value::as_str);
@@ -447,7 +588,7 @@ fn execute_native_tool_inner(
         }
         "memphis_soul_write" => {
             let updates = call.arguments.get("updates").cloned().ok_or_else(|| {
-                OperatorError::Message("memphis_soul_write requires updates".to_string())
+                OperatorError::ToolNotDispatched("memphis_soul_write requires updates".to_string())
             })?;
             let result = run_soul_write(runtime, updates)?;
             let json = serde_json::to_string(&result)
@@ -464,7 +605,7 @@ fn execute_native_tool_inner(
         }
         "memphis_case_query" => {
             let query_value = call.arguments.get("query").cloned().ok_or_else(|| {
-                OperatorError::Message("memphis_case_query requires query".to_string())
+                OperatorError::ToolNotDispatched("memphis_case_query requires query".to_string())
             })?;
             let query = serde_json::from_value::<CaseQuery>(query_value)
                 .map_err(|error| OperatorError::Json(error.to_string()))?;
@@ -493,7 +634,7 @@ fn execute_native_tool_inner(
             // refused in the cockpit.
             let entry_value = normalize_case_append_input(&call.arguments);
             let entry = serde_json::from_value::<CaseEntry>(entry_value)
-                .map_err(|error| OperatorError::Json(error.to_string()))?;
+                .map_err(|error| OperatorError::ToolNotDispatched(error.to_string()))?;
             let result = append_case_entry(runtime, &entry)?;
             let json = serde_json::to_string(&json!({
                 "success": true,
@@ -535,7 +676,7 @@ fn execute_native_tool_inner(
                 .get("path")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_code_read requires path".to_string())
+                    OperatorError::ToolNotDispatched("memphis_code_read requires path".to_string())
                 })?;
             let start_line = call
                 .arguments
@@ -563,10 +704,10 @@ fn execute_native_tool_inner(
             let home_path = Path::new(&home);
             let resolved = resolve_code_read_path(path_str, home_path);
             if let Err(reason) = assert_code_read_path_not_blocked(&resolved) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
             if let Err(reason) = assert_code_read_within_read_roots(&resolved) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
 
             let content = fs::read_to_string(&resolved)
@@ -583,7 +724,7 @@ fn execute_native_tool_inner(
             // endLine 400) underflowed a `usize` and panicked the
             // chat worker on 2026-10-27.
             let range = resolve_code_read_range(total_lines, start_line, end_line, limit)
-                .map_err(OperatorError::Message)?;
+                .map_err(OperatorError::ToolNotDispatched)?;
 
             let slice: Vec<&str> = lines
                 .get(range.start..range.slice_end())
@@ -628,7 +769,7 @@ fn execute_native_tool_inner(
                 .get("pattern")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_grep requires pattern".to_string())
+                    OperatorError::ToolNotDispatched("memphis_grep requires pattern".to_string())
                 })?;
             let home = std::env::var("HOME").unwrap_or_else(|_| "/home/memphis".to_string());
             let home_path = std::path::Path::new(&home);
@@ -644,10 +785,10 @@ fn execute_native_tool_inner(
             // `MEMPHIS_CODE_READ_ROOTS` narrows it when set. Vault
             // material stays refused — the output is indexed.
             if let Err(reason) = assert_code_read_path_not_blocked(base) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
             if let Err(reason) = assert_code_read_within_read_roots(base) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
             // The registry names the result cap `limit`; the native arm
             // called it `maxResults`, so a caller that learned the
@@ -731,7 +872,7 @@ fn execute_native_tool_inner(
                 .get("pattern")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_glob requires pattern".to_string())
+                    OperatorError::ToolNotDispatched("memphis_glob requires pattern".to_string())
                 })?;
             let home = std::env::var("HOME").unwrap_or_else(|_| "/home/memphis".to_string());
             let home_path = std::path::Path::new(&home);
@@ -747,10 +888,10 @@ fn execute_native_tool_inner(
             // `MEMPHIS_CODE_READ_ROOTS` narrows it when set. Vault
             // material stays refused — the output is indexed.
             if let Err(reason) = assert_code_read_path_not_blocked(base) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
             if let Err(reason) = assert_code_read_within_read_roots(base) {
-                return Err(OperatorError::Message(reason));
+                return Err(OperatorError::ToolNotDispatched(reason));
             }
 
             // The registry names the cap `limit`; the native arm had a
@@ -818,7 +959,7 @@ fn execute_native_tool_inner(
                             .get("command")
                             .and_then(Value::as_str)
                             .ok_or_else(|| {
-                                OperatorError::Message(
+                                OperatorError::ToolNotDispatched(
                                     "memphis_git requires subcommand".to_string(),
                                 )
                             })?;
@@ -847,7 +988,7 @@ fn execute_native_tool_inner(
             ];
             let subcmd = subcommand.split_whitespace().next().unwrap_or("");
             if !read_only.contains(&subcmd) {
-                return Err(OperatorError::Message(format!(
+                return Err(OperatorError::ToolNotDispatched(format!(
                     "memphis_git: '{}' is not a read-only git subcommand",
                     subcmd
                 )));
@@ -868,7 +1009,7 @@ fn execute_native_tool_inner(
                     .iter()
                     .any(|arg| arg == "--ext-diff" || arg == "--textconv")
             {
-                return Err(OperatorError::Message("memphis_git permits only read-only forms; use an authorized exec for mutations".into()));
+                return Err(OperatorError::ToolNotDispatched("memphis_git permits only read-only forms; use an authorized exec for mutations".into()));
             }
             let mut process = std::process::Command::new("git");
             process
@@ -896,7 +1037,8 @@ fn execute_native_tool_inner(
                 "stdout": stdout,
                 "stderr": stderr,
                 "exitCode": output.exit_code,
-                "truncated": truncated
+                "truncated": truncated,
+                "outputIncomplete": output.descendant_open
             });
             Ok((
                 format!("git {} exit={}", subcmd, output.exit_code),
@@ -914,7 +1056,7 @@ fn execute_native_tool_inner(
                 .get("url")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_web_fetch requires url".to_string())
+                    OperatorError::ToolNotDispatched("memphis_web_fetch requires url".to_string())
                 })?;
             // The same number the TypeScript arm uses, and the same
             // ceiling the tool schema advertises.
@@ -946,7 +1088,8 @@ fn execute_native_tool_inner(
             let mut raw: Vec<u8> = Vec::new();
             let mut hops = 0usize;
             loop {
-                assert_url_safe_with(&current, allow_private).map_err(OperatorError::Message)?;
+                assert_url_safe_with(&current, allow_private)
+                    .map_err(OperatorError::ToolNotDispatched)?;
                 let agent = ureq::AgentBuilder::new()
                     .timeout(timeout)
                     .redirects(0)
@@ -966,8 +1109,8 @@ fn execute_native_tool_inner(
                             "web_fetch failed: redirect without a location".to_string(),
                         )
                     })?;
-                    current =
-                        resolve_redirect(&current, location).map_err(OperatorError::Message)?;
+                    current = resolve_redirect(&current, location)
+                        .map_err(OperatorError::ToolNotDispatched)?;
                     hops += 1;
                     continue;
                 }
@@ -1008,7 +1151,9 @@ fn execute_native_tool_inner(
                 .get("query")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_brave_search requires query".to_string())
+                    OperatorError::ToolNotDispatched(
+                        "memphis_brave_search requires query".to_string(),
+                    )
                 })?;
             let input = BraveSearchInput {
                 query: query.to_string(),
@@ -1049,7 +1194,7 @@ fn execute_native_tool_inner(
                 .get("command")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_exec requires command".to_string())
+                    OperatorError::ToolNotDispatched("memphis_exec requires command".to_string())
                 })?;
 
             let timeout_ms = runtime
@@ -1070,7 +1215,8 @@ fn execute_native_tool_inner(
                 "exitCode": output.exit_code,
                 "stdout": stdout,
                 "stderr": stderr,
-                "truncated": truncated
+                "truncated": truncated,
+                "outputIncomplete": output.descendant_open
             });
 
             Ok((
@@ -1142,17 +1288,18 @@ fn execute_native_tool_inner(
             // the case table in tests/fixtures/self-modify-contract.json
             // checks it against the TypeScript arm.
             let canonical = canonical_self_modify_request(&call.arguments)
-                .map_err(OperatorError::Message)?;
+                .map_err(OperatorError::ToolNotDispatched)?;
 
             // The native arm's own boundary: a queued request must not name
             // a file that leaves the runtime repository through a symlink.
             // The shared rule refuses a path that NAMES something outside;
             // this refuses a path that POINTS there.
             let root = fs::canonicalize(&runtime.config.runtime_root).map_err(|_| {
-                OperatorError::Message("runtime repository root is unavailable".into())
+                OperatorError::ToolNotDispatched("runtime repository root is unavailable".into())
             })?;
             for file in &canonical.request.files {
-                assert_inside_runtime_root(&root, file).map_err(OperatorError::Message)?;
+                assert_inside_runtime_root(&root, file)
+                    .map_err(OperatorError::ToolNotDispatched)?;
             }
 
             // Queue only a proposal. Operator authentication and all code
@@ -1202,7 +1349,7 @@ fn execute_native_tool_inner(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
-                    OperatorError::Message(
+                    OperatorError::ToolNotDispatched(
                         "memphis_classify requires a non-empty state".to_string(),
                     )
                 })?
@@ -1214,7 +1361,7 @@ fn execute_native_tool_inner(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
-                    OperatorError::Message(
+                    OperatorError::ToolNotDispatched(
                         "memphis_classify requires a non-empty question".to_string(),
                     )
                 })?
@@ -1228,7 +1375,7 @@ fn execute_native_tool_inner(
                     value
                 }
                 _ => {
-                    return Err(OperatorError::Message(
+                    return Err(OperatorError::ToolNotDispatched(
                         "memphis_classify type must be choice, noul or score".to_string(),
                     ))
                 }
@@ -1239,13 +1386,13 @@ fn execute_native_tool_inner(
             // cockpit and the gateway turn the same criteria into the
             // same options — the object form AND the array form.
             let criteria_value = call.arguments.get("criteria").ok_or_else(|| {
-                OperatorError::Message(
+                OperatorError::ToolNotDispatched(
                     "memphis_classify requires criteria as a {key: description} object or an array of labels".to_string(),
                 )
             })?;
             let options: Vec<(String, String)> =
                 normalize_classify_criteria(criteria_value, &question_type)
-                    .map_err(OperatorError::Message)?;
+                    .map_err(OperatorError::ToolNotDispatched)?;
 
             if question_type == "score"
                 && options
@@ -1253,7 +1400,7 @@ fn execute_native_tool_inner(
                     .enumerate()
                     .any(|(i, (key, _))| key != &i.to_string())
             {
-                return Err(OperatorError::Message(
+                return Err(OperatorError::ToolNotDispatched(
                     "memphis_classify score object keys must be ordered positions 0..n-1"
                         .to_string(),
                 ));
@@ -1265,7 +1412,7 @@ fn execute_native_tool_inner(
                         .as_f64()
                         .filter(|value| value.is_finite() && (0.0..=1.0).contains(value))
                         .ok_or_else(|| {
-                            OperatorError::Message(
+                            OperatorError::ToolNotDispatched(
                                 "memphis_classify threshold must be a finite number from 0 to 1"
                                     .to_string(),
                             )
@@ -1277,7 +1424,7 @@ fn execute_native_tool_inner(
                 Some(value) if value.as_f64() == Some(1.0) => 1,
                 Some(value) if value.as_f64() == Some(2.0) => 2,
                 _ => {
-                    return Err(OperatorError::Message(
+                    return Err(OperatorError::ToolNotDispatched(
                         "memphis_classify orders must be 1 or 2".to_string(),
                     ))
                 }
@@ -1417,7 +1564,7 @@ fn execute_native_tool_inner(
                         .get("name")
                         .and_then(Value::as_str)
                         .ok_or_else(|| {
-                            OperatorError::Message("cron add requires name".to_string())
+                            OperatorError::ToolNotDispatched("cron add requires name".to_string())
                         })?;
                     // The script file carries the expression in its
                     // `# schedule:` header — the format the crons bridge
@@ -1434,7 +1581,7 @@ fn execute_native_tool_inner(
                         .get("script")
                         .and_then(Value::as_str)
                         .ok_or_else(|| {
-                            OperatorError::Message("cron add requires script".to_string())
+                            OperatorError::ToolNotDispatched("cron add requires script".to_string())
                         })?;
 
                     std::fs::create_dir_all(&cron_dir).map_err(|e| {
@@ -1486,7 +1633,7 @@ fn execute_native_tool_inner(
                         .get("name")
                         .and_then(Value::as_str)
                         .ok_or_else(|| {
-                            OperatorError::Message("cron remove requires name".to_string())
+                            OperatorError::ToolNotDispatched("cron remove requires name".to_string())
                         })?;
                     let file_path = cron_dir.join(name);
                     if file_path.exists() {
@@ -1516,11 +1663,11 @@ fn execute_native_tool_inner(
                         .get("name")
                         .and_then(Value::as_str)
                         .ok_or_else(|| {
-                            OperatorError::Message("cron enable requires name".to_string())
+                            OperatorError::ToolNotDispatched("cron enable requires name".to_string())
                         })?;
                     let file_path = cron_dir.join(name);
                     if !file_path.exists() {
-                        return Err(OperatorError::Message(format!(
+                        return Err(OperatorError::ToolNotDispatched(format!(
                             "Cron script not found: {}",
                             name
                         )));
@@ -1546,11 +1693,11 @@ fn execute_native_tool_inner(
                         .get("name")
                         .and_then(Value::as_str)
                         .ok_or_else(|| {
-                            OperatorError::Message("cron disable requires name".to_string())
+                            OperatorError::ToolNotDispatched("cron disable requires name".to_string())
                         })?;
                     let file_path = cron_dir.join(name);
                     if !file_path.exists() {
-                        return Err(OperatorError::Message(format!(
+                        return Err(OperatorError::ToolNotDispatched(format!(
                             "Cron script not found: {}",
                             name
                         )));
@@ -1569,7 +1716,7 @@ fn execute_native_tool_inner(
                         ),
                     ))
                 }
-                other => Err(OperatorError::Message(format!(
+                other => Err(OperatorError::ToolNotDispatched(format!(
                     "memphis_cron_script: unknown action '{}'. Use list, add, remove, enable, disable.",
                     other
                 ))),
@@ -1583,7 +1730,7 @@ fn execute_native_tool_inner(
             let limit = value_usize(call.arguments.get("limit"));
             if let Some(limit) = limit {
                 if !(1..=100).contains(&limit) {
-                    return Err(OperatorError::Message(
+                    return Err(OperatorError::ToolNotDispatched(
                         "tool limit must be an integer between 1 and 100".to_string(),
                     ));
                 }
@@ -1591,14 +1738,14 @@ fn execute_native_tool_inner(
             let offset = value_usize(call.arguments.get("offset"));
             if let Some(raw_offset) = call.arguments.get("offset") {
                 if !raw_offset.is_null() && offset.is_none() {
-                    return Err(OperatorError::Message(
+                    return Err(OperatorError::ToolNotDispatched(
                         "tool offset must be an integer >= 0".to_string(),
                     ));
                 }
             }
             if let Some(offset) = offset {
                 if offset > 1000 {
-                    return Err(OperatorError::Message(
+                    return Err(OperatorError::ToolNotDispatched(
                         "tool offset must be an integer between 0 and 1000".to_string(),
                     ));
                 }
@@ -1649,7 +1796,9 @@ fn execute_native_tool_inner(
                 // holds. The TypeScript arm opens it, so refusing it here
                 // made the two arms disagree about the same directory.
                 if !is_scannable_chain_directory_name(chain_name) {
-                    return Err(OperatorError::Message("invalid chain name".to_string()));
+                    return Err(OperatorError::ToolNotDispatched(
+                        "invalid chain name".to_string(),
+                    ));
                 }
                 vec![chain_name.to_string()]
             } else {
@@ -1727,14 +1876,14 @@ fn execute_native_tool_inner(
                 .get("title")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_decide requires title".to_string())
+                    OperatorError::ToolNotDispatched("memphis_decide requires title".to_string())
                 })?;
             let choice = call
                 .arguments
                 .get("choice")
                 .and_then(Value::as_str)
                 .ok_or_else(|| {
-                    OperatorError::Message("memphis_decide requires choice".to_string())
+                    OperatorError::ToolNotDispatched("memphis_decide requires choice".to_string())
                 })?;
             let context = call
                 .arguments
@@ -1782,9 +1931,15 @@ fn execute_native_tool_inner(
                 ),
             ))
         }
-        other => Err(OperatorError::Message(format!(
-            "unsupported native rust chat tool: {other}"
-        ))),
+        other => Err(native_tool_denied(
+            format!("unsupported native rust chat tool: {other}"),
+            "unknown_tool",
+            other,
+            None,
+            Some(max_tier),
+            "none",
+            "No manifest entry or executor declares this tool; verify the name against the tool manifest instead of retrying.".to_string(),
+        )),
     }
 }
 
@@ -1815,6 +1970,119 @@ mod tests {
         ));
         std::fs::create_dir_all(&root).expect("create temp root");
         root
+    }
+
+    fn policy_runtime(root: &std::path::Path) -> OperatorRuntime {
+        let db_path = root.join("memphis.db");
+        let config = crate::config::OperatorConfig::from_iter([
+            ("HOME", "/tmp"),
+            ("MEMPHIS_DATA_DIR", root.to_string_lossy().as_ref()),
+            (
+                "DATABASE_URL",
+                format!("file:{}", db_path.to_string_lossy()).as_str(),
+            ),
+        ]);
+        OperatorRuntime { config }
+    }
+
+    fn set_tool_policy(runtime: &OperatorRuntime, tool: &str, policy: &str) {
+        let conn = crate::chat_session::open_sqlite_rw(&runtime.config.database_path)
+            .expect("open runtime db");
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS tool_permissions (
+               tool_name TEXT PRIMARY KEY,
+               policy TEXT NOT NULL,
+               updated_at TEXT NOT NULL
+             );",
+        )
+        .expect("create tool_permissions");
+        conn.execute(
+            "INSERT INTO tool_permissions (tool_name, policy, updated_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(tool_name) DO UPDATE SET policy = excluded.policy",
+            rusqlite::params![tool, policy, "2026-12-22T00:00:00Z"],
+        )
+        .expect("set tool policy");
+    }
+
+    #[test]
+    fn explicit_operator_policy_denies_native_tool_and_projects_structured_dto() {
+        let root = temp_root("policy-deny");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "deny");
+        let call = ChatToolCall {
+            id: "denied-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied {
+                gate,
+                tool,
+                surface,
+                required_tier,
+                ..
+            } => {
+                assert_eq!(gate, "policy_denied");
+                assert_eq!(tool, "memphis_recall");
+                assert_eq!(surface, "native");
+                assert_eq!(*required_tier, Some(0));
+            }
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        assert!(error.to_string().contains("denied by operator policy"));
+
+        let projected = crate::chat::project_tool_error(&error);
+        assert_eq!(projected["code"], "TOOL_DENIED");
+        assert_eq!(projected["gate"], "policy_denied");
+        assert_eq!(projected["tool"], "memphis_recall");
+        assert_eq!(projected["remedy"]["kind"], "operator_policy_change");
+        assert!(!projected["remedy"]["hint"]
+            .as_str()
+            .unwrap_or("")
+            .contains("raise"));
+    }
+
+    #[test]
+    fn explicit_operator_policy_requires_approval_on_native_surface() {
+        let root = temp_root("policy-approval");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "require-approval");
+        let call = ChatToolCall {
+            id: "approval-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied { gate, .. } => assert_eq!(gate, "approval_required"),
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        let projected = crate::chat::project_tool_error(&error);
+        assert_eq!(projected["gate"], "approval_required");
+        assert_eq!(projected["remedy"]["kind"], "operator_approval");
+    }
+
+    #[test]
+    fn unrecognized_explicit_policy_fails_closed() {
+        let root = temp_root("policy-unknown");
+        let runtime = policy_runtime(&root);
+        set_tool_policy(&runtime, "memphis_recall", "future-policy");
+        let call = ChatToolCall {
+            id: "unknown-policy-call".to_string(),
+            name: "memphis_recall".to_string(),
+            arguments: json!({ "query": "hello" }),
+        };
+
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        match &error {
+            OperatorError::ToolDenied { gate, .. } => assert_eq!(gate, "policy_denied"),
+            other => panic!("expected ToolDenied, got {other:?}"),
+        }
+        assert!(error.to_string().contains("unrecognized operator policy"));
     }
 
     #[test]
@@ -1918,6 +2186,23 @@ mod tests {
     }
 
     #[test]
+    fn a_background_child_holding_a_pipe_does_not_make_the_result_unknown() {
+        let result = run_bounded_exec("echo first; sleep 5 & echo second", 5_000, None);
+        let output =
+            result.expect("the shell exited; a straggler must not make the outcome unknown");
+        assert_eq!(output.exit_code, 0);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            stdout.contains("first") && stdout.contains("second"),
+            "stdout: {stdout}"
+        );
+        assert!(
+            output.truncated,
+            "incomplete output must be marked as truncated"
+        );
+    }
+
+    #[test]
     fn exec_drains_large_output_without_storing_it_all() {
         let output = run_bounded_exec("head -c 200000 /dev/zero", 3_000, None).unwrap();
         assert_eq!(output.exit_code, 0);
@@ -1961,6 +2246,23 @@ mod tests {
             !chains.join("journal").exists(),
             "the entry must NOT also land in the default chain — that was the divergence"
         );
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn native_soul_journal_requires_operator_approval() {
+        let root = temp_root("journal-soul");
+        let runtime = runtime_for(&root);
+        let call = ChatToolCall {
+            id: "soul".into(),
+            name: "memphis_journal".into(),
+            arguments: json!({"content":"test", "chain":" soul ", "approved":true}),
+        };
+        assert!(matches!(
+            execute_native_tool(&runtime, &call, 2),
+            Err(OperatorError::ToolNotDispatched(_))
+        ));
+        assert!(!root.join("chains/soul").exists());
         let _ = std::fs::remove_dir_all(root);
     }
 

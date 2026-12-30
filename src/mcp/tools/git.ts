@@ -125,9 +125,9 @@ export function runMemphisGit(input: MemphisGitInput): MemphisGitOutput {
     const content = truncated ? output.slice(0, MAX_OUTPUT_CHARS) + '\n... (truncated)' : output;
 
     return { output: content, truncated };
-  } catch (err: unknown) {
-    const stderr = (err as { stderr?: string }).stderr ?? '';
-    const message = stderr || (err instanceof Error ? err.message : String(err));
-    return { output: '', truncated: false, error: message.slice(0, 2000) };
+  } catch {
+    // Command stderr can echo remote URLs with embedded credentials; project a
+    // fixed classification instead of serializing the child-process error.
+    return { output: '', truncated: false, error: 'git command failed' };
   }
 }

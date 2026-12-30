@@ -4,6 +4,7 @@ import {
   parseChatDispatchWorkPayload,
   type HttpChatRuntimeDeps,
 } from './chat-work.js';
+import { evaluateWorkOutcome } from './outcome-contract.js';
 import {
   executeScheduledTaskWorkPayload,
   finalizeCompletedScheduledTaskWork,
@@ -321,11 +322,29 @@ export class LocalWorkerRunner {
       },
     );
 
+    // A finished model turn is not a verified objective. Record the outcome
+    // contract next to the response; a failed acceptance check or a refusal
+    // fails the work item instead of reporting it as completed.
+    const outcome = evaluateWorkOutcome({ payload: work.payload, response: result });
     const completeAuth = await this.ensureAuth();
+    if (outcome.objective === 'not-satisfied') {
+      const message = 'the model turn finished but the requested objective was not satisfied';
+      this.deps.workPollingService.completeWork(completeAuth, {
+        workId: work.workId,
+        status: 'failed',
+        result: {
+          code: 'OBJECTIVE_NOT_SATISFIED',
+          message,
+          outcome,
+          response: result,
+        },
+      });
+      return { status: 'failed', error: message };
+    }
     const completed = this.deps.workPollingService.completeWork(completeAuth, {
       workId: work.workId,
       status: 'completed',
-      result,
+      result: { ...result, outcome },
     });
     finalizeCompletedChatGenerateWork(completed, {
       sessionRepository: this.deps.sessionRepository,

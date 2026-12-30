@@ -1,0 +1,233 @@
+/* Panel rozszerzony: Narzędzia, Pliki i media, Ustawienia. */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 20px 0;
+}
+.cards article {
+  background: #191b26;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tool-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.tool-head strong {
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 14px;
+}
+.badge {
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  color: var(--dim);
+}
+.badge.t0 {
+  color: var(--green);
+  border-color: #2c6a56;
+}
+.badge.t2 {
+  color: #ffd479;
+  border-color: #6a5a2c;
+}
+.badge.ro {
+  color: #79c7f8;
+  border-color: #2c5a6a;
+}
+.badge.off {
+  color: #ff9a9a;
+  border-color: #6a2c2c;
+}
+.cards article button.primary {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+.tool-out {
+  margin: 10px 0 24px;
+}
+.tool-out h2 {
+  font-size: 18px;
+  margin-bottom: 10px;
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+}
+.tool-out pre,
+.preview pre {
+  background: #14151f;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  overflow: auto;
+  max-height: 46vh;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.preview pre {
+  align-self: stretch;
+  width: 100%;
+}
+dialog.wide {
+  width: min(760px, 92vw);
+}
+dialog textarea.args {
+  width: 100%;
+  margin: 12px 0;
+  background: var(--card);
+  border: 1px solid #37394e;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-family: ui-monospace, 'JetBrains Mono', monospace;
+  font-size: 13px;
+  color: var(--text);
+  resize: vertical;
+}
+.files-bar {
+  display: flex;
+  gap: 9px;
+  margin: 20px 0 12px;
+  align-items: center;
+}
+.files-bar input {
+  flex: 1;
+  min-width: 0;
+  background: var(--card);
+  border: 1px solid #37394e;
+  border-radius: 10px;
+  padding: 9px 12px;
+}
+.files-bar button {
+  background: #191a24;
+  border: 1px solid #30313e;
+  border-radius: 10px;
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.files-split {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 1.4fr);
+  gap: 14px;
+}
+.file-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: auto;
+  max-height: 58vh;
+  background: #161722;
+}
+.file-list button {
+  width: 100%;
+  justify-content: flex-start;
+  border-radius: 0;
+  padding: 9px 12px;
+  gap: 9px;
+  font-size: 14px;
+}
+.file-list button.dir {
+  color: #9ecbff;
+}
+.file-list button small {
+  margin-left: auto;
+  color: var(--quiet);
+  font-size: 11px;
+}
+.file-list p {
+  padding: 12px;
+}
+.preview {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: #0d0e15;
+  padding: 12px;
+  min-height: 200px;
+  max-height: 58vh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.preview img,
+.preview video {
+  max-width: 100%;
+  max-height: 52vh;
+  border-radius: 10px;
+}
+.preview audio {
+  width: 100%;
+}
+.preview .name {
+  align-self: stretch;
+  font-size: 11px;
+  color: var(--quiet);
+  word-break: break-all;
+  font-family: ui-monospace, monospace;
+}
+.preview p {
+  margin: 0;
+}
+.tier-pick {
+  display: flex;
+  gap: 10px;
+  margin: 16px 0;
+  flex-wrap: wrap;
+}
+.tier-pick button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 16px;
+  flex: 1 1 180px;
+}
+.tier-pick button.chosen {
+  border-color: var(--accent);
+  background: var(--accent-bg);
+}
+.tier-pick button small {
+  color: var(--dim);
+  font-size: 12px;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  .files-split {
+    grid-template-columns: 1fr;
+  }
+}
+
+.badge.ok {
+  color: var(--green);
+  border-color: #2c6a56;
+}
+.badge.warn {
+  color: #ffd479;
+  border-color: #6a5a2c;
+}
+pre.err {
+  border-color: #6a2c2c;
+  color: #ffb3b3;
+}
+select {
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid #37394e;
+  border-radius: 10px;
+  padding: 9px 10px;
+  font: inherit;
+}
+.files-bar select {
+  flex: 0 0 auto;
+}

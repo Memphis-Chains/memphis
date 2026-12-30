@@ -1,5 +1,12 @@
+import {
+  ollamaModelContext,
+  ollamaShowContext,
+  recordOllamaLimit,
+} from '../../providers/ollama-context.js';
+
 export type OllamaReadiness = {
   reachable: boolean;
+  contextTokens?: number;
   model: string;
   modelPresent: boolean;
   canGenerate: boolean;
@@ -32,7 +39,7 @@ export async function probeOllamaReadiness(url: string, model: string): Promise<
       return { ...result, reason: 'invalid-response' };
     }
     result.reachable = true;
-    result.modelPresent = tags.models.some(
+    const installed = tags.models.find(
       (entry: unknown) =>
         !!entry &&
         typeof entry === 'object' &&
@@ -40,7 +47,11 @@ export async function probeOllamaReadiness(url: string, model: string): Promise<
         typeof entry.name === 'string' &&
         canonicalModel(entry.name) === canonicalModel(model),
     );
+    result.modelPresent = !!installed;
     if (!result.modelPresent) return { ...result, reason: 'model-missing' };
+    const tagged = ollamaModelContext(installed);
+    if (tagged) result.contextTokens = tagged;
+    recordOllamaLimit(base, model, tagged);
     result.reason = 'completion-unverified';
     const detailsResponse = await fetch(`${base}/api/show`, {
       method: 'POST',
@@ -51,6 +62,9 @@ export async function probeOllamaReadiness(url: string, model: string): Promise<
     });
     if (!detailsResponse.ok) return result;
     const details: unknown = await detailsResponse.json();
+    const shown = ollamaShowContext(details);
+    if (shown) result.contextTokens = Math.min(shown, tagged ?? shown);
+    recordOllamaLimit(base, model, result.contextTokens);
     result.canGenerate =
       !!details &&
       typeof details === 'object' &&

@@ -23,12 +23,15 @@ use crate::chat_session::{
     MessageToPersist, RunningCheckpointGuard,
 };
 use crate::chat_streaming::{ensure_chat_not_cancelled, StreamingOutputGuard};
-use crate::chat_tool_catalog::{max_tool_tier_from_env, native_tool_definitions, tool_tier};
+use crate::chat_tool_catalog::{
+    max_tool_tier_from_env, native_tool_definitions, native_tool_is_read_only, tool_tier,
+};
 use crate::chat_tool_executor::{execute_native_tool_for_turn, native_tool_result_failed};
 use crate::{
     provider::{
         configured_provider_statuses, resolve_provider, ChatMessage, ChatRequestOptions,
-        ChatStreamEvent, ChatToolDefinition, ProviderStatus, TokenUsageSummary,
+        ChatStreamEvent, ChatToolDefinition, MinimaxFlash, ProviderStatus, TokenUsageSummary,
+        MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS,
     },
     runtime::OperatorRuntime,
     think_stripper::{strip_think_blocks, ThinkStripper},
@@ -165,6 +168,8 @@ pub struct ChatExchange {
     pub messages: Vec<ChatTranscriptEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token_usage: Option<TokenUsageSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt_estimate: Option<crate::PromptEstimate>,
     #[serde(default)]
     pub degraded: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -206,6 +211,15 @@ pub struct JournalWriteResult {
 }
 
 impl OperatorRuntime {
+    /// Apply a turn override to this runtime snapshot only. The TUI clones
+    /// its client for each worker, so changing effort never edits process env.
+    pub fn set_minimax_reasoning_effort(&mut self, model: MinimaxFlash, level: &str) {
+        self.config.raw_env.insert(
+            "MINIMAX_REASONING_EFFORT".to_string(),
+            model.effort(Some(level)).to_string(),
+        );
+    }
+
     pub fn provider_statuses(&self) -> Vec<ProviderStatus> {
         configured_provider_statuses(&self.config)
     }
@@ -344,7 +358,7 @@ impl OperatorRuntime {
             .into_iter()
             .filter(|t| tool_tier(t.name.as_str()) <= max_tier)
             .collect();
-        let system_prompt = build_runtime_system_prompt(self, &tool_definitions)?;
+        let system_prompt = build_runtime_system_prompt(self, &tool_definitions, trimmed_prompt)?;
         let resolved_provider = resolve_provider(&self.config, provider)?;
         // Cascade: if the operator-selected provider isn't configured (e.g.
         // /provider minimax with no vault entry), fall back to local-fallback
@@ -390,7 +404,7 @@ impl OperatorRuntime {
                 .and_then(|value| value.parse::<u32>().ok())
                 .or_else(|| chat_max_tokens_explicit().and_then(|value| u32::try_from(value).ok()))
                 // Keep the generic 2048 default out of MiniMax Flash.
-                .or(Some(32_768)),
+                .or(Some(MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS)),
         };
 
         let input_classification = classify_input(trimmed_prompt);
@@ -432,6 +446,15 @@ impl OperatorRuntime {
             on_chunk(ChatStreamEvent::Text(format!(
                 "[recovery] Earlier work is incomplete. Side-effecting tools are paused. Inspect it with `/recovery` in the cockpit (or `memphis recovery list` in a terminal) before operator acknowledgement.\n{incomplete}\n{unsettled}\n"
             )));
+        }
+        if crate::chat_prompt::project_greeting_history(
+            &mut messages,
+            trimmed_prompt,
+            recovery_guard,
+        ) {
+            if let Some(prompt) = options.system_prompt.as_mut() {
+                prompt.push_str("\nRespond naturally to this greeting. Do not start or resume work from a greeting alone.");
+            }
         }
         let user_content = if !recovery_guard {
             wrapped_user
@@ -585,6 +608,7 @@ impl OperatorRuntime {
             reply: exchange.reply,
             messages: rows.into_iter().map(transcript_from_row).collect(),
             token_usage: exchange.token_usage,
+            prompt_estimate: exchange.prompt_estimate,
             degraded: exchange.degraded,
             degradation_reason: exchange.degradation_reason,
             effective_context_window: exchange.effective_context_window,
@@ -751,17 +775,10 @@ fn run_turn(
                     ))
                     .map_err(|error| OperatorError::Json(error.to_string()))?
                     .len() as u64;
-                    let output = if provider_runtime.name() == "minimax"
-                        && effective_model.to_ascii_lowercase().contains("m3")
-                    {
-                        options
-                            .minimax_max_completion_tokens
-                            .or(options.max_tokens)
-                            .unwrap_or(32_768)
-                            .clamp(1, 524_288)
-                    } else {
-                        options.max_tokens.unwrap_or(2_048)
-                    };
+                    let output = MinimaxFlash::parse(&effective_model)
+                        .filter(|_| provider_runtime.name() == "minimax")
+                        .map(|flash| flash.max_completion_tokens(options))
+                        .unwrap_or_else(|| options.max_tokens.unwrap_or(2_048));
                     crate::provider_budget::reserve(
                         conn,
                         &runtime.config,
@@ -934,9 +951,14 @@ fn run_turn(
                     reply: guarded,
                     messages: rows.into_iter().map(transcript_from_row).collect(),
                     token_usage: completion.token_usage,
+                    prompt_estimate: Some(crate::prompt_estimate::segments(
+                        options.system_prompt.as_deref(),
+                        &request_context,
+                        tool_definitions,
+                    )),
                     degraded: false,
                     degradation_reason: None,
-                    effective_context_window: completion.effective_context_window,
+                    effective_context_window: completion.effective_context_window.or(effective_context_window),
                     basal_prompt_classification: None,
                 });
             }
@@ -952,20 +974,7 @@ fn run_turn(
                 // Model-generated call IDs cannot prove idempotence. Default
                 // unknown tools to side-effecting until the operator reviews
                 // the earlier incomplete turn.
-                let read_only = matches!(
-                    tool_call.name.as_str(),
-                    "memphis_recall"
-                        | "memphis_search"
-                        | "memphis_health"
-                        | "memphis_soul_read"
-                        | "memphis_case_query"
-                        | "memphis_vault_list"
-                        | "memphis_chain_query"
-                        | "memphis_chain_verify"
-                        | "memphis_code_read"
-                        | "memphis_grep"
-                        | "memphis_glob"
-                );
+                let read_only = native_tool_is_read_only(tool_call.name.as_str());
                 if recovery_guard && !read_only {
                     *blocked_by_recovery = true;
                     return Err(OperatorError::Message(
@@ -1030,7 +1039,21 @@ fn run_turn(
                         in_flight_operations.retain(|id| id != &operation_id);
                         return Err(error);
                     }
-                    Err(_error) if !read_only => {
+                    // A call the runtime refused before dispatch — an
+                    // argument that failed validation, a name the surface
+                    // does not serve, a tier or path refusal — ran nothing.
+                    // It is a settled failure, not an unknown outcome: the
+                    // arm below records it `failed` and hands the error
+                    // back to the model, so the turn continues instead of
+                    // arming the recovery guard on a call that never ran.
+                    Err(error)
+                        if !read_only
+                            && !matches!(
+                                error,
+                                OperatorError::ToolNotDispatched(_)
+                                    | OperatorError::ToolDenied { .. }
+                            ) =>
+                    {
                         record_operation_unknown(&conn, &operation_id, "tool returned an error after dispatch; side effects cannot be ruled out")?;
                         in_flight_operations.retain(|id| id != &operation_id);
                         return Err(OperatorError::ToolOutcomeUnknown(format!(
@@ -1050,7 +1073,7 @@ fn run_turn(
                             .trim()
                             .to_string();
                         error_trail.push((tool_call.name.clone(), first_line));
-                        let error_json = json!({ "error": error.to_string() }).to_string();
+                        let error_json = project_tool_error(&error).to_string();
                         tool_failed = true;
                         (
                             format!("error: {}", error),
@@ -1187,6 +1210,34 @@ fn classify_input(content: &str) -> PromptRiskClassification {
 /// Validation happens BEFORE any mutation, so a rejected patch leaves the
 /// in-memory document byte-identical to what was loaded.
 
+pub(crate) fn project_tool_error(error: &OperatorError) -> serde_json::Value {
+    match error {
+        OperatorError::ToolDenied {
+            message,
+            gate,
+            tool,
+            surface,
+            required_tier,
+            max_tier,
+            remedy_kind,
+            remedy_hint,
+        } => json!({
+            "error": message,
+            "code": "TOOL_DENIED",
+            "gate": gate,
+            "tool": tool,
+            "surface": surface,
+            "requiredTier": required_tier,
+            "maxTier": max_tier,
+            "remedy": {
+                "kind": remedy_kind,
+                "hint": remedy_hint,
+            },
+        }),
+        other => json!({ "error": other.to_string() }),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1299,6 +1350,36 @@ mod tests {
         OperatorRuntime { config }
     }
 
+    fn runtime_for_with_ollama(root: &Path, base_url: &str) -> OperatorRuntime {
+        let db_path = root.join("memphis.db");
+        let config = crate::config::OperatorConfig::from_iter([
+            ("HOME", "/tmp"),
+            ("MEMPHIS_DATA_DIR", root.to_string_lossy().as_ref()),
+            (
+                "DATABASE_URL",
+                format!("file:{}", db_path.to_string_lossy()).as_str(),
+            ),
+            (
+                "MEMPHIS_VAULT_STATE_PATH",
+                root.join("config")
+                    .join("vault-state.json")
+                    .to_string_lossy()
+                    .as_ref(),
+            ),
+            (
+                "MEMPHIS_VAULT_ENTRIES_PATH",
+                root.join("config")
+                    .join("vault-entries.json")
+                    .to_string_lossy()
+                    .as_ref(),
+            ),
+            ("DEFAULT_PROVIDER", "local-fallback"),
+            ("OLLAMA_URL", base_url),
+            ("OLLAMA_MODEL", "synthetic"),
+        ]);
+        OperatorRuntime { config }
+    }
+
     #[test]
     fn runtime_prompt_reports_native_tools_not_stale_manifest_tools() {
         let root = temp_runtime_root("prompt-tools");
@@ -1326,26 +1407,30 @@ mod tests {
 
         let runtime = runtime_for(&root);
         let tools = native_tool_definitions();
-        let prompt =
-            build_runtime_system_prompt(&runtime, &tools).expect("build runtime system prompt");
+        let prompt = build_runtime_system_prompt(&runtime, &tools, "continue")
+            .expect("build runtime system prompt");
 
-        // The prompt must name the NATIVE tools. Which one comes first is
-        // not part of the contract: the list order changed when the
-        // schemas became a projection of the TypeScript registry (the
-        // registry's order), so the assertion names the whole set rather
-        // than one position in it.
-        let available = prompt
-            .split("Available tools: ")
-            .nth(1)
-            .and_then(|rest| rest.split('\n').next())
-            .unwrap_or_default();
-        for tool in &tools {
-            assert!(
-                available.contains(tool.name.as_str()),
-                "the prompt must list the native tool {} — it lists: {available}",
-                tool.name
-            );
-        }
+        // The compact prompt lists tools once in the structured capabilities.
+        let capabilities: serde_json::Value = serde_json::from_str(
+            prompt
+                .split_once("<capabilities>")
+                .unwrap()
+                .1
+                .split_once("</capabilities>")
+                .unwrap()
+                .0,
+        )
+        .expect("structured native capabilities");
+        let mut available = capabilities["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect::<Vec<_>>();
+        let mut expected = tools.iter().map(|tool| tool.name.as_str()).collect::<Vec<_>>();
+        available.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(available, expected);
         assert!(prompt.contains("\"toolSource\":\"native-rust-operator\""));
         assert!(prompt.contains("Before claiming that a chain is corrupt"));
         assert!(prompt.contains("call memphis_chain_verify in the same turn"));
@@ -3828,5 +3913,189 @@ mod tests {
             "AtlasMem current code: TUE."
         );
         assert_eq!(payload["results"][0]["sourceHash"], written.hash);
+    }
+
+    /// Measured 2026-12-27: in `primary::operator:local` the model called
+    /// `memphis_exec` with `{"cmd": ...}` instead of `command`. The tool
+    /// refused before dispatch, but the loop recorded the operation as an
+    /// unknown outcome (`tool returned an error after dispatch`) and the
+    /// recovery guard then blocked every side-effecting call until the
+    /// operator ran `/recovery`. A refusal is proof that nothing ran: it
+    /// must settle the operation as `failed` and let the turn continue.
+    #[test]
+    fn a_refused_tool_call_does_not_arm_the_recovery_guard() {
+        use std::io::{BufRead, Read, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind synthetic provider");
+        listener
+            .set_nonblocking(true)
+            .expect("nonblocking listener");
+        let address = listener.local_addr().expect("listener addr");
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_server = Arc::clone(&stop);
+        let server = std::thread::spawn(move || {
+            let chat_replies = [
+                r#"{"model":"synthetic","message":{"role":"assistant","content":"","tool_calls":[{"id":"call-1","function":{"name":"memphis_exec","arguments":{"cmd":"echo hi"}}},{"id":"call-2","function":{"name":"memphis_journal","arguments":{"content":"blocked"}}},{"id":"call-3","function":{"name":"memphis_web_fetch","arguments":{}}}]},"done":true}"#,
+                r#"{"model":"synthetic","message":{"role":"assistant","content":"done"},"done":true}"#,
+            ];
+            let mut chat_calls = 0usize;
+            while !stop_server.load(Ordering::Relaxed) {
+                let (stream, _) = match listener.accept() {
+                    Ok(pair) => pair,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("accept request: {error}"),
+                };
+                stream.set_nonblocking(false).expect("blocking stream");
+                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone stream"));
+                let mut request_line = String::new();
+                reader
+                    .read_line(&mut request_line)
+                    .expect("read request line");
+                let mut length = 0usize;
+                loop {
+                    let mut line = String::new();
+                    reader.read_line(&mut line).expect("read header");
+                    if line.trim().is_empty() {
+                        break;
+                    }
+                    let lower = line.to_ascii_lowercase();
+                    if let Some(value) = lower.strip_prefix("content-length:") {
+                        length = value.trim().parse().expect("content length");
+                    }
+                }
+                let mut body = vec![0u8; length];
+                reader.read_exact(&mut body).expect("read request body");
+                let reply: &str = if request_line.contains("/api/chat") {
+                    let index = chat_calls.min(chat_replies.len() - 1);
+                    chat_calls += 1;
+                    chat_replies[index]
+                } else {
+                    r#"{"models":[{"name":"synthetic","model":"synthetic"}]}"#
+                };
+                let mut stream = stream;
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    reply.len(),
+                    reply
+                )
+                .expect("write response");
+            }
+        });
+        let root = temp_runtime_root("refused-tool-guard");
+        let db_path = root.join("memphis.db");
+        let runtime = runtime_for_with_ollama(&root, &format!("http://{address}"));
+        open_sqlite_rw(&db_path)
+            .expect("open policy database")
+            .execute_batch(
+                "CREATE TABLE tool_permissions (tool_name TEXT PRIMARY KEY, policy TEXT NOT NULL);
+                 INSERT INTO tool_permissions VALUES ('memphis_journal', 'deny');",
+            )
+            .expect("set deny policy");
+        let exchange = runtime
+            .chat(
+                Some("refused-tool-guard"),
+                "call a tool with a wrong argument name",
+                Some("ollama"),
+                Some("synthetic"),
+            )
+            .expect("a refused call must not abort the turn");
+        assert!(exchange.reply.contains("done"), "reply: {}", exchange.reply);
+        stop.store(true, Ordering::Relaxed);
+        server.join().expect("synthetic provider finished");
+
+        let conn = open_sqlite_rw(&db_path).expect("open runtime db");
+        let mut status_stmt = conn
+            .prepare("SELECT status FROM operator_tool_operations WHERE session_id = ?1")
+            .expect("prepare status query");
+        let statuses: Vec<String> = status_stmt
+            .query_map(rusqlite::params!["refused-tool-guard"], |row| row.get(0))
+            .expect("query statuses")
+            .collect::<Result<Vec<String>, _>>()
+            .expect("collect statuses");
+        assert_eq!(
+            statuses,
+            vec!["failed".to_string(); 3],
+            "a refused call is settled, not an unknown outcome"
+        );
+        assert!(
+            crate::chat_session::list_recovery_turns(&conn, "refused-tool-guard")
+                .expect("list recovery turns")
+                .is_empty(),
+            "a refused call must not ask the operator for /recovery"
+        );
+        assert!(incomplete_turn_summary(&conn, "refused-tool-guard", "next")
+            .expect("incomplete summary")
+            .is_empty());
+        assert!(unsettled_operations_summary(&conn, "refused-tool-guard")
+            .expect("unsettled summary")
+            .is_empty());
+        let mut tool_stmt = conn
+            .prepare(
+                "SELECT content FROM operator_chat_messages WHERE session_id = ?1 AND role = ?2",
+            )
+            .expect("prepare tool message query");
+        let tool_messages: Vec<String> = tool_stmt
+            .query_map(rusqlite::params!["refused-tool-guard", "tool"], |row| {
+                row.get(0)
+            })
+            .expect("query tool messages")
+            .collect::<Result<Vec<String>, _>>()
+            .expect("collect tool messages");
+        assert!(
+            tool_messages
+                .iter()
+                .any(|message| message.contains("requires command")),
+            "the model must be told what was wrong: {tool_messages:?}"
+        );
+        assert!(tool_messages
+            .iter()
+            .any(|message| message.contains("policy_denied")));
+        assert!(tool_messages
+            .iter()
+            .any(|message| message.contains("requires url")));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_malformed_tool_call_is_refused_before_dispatch() {
+        let root = temp_runtime_root("native-not-dispatched");
+        let runtime = runtime_for(root.as_path());
+        let call = ChatToolCall {
+            id: "exec-call".to_string(),
+            name: "memphis_exec".to_string(),
+            arguments: json!({ "cmd": "echo hi" }),
+        };
+        let error = execute_native_tool(&runtime, &call, 2).unwrap_err();
+        assert!(
+            matches!(error, OperatorError::ToolNotDispatched(_)),
+            "a missing argument is a refusal, not an unknown outcome: {error:?}"
+        );
+        assert!(error.to_string().contains("requires command"), "{error}");
+    }
+
+    #[test]
+    fn the_recovery_guard_treats_web_reads_as_read_only() {
+        for tool in [
+            "memphis_web_fetch",
+            "memphis_brave_search",
+            "memphis_classify",
+        ] {
+            assert!(native_tool_is_read_only(tool), "{tool} must be read-only");
+        }
+        for tool in [
+            "memphis_exec",
+            "memphis_journal",
+            "memphis_soul_write",
+            "memphis_decide",
+        ] {
+            assert!(
+                !native_tool_is_read_only(tool),
+                "{tool} must stay side-effecting"
+            );
+        }
     }
 }

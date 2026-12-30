@@ -13,7 +13,7 @@ use std::{
 
 pub use memphis_operator::ProviderStatus;
 use memphis_operator::{
-    ChatExchange, ChatSessionView, ChatStreamEvent, MemoryQueryResult, OperatorError,
+    ChatExchange, ChatSessionView, ChatStreamEvent, MemoryQueryResult, MinimaxFlash, OperatorError,
     OperatorRuntime, OperatorSnapshot, VaultSecretView,
 };
 use serde::{Deserialize, Serialize};
@@ -142,34 +142,15 @@ impl MemphisClient {
         Ok(applied)
     }
 
-    /// The reasoning effort the next MiniMax-Flash request will use.
-    ///
-    /// This is the *effective* level: the operator's own configuration
-    /// if they set one, otherwise the native default. A level the
-    /// operator configured to something stronger than the default is
-    /// reported as it is, never quietly lowered.
-    pub fn minimax_reasoning_effort(&self) -> String {
+    pub fn configured_minimax_effort(&self) -> Option<String> {
         self.runtime
             .config()
             .env("MINIMAX_REASONING_EFFORT")
-            .and_then(memphis_operator::normalize_minimax_reasoning_effort)
-            .unwrap_or(memphis_operator::MINIMAX_DEFAULT_REASONING_EFFORT)
-            .to_string()
+            .map(str::to_owned)
     }
 
-    /// Set the reasoning effort for future turns.
-    ///
-    /// The level is validated here, so an unknown level is refused
-    /// before it reaches the provider. The setting lives in this TUI
-    /// process: the operator's configuration on disk is not rewritten,
-    /// because a cockpit toggle is a session decision and not an edit of
-    /// their setup.
-    pub fn set_minimax_reasoning_effort(&mut self, level: &str) -> Result<String, String> {
-        let normalized = memphis_operator::normalize_minimax_reasoning_effort(level)
-            .ok_or_else(|| format!("unknown reasoning effort '{level}'"))?;
-        std::env::set_var("MINIMAX_REASONING_EFFORT", normalized);
-        self.runtime = OperatorRuntime::from_env();
-        Ok(normalized.to_string())
+    pub fn set_turn_effort(&mut self, model: MinimaxFlash, level: &str) {
+        self.runtime.set_minimax_reasoning_effort(model, level);
     }
 
     /// Persist a single `KEY=VALUE` line into `installRoot/.env` and update

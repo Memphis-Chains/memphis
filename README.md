@@ -14,7 +14,9 @@ Memphis is a local-first cognitive runtime born from [Oswobodzeni](https://oswob
 
 Durable runtime actions are written to operator-owned chains. Secrets are encrypted at rest, and sensitive tools are guarded by explicit authorization tiers. Memphis is more than a chat interface: it is a sovereign cognitive runtime designed for operators who want to own their memory, configuration, and execution boundary.
 
-**Current version: `v1.14.2`** (matches `package.json`) | **Status: operator-supervised runtime** — native Rust cockpit, chain-backed memory, encrypted vault, local and cloud provider routing, MCP/HTTP/Telegram surfaces, Kartograf ONNX inference, and composable skills. See [`CHANGELOG.md`](./CHANGELOG.md) for release details and [`docs/dev/v1.10.0-deferred-work.md`](./docs/dev/v1.10.0-deferred-work.md) for the previous release's explicit deferrals.
+**Current version: `v1.15.0`** (matches `package.json`) | **Status: operator-supervised runtime** — native Rust cockpit, chain-backed memory, encrypted vault, local and cloud provider routing, MCP/HTTP/Telegram surfaces, Kartograf ONNX inference, and composable skills. See [`CHANGELOG.md`](./CHANGELOG.md) for release details and [`docs/dev/v1.10.0-deferred-work.md`](./docs/dev/v1.10.0-deferred-work.md) for the previous release's explicit deferrals.
+
+[Memphis Desktop for Linux](./apps/memphis-desktop/README.md) uses the native operator for chat, conversation history, memory search and tool forms. Press **Ctrl+P** to find features across Desktop, CLI, TUI and the gateway. **Alt+S** shows local status and **Alt+R** opens a read-only review of interrupted turns. Build it from this checkout with `npm run desktop:build` and install the launcher with `npm run desktop:install`.
 
 **Public surface:** [memphis-v5.pl](https://memphis-v5.pl) · [start](https://memphis-v5.pl/start/) · [docs](https://memphis-v5.pl/docs/) · [roadmap](https://memphis-v5.pl/roadmap/) · [llms.txt](https://memphis-v5.pl/llms.txt) · [agents.json](https://memphis-v5.pl/agents.json)
 
@@ -42,10 +44,16 @@ Then (or if you left `--with-init` off) walk the canonical first-run:
 
 ```bash
 memphis init                    # passphrase, vault, identity, first chain writes
+ollama pull qwen2.5-coder:0.5b   # if the installer skipped the local chat model
 memphis provider add anthropic  # (optional) cloud provider — repeat for minimax/deepseek/glm
 memphis service install && memphis service restart  # Linux / WSL systemd-user only; see macOS note below
 memphis tui                     # open the native operator cockpit
 ```
+
+The new installation template uses Ollama for chat. Embeddings run locally without Ollama.
+Keep Ollama running and try `memphis chat --provider-only --input "What is two plus two?"`.
+If Ollama is unavailable, `local-fallback` can report the runtime status.
+Configure a cloud provider explicitly to use it for generation.
 
 `memphis init` also installs seven safe, typed scheduler jobs (health/SLO
 watch, scoped backup retention, read-only doctor diagnosis, daily/weekly
@@ -285,10 +293,10 @@ memphis evolve                   # Self-modification (tier 2)
 Memphis uses `.env` for non-secret configuration, vault references, and two bootstrap secrets generated locally (`MEMPHIS_API_TOKEN` and `MEMPHIS_VAULT_PEPPER`). Provider and integration credentials should be stored in the encrypted vault.
 
 ```dotenv
-DEFAULT_PROVIDER=anthropic           # requested default; requires configured credentials
-MEMPHIS_PROVIDER_CASCADE=ollama,anthropic,minimax,local-fallback
+DEFAULT_PROVIDER=ollama
+MEMPHIS_PROVIDER_CASCADE=ollama,local-fallback
 OLLAMA_URL=http://127.0.0.1:11434
-OLLAMA_MODEL=cogito:3b
+OLLAMA_MODEL=qwen2.5-coder:0.5b
 RUST_CHAIN_ENABLED=true
 MEMPHIS_AGENT_NAME=Memphis Agent
 MEMPHIS_OWNER_NAME=local operator

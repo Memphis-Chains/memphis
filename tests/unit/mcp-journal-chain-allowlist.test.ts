@@ -40,17 +40,23 @@ describe('memphis_journal — the named-chain allowlist', () => {
     expect(store.store.mock.calls[0][0]).toMatchObject({ chain: undefined });
   });
 
-  it.each(['journal', 'soul', 'reflections', 'cases', 'patterns'])(
-    'allows the %s chain',
-    async (chain) => {
-      const store = deps();
-      const result = await runMemphisJournal({ content: 'hello', chain }, store);
+  it.each(['journal', 'reflections', 'cases', 'patterns'])('allows the %s chain', async (chain) => {
+    const store = deps();
+    const result = await runMemphisJournal({ content: 'hello', chain }, store);
 
-      expect(result.success).toBe(true);
-      expect(store.store).toHaveBeenCalledOnce();
-      expect(store.store.mock.calls[0][0]).toMatchObject({ chain });
-    },
-  );
+    expect(result.success).toBe(true);
+    expect(store.store).toHaveBeenCalledOnce();
+    expect(store.store.mock.calls[0][0]).toMatchObject({ chain });
+  });
+
+  it.each(['soul', ' soul '])('requires trusted approval for %s', async (chain) => {
+    const store = deps();
+    const input = { chain, content: 'test', soulApproved: true };
+    expect((await runMemphisJournal(input, store)).success).toBe(false);
+    expect(store.store).not.toHaveBeenCalled();
+    expect((await runMemphisJournal(input, store, { soulApproved: true })).success).toBe(true);
+    expect(store.store.mock.calls[0][0].chain).toBe('soul');
+  });
 
   it.each(['system', 'security', 'decisions', 'not-a-chain'])(
     'refuses the %s chain without writing anything',

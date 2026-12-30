@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "edges": [
     {
+      "importer": "src/infra/runtime/writer-admission.ts",
+      "specifier": "../../../bin/writer-admission.mjs",
+      "resolved": "bin/writer-admission.mjs"
+    },
+    {
       "importer": "src/infra/cli/commands/backup-db-snapshot.ts",
       "specifier": "../../../../scripts/backup-db-snapshot.mjs",
       "resolved": "scripts/backup-db-snapshot.mjs"
@@ -15,6 +20,16 @@
       "importer": "src/infra/cli/commands/backup-tar.ts",
       "specifier": "../../../../scripts/backup-tar.mjs",
       "resolved": "scripts/backup-tar.mjs"
+    },
+    {
+      "importer": "src/infra/backup/recovery-format.ts",
+      "specifier": "../../../scripts/recovery-format.mjs",
+      "resolved": "scripts/recovery-format.mjs"
+    },
+    {
+      "importer": "src/infra/backup/network-egress.ts",
+      "specifier": "../../../scripts/recovery-network.mjs",
+      "resolved": "scripts/recovery-network.mjs"
     }
   ]
 }

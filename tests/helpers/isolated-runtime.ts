@@ -135,5 +135,10 @@ export function createIsolatedTestRuntime(parent: NodeJS.ProcessEnv, repoRoot: s
   ]) {
     if (parent[key] !== undefined) env[key] = parent[key];
   }
+  // These two regression suites opt in with a literal 1. Dropping their
+  // switches silently skips the requested tests even in a dedicated run.
+  for (const key of ['MEMPHIS_SEGV_STRESS', 'MEMPHIS_NAPI_HARD_EXIT']) {
+    if (parent[key] === '1') env[key] = '1';
+  }
   return { root, env };
 }

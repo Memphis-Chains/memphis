@@ -19,7 +19,7 @@
       "domain": "https://marcin-kukla.pl",
       "dir": "sites/marcin-kukla",
       "status": "KEEP",
-      "role": "operator profile and JDG lead surface",
+      "role": "person profile: bio + linktree (since 2026-12-27)",
       "notes": "no repo master existed before 2026-10-09; production was imported by sites-sync.sh --pull"
     },
     {
@@ -27,7 +27,7 @@
       "domain": "https://holiskool.pl",
       "dir": "sites/holiskool",
       "status": "KEEP",
-      "role": "consulting offer landing",
+      "role": "main commercial offer landing: AI w malej firmie, dzialalnosc nierejestrowana (since 2026-12-27)",
       "notes": "no repo master existed before 2026-10-09; production was imported by sites-sync.sh --pull"
     }
   ],

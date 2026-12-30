@@ -1,4 +1,5 @@
 mod app;
+mod backup_evidence;
 mod clipboard;
 mod client;
 mod config;
@@ -252,6 +253,7 @@ impl CliArgs {
 
 #[derive(Debug, Serialize)]
 struct CheckOnlyReport {
+    backup: backup_evidence::Evidence,
     mode: &'static str,
     #[serde(rename = "uiMode")]
     ui_mode: &'static str,
@@ -300,9 +302,23 @@ fn main() -> ExitCode {
         }
     };
 
+    // Check admission before client initialization, including non-interactive modes.
+    let operator = memphis_operator::OperatorConfig::from_env();
+    if operator.env("MEMPHIS_CODE_CUTOVER_MODE").is_some() {
+        eprintln!("TUI cannot guarantee no-DDL operation during conversation cutover");
+        return ExitCode::from(75);
+    }
+    if let Err(error) = memphis_operator::verify_writer_admission(&operator, "native-tui") {
+        eprintln!("{error}");
+        return ExitCode::from(75);
+    }
+    drop(operator);
+
     let config = TuiConfig::from_env();
     let mut client = MemphisClient::new();
     let mut app = AppState::new(config.clone());
+    // Interactive startup uses background snapshots and skips AppState::refresh.
+    app.configured_effort = client.configured_minimax_effort();
 
     if args.check_only {
         app.refresh(&client);
@@ -616,6 +632,7 @@ fn build_check_only_report_from_parts(
     }
 
     CheckOnlyReport {
+        backup: backup_evidence::read(&app.config.data_dir),
         mode: "check-only",
         ui_mode: "single-view",
         renderer_mode: ui::renderer_mode(),

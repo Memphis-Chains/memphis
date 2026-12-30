@@ -54,6 +54,8 @@ interface IterationResult {
 
 async function runMcpServeIteration(iteration: number): Promise<IterationResult> {
   const isolatedRoot = mkdtempSync(join(tmpdir(), `memphis-segv-mcp-${iteration}-`));
+  // The CLI treats port 0 as the default port, which may already serve the operator.
+  const port = await pickEphemeralPort();
   const env = {
     ...process.env,
     MEMPHIS_DATA_DIR: isolatedRoot,
@@ -73,12 +75,12 @@ async function runMcpServeIteration(iteration: number): Promise<IterationResult>
       '--transport',
       'http',
       '--port',
-      '0',
+      String(port),
       '--duration-ms',
       '0',
       '--json',
     ],
-    { env, stdio: ['ignore', 'pipe', 'pipe'] },
+    { cwd: isolatedRoot, env, stdio: ['ignore', 'pipe', 'pipe'] },
   ) as ChildProcessWithoutNullStreams;
 
   let stderr = '';
@@ -149,6 +151,9 @@ async function runFullDaemonIteration(iteration: number): Promise<IterationResul
   const env = {
     ...process.env,
     MEMPHIS_ENV_FILE: envFile,
+    // Readiness below is signalled by the child's listening log.
+    MEMPHIS_QUIET_TEST_LOGS: '0',
+    LOG_LEVEL: 'info',
     MEMPHIS_DATA_DIR: isolatedRoot,
     MEMPHIS_SKIP_FIRST_RUN_CHECKS: '1',
     MEMPHIS_SKIP_VAULT_INTEGRITY_PROBE: 'true',
@@ -336,10 +341,9 @@ function assertCleanShutdown(results: IterationResult[]): void {
     notReady,
     `iterations failed to reach ready: ${JSON.stringify(notReady, null, 2)}`,
   ).toEqual([]);
-  expect(
-    segvHits,
-    `iterations hit SEGV on shutdown: ${JSON.stringify(segvHits, null, 2)}`,
-  ).toEqual([]);
+  expect(segvHits, `iterations hit SEGV on shutdown: ${JSON.stringify(segvHits, null, 2)}`).toEqual(
+    [],
+  );
   expect(
     hungShutdowns,
     `iterations exceeded shutdown timeout (SIGKILL'd): ${JSON.stringify(hungShutdowns, null, 2)}`,

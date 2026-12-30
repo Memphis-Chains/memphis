@@ -148,6 +148,22 @@ export default [
     },
   },
   {
+    // Tauri loads these classic scripts into a single WebKit global scope.
+    files: ['apps/memphis-desktop/ui/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: {
+        ...nodeGlobals,
+        crypto: 'readonly',
+        document: 'readonly',
+        navigator: 'readonly',
+        window: 'readonly',
+        Option: 'readonly',
+        show: 'readonly',
+      },
+    },
+  },
+  {
     // Paths that are not application source and must never be linted.
     //
     // `sites/` holds the web estate: static HTML, browser JavaScript belonging
@@ -179,6 +195,10 @@ export default [
       // pre-commit gate red on files no commit contains, which is how a
       // gate that cannot be passed gets bypassed instead of fixed.
       'tmp/**',
+      // Tauri build artifacts: generated JavaScript from the bundled
+      // frontend, never source.
+      'apps/memphis-desktop/target/**',
+      'apps/memphis-desktop/gen/**',
     ],
   },
 ];

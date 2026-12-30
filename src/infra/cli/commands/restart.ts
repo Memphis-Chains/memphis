@@ -42,13 +42,13 @@ export async function handleSelfRestartCommand(context: CliContext): Promise<boo
   let authorized: boolean;
   try {
     authorized = await requireOperatorAuth(undefined, process.env, args.operatorPassphrase);
-  } catch (err) {
+  } catch {
     print(
       {
         mode: 'restart',
         ok: false,
         reason: 'not-elevated',
-        message: `restart refused — ${err instanceof Error ? err.message : 'passphrase check failed'}`,
+        message: 'restart refused — passphrase check failed',
       },
       args.json,
     );

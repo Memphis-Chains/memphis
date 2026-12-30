@@ -1,5 +1,52 @@
 ## Unreleased
 
+## v1.15.0 - 2026-12-29
+
+### Memphis Desktop for Linux
+
+The [Tauri 2 desktop application](./apps/memphis-desktop/README.md) uses
+`memphis-operator` for streaming chat, session history, model selection,
+reasoning effort and local memory search. The Linux build lives outside the
+headless Cargo workspace. The [local build notes](./docs/releases/v1.15.0.md)
+cover installation, verification and distribution limits.
+
+### A background child holding a pipe is not an unknown outcome — the recovery guard no longer needs `/recovery` for a finished command
+
+Measured 2026-12-27 15:56 UTC in session `tui-6b3132b5`: the model ran
+`timeout 60 /tmp/phone-live-check.sh 2>&1`, which started
+`( sleep 25 ) | ssh -tt ... &` — the subshell inherited stderr — and the
+script then finished and printed its lines. The drain waited two seconds,
+gave up and returned `ToolOutcomeUnknown("output pipes did not close
+cleanly")`; the turn went `interrupted` and the recovery guard blocked the
+session until the operator ran `/recovery`.
+
+The shell's exit status was already known; one pipe was still held open by
+a descendant the command had backgrounded on purpose. The drain now keeps
+what was captured, marks the output `truncated` and carries
+`outputIncomplete: true`; the result is the command's own exit code.
+Timeout and cancellation still return `ToolOutcomeUnknown`.
+
+$ cargo test -p memphis-operator → 349 passed.
+
+### A refused tool call is not an unknown outcome — the recovery guard no longer demands `/recovery` for a call that never ran
+
+Measured 2026-12-27 15:09 UTC in `primary::operator:local`: the model called
+`memphis_exec` with `{"cmd": ...}` instead of `command`. The tool refused before
+dispatch, but the loop recorded the operation as an unknown outcome ("tool
+returned an error after dispatch") and the recovery guard then blocked every
+side-effecting call until the operator ran `/recovery`.
+
+A refusal is proof that nothing ran. `OperatorError::ToolNotDispatched` now
+marks argument validation, unknown tool names, tier refusals and path/URL
+guards; the loop settles those operations as `failed` and hands the error
+back to the model, so the turn continues. `memphis_web_fetch`,
+`memphis_brave_search` and `memphis_classify` — which read and write nothing
+locally — are no longer treated as side-effecting while the guard is armed.
+The same class was measured in five other turns over the previous two days:
+tool-name typos, a `memphis_git` read-only refusal and web-tool failures.
+
+$ cargo test -p memphis-operator → 348 passed; cargo test -p memphis-tui → 206 passed.
+
 ### A falsifier deleted the runtime's `.env` — and the pepper that opens the vault was one `rm` from being gone
 
 The forbidden-path gate's falsifier wrote its payload to the **live**

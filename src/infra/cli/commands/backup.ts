@@ -4,6 +4,8 @@ import {
   chmodSync,
   closeSync,
   copyFileSync,
+  realpathSync,
+  constants as fsConstants,
   createReadStream,
   existsSync,
   mkdirSync,
@@ -21,7 +23,7 @@ import {
 } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -75,6 +77,12 @@ import { getDataDir } from '../../../config/paths.js';
 // false failures.
 import { classifyChainDirectory } from '../../../memory/chain-catalog.js';
 import { requireOperatorAuth } from '../../auth/operator-gate.js';
+import { withNetworkEgressDisabled } from '../../backup/network-egress.js';
+import {
+  captureRecoveryWatermark,
+  compareRecoveryWatermarks,
+  isCredentialArchivePath,
+} from '../../backup/recovery-format.js';
 import { resolveDotEnvPath } from '../../config/dotenv-file.js';
 import { classifyField } from '../../config/mutability.js';
 import type { CliContext } from '../context.js';
@@ -759,7 +767,9 @@ function getBackupArchives(
       // an in-flight archive is filtered out only because the marker happens
       // to come last, so any other placement — `<name>.partial.tar.gz` — was
       // listed as a valid backup. The marker is a contract, not a suffix.
-      .filter((file) => !file.includes(PARTIAL_SUFFIX))
+      .filter(
+        (file) => !file.includes(PARTIAL_SUFFIX) && lstatSync(join(backupRoot, file)).isFile(),
+      )
       .map((file) => {
         const path = join(backupRoot, file);
         const stat = statSync(path);
@@ -1007,7 +1017,7 @@ async function extractArchive(archivePath: string, targetRoot: string): Promise<
  * staging name would leave a half-restored data directory that passes a
  * directory listing and fails at the first query.
  */
-function placeStagedDatabases(stagedRoot: string): void {
+function placeStagedDatabases(stagedRoot: string, isolated = false): void {
   const manifestPath = join(stagedRoot, DATABASE_PLACEMENT_MANIFEST);
   if (!existsSync(manifestPath)) return;
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
@@ -1020,11 +1030,22 @@ function placeStagedDatabases(stagedRoot: string): void {
     // restore.
     const finalPath = typeof placement === 'string' ? placement : placement.path;
     const role = typeof placement === 'string' ? 'data-dir' : (placement.role ?? 'data-dir');
-    const stagedFile = join(stagedRoot, stagedName);
+    const stagedFile = safeTargetPath(stagedRoot, stagedName);
+    if (
+      isolated &&
+      (basename(stagedName) !== stagedName ||
+        !stagedName.startsWith('.memphis-db-snapshot-') ||
+        !['data-dir', 'runtime'].includes(role) ||
+        !isSafeArchiveEntryPath(finalPath) ||
+        !/\.(?:db|sqlite|sqlite3)$/i.test(finalPath) ||
+        (role === 'runtime' && !/^runtime\/[^/]+$/.test(finalPath)))
+    ) {
+      throw new Error('Invalid isolated database placement');
+    }
     if (!existsSync(stagedFile)) {
       throw new Error(`Archive recorded a database at ${finalPath} but ${stagedName} is missing`);
     }
-    if (role === 'runtime') {
+    if (role === 'runtime' && !isolated) {
       // The runtime database lives outside the data directory — the path
       // `DATABASE_URL` names. Restoring it "into" the data directory would
       // put it where no runtime ever reads it: the restore would report
@@ -1036,6 +1057,8 @@ function placeStagedDatabases(stagedRoot: string): void {
       continue;
     }
     const destination = safeTargetPath(stagedRoot, finalPath);
+    if (isolated && (existsSync(destination) || !lstatSync(stagedFile).isFile()))
+      throw new Error('Conflicting isolated database placement');
     mkdirSync(dirname(destination), { recursive: true });
     renameSync(stagedFile, destination);
   }
@@ -1230,8 +1253,7 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
   const file = createUniqueBackupFilename(backupRoot, options.tag);
   const backupPath = join(backupRoot, file);
   const partialPath = `${backupPath}${PARTIAL_SUFFIX}`;
-  // Reserve the name before the first await, and protect in-flight data too.
-  writeFileSync(partialPath, '', { flag: 'wx', mode: 0o600 });
+  const before = captureRecoveryWatermark(memphisRoot);
   const rawEnv = process.env;
   const useRuntimeDatabase = options.memphisRoot === undefined && rawEnv.NODE_ENV !== 'test';
   const databaseUrl = useRuntimeDatabase ? rawEnv.DATABASE_URL : undefined;
@@ -1240,10 +1262,15 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
   }
   const runtimeDatabasePath =
     options.databasePath ?? (databaseUrl ? resolve(databaseUrl.slice(5)) : undefined);
+  // Reserve the name before the first await, and protect in-flight data too.
+  writeFileSync(partialPath, '', { flag: 'wx', mode: 0o600 });
   const snapshot = await snapshotDatabases({
     memphisRoot,
     dataDir: options.dataDir ?? (useRuntimeDatabase ? resolve('data') : undefined),
     databasePath: runtimeDatabasePath,
+  }).catch((error) => {
+    rmSync(partialPath, { force: true });
+    throw error;
   });
   try {
     if (!snapshot.ok) {
@@ -1297,7 +1324,33 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
       );
     }
 
+    const stability = compareRecoveryWatermarks(before, captureRecoveryWatermark(memphisRoot));
+    if (!stability.stable)
+      throw new Error('Recovery sources changed during backup. Retry during a quiet interval.');
     const checksumHex = await sha256ForFile(partialPath);
+    // Keep an explicit inventory for the archive that was captured. A
+    // checksum detects damage but is not proof of authenticity.
+    const coverage = {
+      format: 'memphis-backup-coverage-v1',
+      archive: file,
+      sha256: checksumHex,
+      capturedAt: before.capturedAt,
+      chains: before.chains,
+      projections: before.projections,
+      sqlite: snapshot.snapshotted.map(({ archivePath, role, bytes }) => ({
+        archivePath,
+        role,
+        bytes,
+      })),
+      redactedConfig: normalizedContents.includes('.env-redacted'),
+      scheduler: normalizedContents.includes('config/scheduler/tasks.json'),
+      publicIdentity: normalizedContents.includes('did.json'),
+      credentials: 'requires-separate-package',
+    };
+    writeFileSync(backupPath + '.coverage.json', JSON.stringify(coverage), {
+      flag: 'wx',
+      mode: 0o600,
+    });
     const partialSidecar = checksumFilePathFor(partialPath);
     writeFileSync(partialSidecar, `${checksumHex}  ${file}\n`, { flag: 'wx', mode: 0o600 });
     // An archive is operator data (chains, indexes, redacted env). Under the
@@ -1329,6 +1382,8 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
     };
   } finally {
     cleanupDatabaseSnapshots(snapshot);
+    rmSync(partialPath, { force: true });
+    rmSync(checksumFilePathFor(partialPath), { force: true });
   }
 }
 
@@ -1487,6 +1542,38 @@ export async function drillBackup(backupPath: string): Promise<BackupDrillResult
       } (${buried.join(', ')})`,
     );
   }
+  // The scratch's name carries the pid of the process that OWNS it, so that
+  // the next drill can ask the kernel whether this owner is still there. A
+  // drill that is killed leaves its scratch behind, and only a name that
+  // names its owner can be told apart from a scratch in flight.
+  const root = mkdtempSync(join(scratchRoot, `${DRILL_SCRATCH_PREFIX}${process.pid}-`));
+  try {
+    return await withNetworkEgressDisabled(() => extractVerified(backupPath, root, false));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// Enrollment and locks belong to the running instance, never to its data copy.
+// Replacing their directory would detach a supervisor from its locked inode.
+function assertUnmanagedWriterState(root: string) {
+  const state = join(root, 'state');
+  if (
+    lstatSync(state, { throwIfNoEntry: false })?.isSymbolicLink() ||
+    ['writer-admission.json', 'writer-ingress.json', 'writers.lock', 'writer-ingress.lock'].some(
+      (name) => lstatSync(join(state, name), { throwIfNoEntry: false }),
+    )
+  )
+    throw new Error(
+      'Cannot replace writer admission state. Restore to a fresh directory with --into.',
+    );
+}
+
+async function extractVerified(
+  backupPath: string,
+  root: string,
+  isolated: boolean,
+): Promise<BackupDrillResult> {
   const entries = await listArchiveContents(backupPath);
   if (
     !entries.length ||
@@ -1504,100 +1591,146 @@ export async function drillBackup(backupPath: string): Promise<BackupDrillResult
       throw new Error('Backup drill refuses links and special files');
     }
   }
-  // The scratch's name carries the pid of the process that OWNS it, so that
-  // the next drill can ask the kernel whether this owner is still there. A
-  // drill that is killed leaves its scratch behind, and only a name that
-  // names its owner can be told apart from a scratch in flight.
-  const root = mkdtempSync(join(scratchRoot, `${DRILL_SCRATCH_PREFIX}${process.pid}-`));
-  try {
-    if (fallback) await extractFallbackArchive(backupPath, root);
-    else await extractArchive(backupPath, root);
-    const { verifyChainIntegrity } = await import('../../storage/chain-adapter.js');
-    const { verifyRotationArchives } = await import('../../storage/chain-archive-verify.js');
-    const { ARCHIVES_DIR_NAME } = await import('../../storage/chain-archive-format.js');
-    const result: BackupDrillResult = {
-      verification: 'extracted-chain-sqlite',
-      chainsChecked: 0,
-      blocksChecked: 0,
-      databasesChecked: 0,
-      credentialRecovery: 'not-verified',
-      foreignDirectories: [],
-      archivesChecked: 0,
-      archiveBlocksChecked: 0,
-    };
-    const chains = join(root, 'chains');
-    if (existsSync(chains)) {
-      for (const entry of readdirSync(chains, { withFileTypes: true })) {
-        if (!entry.isDirectory()) continue;
-        // The rotation's `.archives` container is not a chain — it holds the
-        // rotation's `.jsonl.gz` files, not blocks — but it IS the chains'
-        // history: the rotation moved the oldest blocks aside, and they
-        // travel inside every backup.
-        //
-        // So the drill does not skip it and does not call it foreign
-        // either: it VERIFIES what is inside. The rule is the archive
-        // verifier's (`chain-archive-verify.ts`) — the same one the restore
-        // uses, because it is the same question.
-        //
-        // Until now the drill skipped the container and said so in its
-        // result (`foreignDirectories: [".archives"]`), and a backup could
-        // carry a corrupt archived history and still drill clean. The error
-        // ledger named that as the ONE residual of the backup round.
-        if (entry.name === ARCHIVES_DIR_NAME) {
-          const archives = await verifyRotationArchives(join(chains, entry.name));
-          result.archivesChecked += archives.archivesChecked;
-          result.archiveBlocksChecked += archives.blocksChecked;
-          continue;
+
+  if (isolated && entries.some(isCredentialArchivePath))
+    throw new Error('Use a separate credential recovery package');
+  if (fallback) await extractFallbackArchive(backupPath, root);
+  else await extractArchive(backupPath, root);
+  if (isolated) {
+    assertUnmanagedWriterState(root);
+    placeStagedDatabases(root, true);
+    if (readdirSync(root).some((name) => name.startsWith('.memphis-db-snapshot-')))
+      throw new Error('Unplaced database snapshot');
+  }
+  const { verifyChainIntegrity } = await import('../../storage/chain-adapter.js');
+  const { verifyRotationArchives } = await import('../../storage/chain-archive-verify.js');
+  const { ARCHIVES_DIR_NAME } = await import('../../storage/chain-archive-format.js');
+  const result: BackupDrillResult = {
+    verification: 'extracted-chain-sqlite',
+    chainsChecked: 0,
+    blocksChecked: 0,
+    databasesChecked: 0,
+    credentialRecovery: 'not-verified',
+    foreignDirectories: [],
+    archivesChecked: 0,
+    archiveBlocksChecked: 0,
+  };
+  const chains = join(root, 'chains');
+  if (existsSync(chains)) {
+    for (const entry of readdirSync(chains, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue;
+      // The rotation's `.archives` container is not a chain — it holds the
+      // rotation's `.jsonl.gz` files, not blocks — but it IS the chains'
+      // history: the rotation moved the oldest blocks aside, and they
+      // travel inside every backup.
+      //
+      // So the drill does not skip it and does not call it foreign
+      // either: it VERIFIES what is inside. The rule is the archive
+      // verifier's (`chain-archive-verify.ts`) — the same one the restore
+      // uses, because it is the same question.
+      //
+      // Until now the drill skipped the container and said so in its
+      // result (`foreignDirectories: [".archives"]`), and a backup could
+      // carry a corrupt archived history and still drill clean. The error
+      // ledger named that as the ONE residual of the backup round.
+      if (entry.name === ARCHIVES_DIR_NAME) {
+        const archives = await verifyRotationArchives(join(chains, entry.name));
+        result.archivesChecked += archives.archivesChecked;
+        result.archiveBlocksChecked += archives.blocksChecked;
+        continue;
+      }
+      // The OWNER decides what a directory under `chains/` is — the same
+      // question the runtime, the audit and the verifier ask, with the
+      // same answer, because they all ask it (the rule is owned in Rust,
+      // `crates/memphis-paths/src/chain_names.rs`, and mirrored here).
+      //
+      // The drill used to treat EVERY directory as a chain, and the
+      // rotation's `.archives` container is not one: it holds the
+      // rotation's `.jsonl.gz` files, not blocks. So the drill aborted
+      // with "invalid chain name" on archives that were complete, and the
+      // scheduled backup reported "restore-drill FAILED — backup may not
+      // be restorable" for three consecutive days on this host. The
+      // artefact of cases already said it (`tests/fixtures/
+      // chain-name-contract.json`: `.archives` is `foreign`); the drill
+      // never asked.
+      const kind = classifyChainDirectory(entry.name);
+      if (kind === 'foreign') {
+        result.foreignDirectories.push(entry.name);
+        continue;
+      }
+      const checked = await verifyChainIntegrity(entry.name, { MEMPHIS_DATA_DIR: root });
+      result.chainsChecked += checked.chainsChecked;
+      result.blocksChecked += checked.blockCount;
+    }
+  }
+  const { default: Database } = await import('better-sqlite3');
+  const inspect = (directory: string): void => {
+    for (const name of readdirSync(directory)) {
+      const path = join(directory, name);
+      const stat = lstatSync(path);
+      if (stat.isSymbolicLink()) throw new Error('Backup drill refuses symbolic links');
+      if (stat.isDirectory()) inspect(path);
+      else if (/\.(sqlite|sqlite3|db)$/.test(name)) {
+        const database = new Database(path, { readonly: true, fileMustExist: true });
+        try {
+          const rows = database.pragma('integrity_check') as Array<{ integrity_check: string }>;
+          if (rows.length !== 1 || rows[0].integrity_check !== 'ok') {
+            throw new Error('Backup drill SQLite integrity failed');
+          }
+          result.databasesChecked += 1;
+        } finally {
+          database.close();
         }
-        // The OWNER decides what a directory under `chains/` is — the same
-        // question the runtime, the audit and the verifier ask, with the
-        // same answer, because they all ask it (the rule is owned in Rust,
-        // `crates/memphis-paths/src/chain_names.rs`, and mirrored here).
-        //
-        // The drill used to treat EVERY directory as a chain, and the
-        // rotation's `.archives` container is not one: it holds the
-        // rotation's `.jsonl.gz` files, not blocks. So the drill aborted
-        // with "invalid chain name" on archives that were complete, and the
-        // scheduled backup reported "restore-drill FAILED — backup may not
-        // be restorable" for three consecutive days on this host. The
-        // artefact of cases already said it (`tests/fixtures/
-        // chain-name-contract.json`: `.archives` is `foreign`); the drill
-        // never asked.
-        const kind = classifyChainDirectory(entry.name);
-        if (kind === 'foreign') {
-          result.foreignDirectories.push(entry.name);
-          continue;
-        }
-        const checked = await verifyChainIntegrity(entry.name, { MEMPHIS_DATA_DIR: root });
-        result.chainsChecked += checked.chainsChecked;
-        result.blocksChecked += checked.blockCount;
       }
     }
-    const { default: Database } = await import('better-sqlite3');
-    const inspect = (directory: string): void => {
-      for (const name of readdirSync(directory)) {
-        const path = join(directory, name);
-        const stat = lstatSync(path);
-        if (stat.isSymbolicLink()) throw new Error('Backup drill refuses symbolic links');
-        if (stat.isDirectory()) inspect(path);
-        else if (/\.(sqlite|db)$/.test(name)) {
-          const database = new Database(path, { readonly: true, fileMustExist: true });
-          try {
-            const rows = database.pragma('integrity_check') as Array<{ integrity_check: string }>;
-            if (rows.length !== 1 || rows[0].integrity_check !== 'ok') {
-              throw new Error('Backup drill SQLite integrity failed');
-            }
-            result.databasesChecked += 1;
-          } finally {
-            database.close();
-          }
-        }
-      }
-    };
-    inspect(root);
-    return result;
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  };
+  inspect(root);
+  return result;
+}
+
+// The exclusive reservation contains a private, immutable-for-this-operation
+// copy of the input. Only a verified tree is exposed under the final data name.
+export async function restoreBackupInto(
+  options: Pick<RestoreOptions, 'file' | 'memphisRoot' | 'backupRoot'> & { into: string },
+) {
+  if (!options.into.trim()) throw new Error('A fresh destination is required');
+  const target = resolve(options.into);
+  const parent = dirname(target);
+  const st = lstatSync(parent);
+  if (
+    !st.isDirectory() ||
+    realpathSync(parent) !== parent ||
+    st.uid !== process.getuid?.() ||
+    (st.mode & 0o022) !== 0
+  )
+    throw new Error('Choose a private destination parent without links');
+  const backupRoot = getBackupsRoot(options);
+  for (const path of [getMemphisRoot(options.memphisRoot), backupRoot]) {
+    const source = existsSync(path) ? realpathSync(path) : resolve(path);
+    if (target === source || target.startsWith(source + sep) || source.startsWith(target + sep))
+      throw new Error('Destination must be separate from active data and backups');
+  }
+  const original = resolveBackupFile(options.file, backupRoot);
+  if (!lstatSync(original).isFile()) throw new Error('Expected a regular backup file');
+  const digest = readChecksumHex(original);
+  if (!digest || !/^[a-f0-9]{64}$/.test(digest))
+    throw new Error('A valid backup checksum is required');
+  mkdirSync(target, { mode: 0o700 });
+  try {
+    const archive = join(target, 'source.tar.gz');
+    copyFileSync(original, archive, fsConstants.COPYFILE_EXCL);
+    chmodSync(archive, 0o600);
+    writeFileSync(checksumFilePathFor(archive), digest, { flag: 'wx', mode: 0o600 });
+    const stage = mkdtempSync(join(target, '.restore-'));
+    const evidence = await withNetworkEgressDisabled(() => extractVerified(archive, stage, true));
+    unlinkSync(archive);
+    unlinkSync(checksumFilePathFor(archive));
+    const dataDir = join(target, 'data');
+    renameSync(stage, dataDir);
+    return { ok: true, isolated: true, dataDir, evidence };
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true });
+    throw error;
   }
 }
 
@@ -1611,6 +1744,7 @@ export async function restoreBackup(options: RestoreOptions): Promise<{
 }> {
   const memphisRoot = getMemphisRoot(options.memphisRoot);
   const backupRoot = getBackupsRoot(options);
+  assertUnmanagedWriterState(memphisRoot);
   mkdirSync(memphisRoot, { recursive: true });
   mkdirSync(backupRoot, { recursive: true });
 
@@ -1657,15 +1791,48 @@ export async function restoreBackup(options: RestoreOptions): Promise<{
   const stagedRoot = join(extractRoot, 'data');
   mkdirSync(stagedRoot, { recursive: true });
 
-  await withProgress('Extracting backup', options.showProgress ?? true, () =>
-    extractArchive(backupPath, stagedRoot),
-  );
+  try {
+    await withProgress('Extracting backup', options.showProgress ?? true, () =>
+      extractArchive(backupPath, stagedRoot),
+    );
+    assertUnmanagedWriterState(stagedRoot);
 
+    // Standard archives cannot provision the current operator or regrant
+    // sessions. Retain the local verifier and encrypted vault across rollback.
+    for (const name of ['config/operator.json', 'vault-entries.json', 'vault-state.json']) {
+      const source = join(memphisRoot, name);
+      const destination = join(stagedRoot, name);
+      if (
+        lstatSync(dirname(destination), { throwIfNoEntry: false })?.isSymbolicLink() ||
+        lstatSync(destination, { throwIfNoEntry: false })?.isSymbolicLink()
+      )
+        throw new Error('Invalid recovery destination');
+      if (!existsSync(source)) continue;
+      if (!lstatSync(source).isFile()) throw new Error('Invalid protected local file');
+      mkdirSync(dirname(destination), { recursive: true, mode: 0o700 });
+      copyFileSync(source, destination, fsConstants.COPYFILE_EXCL);
+      chmodSync(destination, 0o600);
+    }
+    assertUnmanagedWriterState(memphisRoot);
+  } catch (error) {
+    rmSync(extractRoot, { recursive: true, force: true });
+    throw error;
+  }
   const tempCurrent = mkdtempSync(join(tmpdir(), 'memphis-current-'));
   const memphisItems = readdirSync(memphisRoot);
-  for (const item of memphisItems) {
-    if (item === 'backups') continue;
-    renameSync(join(memphisRoot, item), join(tempCurrent, item));
+  try {
+    for (const item of memphisItems) {
+      if (item === 'backups') continue;
+      renameSync(join(memphisRoot, item), join(tempCurrent, item));
+    }
+  } catch (error) {
+    // At this point any paths still in memphisRoot are originals.
+    for (const item of readdirSync(tempCurrent)) {
+      renameSync(join(tempCurrent, item), join(memphisRoot, item));
+    }
+    rmSync(extractRoot, { recursive: true, force: true });
+    rmSync(tempCurrent, { recursive: true, force: true });
+    throw error;
   }
 
   try {
@@ -1726,7 +1893,7 @@ export async function restoreBackup(options: RestoreOptions): Promise<{
 }
 
 export async function cleanBackups(
-  options: BackupOptions & { keep?: number; dryRun?: boolean } = {},
+  options: BackupOptions & { keep?: number; dryRun?: boolean; retainFile?: string } = {},
 ): Promise<{
   removed: string[];
   wouldRemove: string[];
@@ -1739,16 +1906,40 @@ export async function cleanBackups(
   // release, or pre-repair recovery points.
   const archives = getBackupArchives(backupRoot);
   const candidates = options.tag
-    ? archives.filter((archive) => archive.tag === normalizeTag(options.tag))
+    ? archives.filter((archive) => {
+        const requested = normalizeTag(options.tag);
+        if (archive.tag !== requested) return false;
+        // A non-dated legacy name has no inferred class. In that case the
+        // exact manifest tag is authoritative. Never match just a prefix.
+        const derived = deriveTagFromFileName(archive.file);
+        return derived === requested || derived === archive.file.slice(0, -BACKUP_SUFFIX.length);
+      })
     : archives;
-  const toRemove = candidates.slice(keep);
+  // A protected pair must survive every automatic cleanup, even when
+  // a newer archive is incomplete. Never use a prefix as a class name.
+  const toRemove = candidates
+    .slice(keep)
+    .filter(
+      (item) =>
+        item.file !== options.retainFile &&
+        !existsSync(item.path + '.recovery-set.json') &&
+        !existsSync(item.path + '.retain'),
+    );
 
   if (options.dryRun) {
-    return { removed: [], wouldRemove: toRemove.map((a) => a.file), kept: keep };
+    return {
+      removed: [],
+      wouldRemove: toRemove.map((a) => a.file),
+      kept: candidates.length - toRemove.length,
+    };
   }
 
+  const removed: string[] = [];
   for (const item of toRemove) {
+    if (existsSync(item.path + '.recovery-set.json') || existsSync(item.path + '.retain')) continue;
     unlinkSync(item.path);
+    removed.push(item.file);
+    rmSync(item.path + '.coverage.json', { force: true });
     if (item.checksumPath && existsSync(item.checksumPath)) {
       unlinkSync(item.checksumPath);
     }
@@ -1757,15 +1948,12 @@ export async function cleanBackups(
   // The index is reconciled with the disk at the same time: the archives
   // that were removed leave it, and any archive that was never recorded
   // enters it. The archives on disk are the truth; the index follows.
-  removeManifestEntries(
-    backupRoot,
-    toRemove.map((archive) => archive.file),
-  );
+  removeManifestEntries(backupRoot, removed);
 
   return {
-    removed: toRemove.map((a) => a.file),
+    removed,
     wouldRemove: toRemove.map((a) => a.file),
-    kept: keep,
+    kept: candidates.length - removed.length,
   };
 }
 
@@ -1788,6 +1976,95 @@ export async function handleBackupCommand(context: CliContext): Promise<boolean>
               ? explicitSubcommand
               : 'create';
 
+  if (
+    !['restore', 'restore-credentials'].includes(subcommand) &&
+    (args.into !== undefined ||
+      context.argv?.some((a) => a === '--into' || a.startsWith('--into=')))
+  )
+    throw new Error('--into requires restore or restore-credentials');
+  if (['export-credentials', 'verify-credentials', 'restore-credentials'].includes(subcommand)) {
+    if (!args.target?.trim()) throw new Error('Provide the credential package directory');
+    if (!(await requireOperatorAuth())) throw new Error('Operator authentication failed.');
+    const {
+      createCredentialRecoveryPackage,
+      verifyCredentialRecoveryPackage,
+      restoreCredentialRecoveryPackage,
+    } = await import('../../backup/credential-package.js');
+    const packageDir = resolve(args.target);
+    const assertIsolated = (target: string) => {
+      const root = getMemphisRoot();
+      for (const path of [resolve(root), existsSync(root) ? realpathSync(root) : resolve(root)]) {
+        if (target === path || target.startsWith(path + sep))
+          throw new Error('Use an isolated credential destination');
+      }
+    };
+    if (subcommand === 'export-credentials') {
+      assertIsolated(packageDir);
+      const archivePath = args.file ? resolveBackupFile(args.file, getBackupsRoot()) : undefined;
+      if (archivePath) {
+        await drillBackup(archivePath);
+        // Pin before pairing. Interrupted exports conservatively retain the archive.
+        writeFileSync(archivePath + '.retain', 'credential-recovery\n', {
+          flag: 'wx',
+          mode: 0o600,
+        });
+      }
+      const result = await createCredentialRecoveryPackage({ outDir: packageDir, archivePath });
+      print(
+        {
+          ok: true,
+          mode: subcommand,
+          authenticated: result.verification.packageAuthenticated,
+          identityMatched: result.verification.identity.matched,
+          paired: !!archivePath,
+        },
+        args.json,
+      );
+    } else if (subcommand === 'verify-credentials') {
+      const result = await verifyCredentialRecoveryPackage({ packageDir });
+      if (args.file) {
+        const archive = resolveBackupFile(args.file, getBackupsRoot());
+        if (result.manifest.pairedStandardArchive?.sha256 !== (await sha256ForFile(archive)))
+          throw new Error('Credential package and archive do not match');
+        await drillBackup(archive);
+      }
+      print(
+        {
+          ok: true,
+          mode: subcommand,
+          authenticated: result.packageAuthenticated,
+          identityMatched: result.identity.matched,
+          pairedArchiveVerified: !!args.file,
+          entriesChecked: result.entriesChecked,
+        },
+        args.json,
+      );
+    } else {
+      if (!args.into?.trim()) throw new Error('Supply --into <fresh-directory>');
+      const destination = resolve(args.into);
+      assertIsolated(destination);
+      const result = await restoreCredentialRecoveryPackage({
+        packageDir,
+        targetDataDir: destination,
+      });
+      print(
+        {
+          ok: true,
+          mode: subcommand,
+          authenticated: result.verification.packageAuthenticated,
+          identityMatched: result.verification.identity.matched,
+        },
+        args.json,
+      );
+    }
+    return true;
+  }
+  if (subcommand === 'drill') {
+    if (!args.target) throw new Error('Usage: memphis backup drill <file>');
+    const result = await drillBackup(resolveBackupFile(args.target, getBackupsRoot()));
+    print({ ok: true, mode: 'drill', ...result }, args.json);
+    return true;
+  }
   if (subcommand === 'create') {
     const created = await createBackup({ tag: args.tag });
     print(
@@ -1882,6 +2159,18 @@ export async function handleBackupCommand(context: CliContext): Promise<boolean>
     // confirmation; passphrase is operator identity confirmation.
     if (!(await requireOperatorAuth())) {
       throw new Error('Operator authentication failed.');
+    }
+    if (
+      args.into !== undefined ||
+      context.argv.some((a) => a === '--into' || a.startsWith('--into='))
+    ) {
+      if (!args.into?.trim() || args.pepperRestore !== undefined)
+        throw new Error('Use --into <fresh-directory> without --pepper-restore');
+      print(
+        { mode: 'restore', ...(await restoreBackupInto({ file, into: args.into })) },
+        args.json,
+      );
+      return true;
     }
     const confirmed = args.yes ? true : await askRestoreConfirmation(file);
     if (!confirmed) {

@@ -1,6 +1,6 @@
-# Priorytety — tydzień 2026-12-01 (auto, generowane z realnego stanu)
+# Priorytety — tydzień 2026-12-22 (auto, generowane z realnego stanu)
 
-Źródło: `cron tuesday-code.sh` · issue 34 otwartych · PR 0 · gałęzię 35
+Źródło: `cron tuesday-code.sh` · issue 0 otwartych · PR 0 · gałęzię 36
 
 > **Ten plik jest źródłem prawdy dla sesji kodowania.** Generowany wtorek 13:00
 > z realnego stanu (issue, PR, gałęzie, CI). Nie edytuj ręcznie.
@@ -55,6 +55,7 @@ Brak otwartych PR.
 | `fork/update/675` | +1124 | 2026-10-11 | CONFLICT x437 → .env.example |
 | `fork/verify/automerge-probe` | +1117 | 2026-10-10 | CONFLICT x437 → .env.example |
 | `fork/verify/cron-single` | +1124 | 2026-10-11 | CONFLICT x437 → .env.example |
+| `chore/priorities-weekly` | +1 | 2026-12-01 | MERGEABLE |
 | `chore/remove-mcode-dependency` | +1 | 2026-12-01 | MERGEABLE |
 | `feat/mv2-roundtrip-2026-10-26` | +3 | 2026-10-26 | CONFLICT x5 → knip.json, scripts/quarterly-exit-test-q2.mjs, src/infra/cli/handlers/system.handler.ts |
 | `fix/ci-onnxruntime-install-404` | +8 | 2026-11-19 | CONFLICT x16 → crates/memphis-operator/src/chat.rs, crates/memphis-operator/src/chat_memory.rs, crates/memphis-operator/src/chat_tool_executor.rs |
@@ -65,9 +66,7 @@ Brak otwartych PR.
 
 ## E. CI — czerwone
 
-- **2×** `rust-security`
-- **2×** `ci`
-- **1×** `chain-invariant`
+Wszystko zielone w ostatnich 20 przebiegach.
 
 ## F. DO WERYFIKACJI PRZEZ OPERATORA
 

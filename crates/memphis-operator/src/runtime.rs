@@ -28,6 +28,31 @@ pub enum OperatorError {
     Cancelled,
     #[error("tool outcome unknown: {0}")]
     ToolOutcomeUnknown(String),
+    /// The call never reached a tool: the arguments did not satisfy the
+    /// contract, the name is not one this surface serves, the tier policy
+    /// refused it, or a path/URL guard stopped it first.
+    ///
+    /// Distinct from `ToolOutcomeUnknown` on purpose. The tool loop decides
+    /// what an error means for the recovery guard: an outcome that is
+    /// unknown may have applied a side effect, but a refusal is proof that
+    /// nothing was dispatched. It settles the operation as `failed` and
+    /// hands the error back to the model so the turn can continue.
+    #[error("{0}")]
+    ToolNotDispatched(String),
+    /// Structured authorization denial shared by the native dispatcher and
+    /// the model-visible tool error projection. Display text stays readable;
+    /// chat.rs projects the fields into the TOOL_DENIED DTO.
+    #[error("{message}")]
+    ToolDenied {
+        message: String,
+        gate: String,
+        tool: String,
+        surface: String,
+        required_tier: Option<u8>,
+        max_tier: Option<u8>,
+        remedy_kind: String,
+        remedy_hint: String,
+    },
     #[error("provider stream timeout: timed out reading response")]
     ProviderStreamTimeout,
     #[error("{message}")]
@@ -1219,7 +1244,18 @@ fn read_vault_inputs(
             return Err(VaultStateError::Unreadable.into());
         }
     };
-    let pepper = Zeroizing::new(std::env::var("MEMPHIS_VAULT_PEPPER").unwrap_or_default());
+    // The config snapshot is authoritative: a surface that drops credential
+    // material from the process environment after `from_env()` (the desktop
+    // window does — WebKit helpers inherit the process env) still has the
+    // pepper here. Reading it only from `std::env` broke every vault-backed
+    // provider key on that surface: `VAULT_PEPPER_REQUIRED` on every turn.
+    let pepper = Zeroizing::new(
+        config
+            .env("MEMPHIS_VAULT_PEPPER")
+            .map(str::to_string)
+            .or_else(|| std::env::var("MEMPHIS_VAULT_PEPPER").ok())
+            .unwrap_or_default(),
+    );
     let mut identity = Sha256::new();
     // Internal only: this digest includes credential material. Never log it.
     for bytes in [
@@ -1441,6 +1477,34 @@ mod tests {
                 super::VaultStateError::Malformed
             ))
         ));
+    }
+
+    /// A surface that drops credentials from the process environment after
+    /// `from_env()` (the desktop window does, so WebKit helpers cannot read
+    /// them) must still be able to open the vault: the config snapshot is the
+    /// authority. Before the fix `read_vault_inputs` read only `std::env`, so
+    /// every vault-backed provider key failed with `VAULT_PEPPER_REQUIRED`
+    /// and the window showed "Silnik nie ukończył odpowiedzi".
+    #[test]
+    fn vault_inputs_prefer_the_config_snapshot_over_the_process_env() {
+        let dir = TestRuntimeDir::new("pepper-snapshot");
+        let state = dir.path.join("vault-state.json");
+        fs::write(&state, "{}").unwrap();
+        let config = crate::OperatorConfig::from_iter([
+            (
+                "MEMPHIS_VAULT_STATE_PATH",
+                state.to_string_lossy().into_owned(),
+            ),
+            ("MEMPHIS_VAULT_PEPPER", "configured-pepper-1234".to_string()),
+        ]);
+        let inputs = super::read_vault_inputs(&config, true)
+            .expect("read inputs")
+            .expect("state present");
+        assert_eq!(
+            inputs.pepper.as_str(),
+            "configured-pepper-1234",
+            "the pepper must come from the config snapshot, not the process environment"
+        );
     }
 
     #[test]

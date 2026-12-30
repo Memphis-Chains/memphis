@@ -1,8 +1,11 @@
 mod chain_write_lock;
 mod chat;
+mod prompt_estimate;
+pub use prompt_estimate::PromptEstimate;
 mod chat_basal;
 mod chat_basal_prompt;
 mod chat_context_guard;
+mod chat_cutover;
 mod chat_guards;
 mod chat_lease;
 mod chat_memory;
@@ -29,15 +32,23 @@ mod ssrf_guard;
 mod telemetry;
 mod text_truncation;
 mod think_stripper;
+pub mod tool_api;
+mod writer_admission;
 
 pub use chat::{ChatExchange, ChatSessionView, ChatTranscriptEntry, JournalWriteResult};
 pub use chat_basal::normalize_classify_criteria;
 pub use chat_basal_prompt::BasalPromptClassification;
+pub use chat_cutover::{
+    acknowledge_unknown as conversation_cutover_acknowledge_unknown,
+    activation_health as conversation_cutover_health,
+    recovery_review as conversation_cutover_recovery_review,
+};
 pub use config::OperatorConfig;
 pub use provider::{
     normalize_minimax_reasoning_effort, ChatMessage, ChatRequestOptions, ChatStreamEvent,
-    ChatToolCall, ChatToolDefinition, ModelCapabilitySummary, ProviderStatus, StreamReadStats,
-    TokenUsageSummary, MINIMAX_DEFAULT_REASONING_EFFORT, MINIMAX_REASONING_EFFORT_LEVELS,
+    ChatToolCall, ChatToolDefinition, MinimaxFlash, ModelCapabilitySummary, ProviderStatus,
+    StreamReadStats, TokenUsageSummary, MINIMAX_DEFAULT_REASONING_EFFORT,
+    MINIMAX_REASONING_EFFORT_LEVELS,
 };
 pub use runtime::{
     CaseItem, CaseSummary, ExactSearchHit, MatrixReadinessSummary, MemoryQueryResult,
@@ -46,6 +57,8 @@ pub use runtime::{
     VaultEntryMetadata, VaultSecretView, VaultSummary,
 };
 pub use text_truncation::{truncate_on_char_boundary, truncate_with_ellipsis};
+pub use tool_api::{native_tool_catalog, pending_evolve_requests, run_native_tool, NativeToolInfo};
+pub use writer_admission::verify_writer_admission;
 pub mod brave_search;
 pub mod code_read;
 /// The chain directory names the verifier may open — a plain chain or an

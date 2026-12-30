@@ -4,6 +4,10 @@
 > Audience: operator (Wodzu) i każdy, kto kiedyś odziedziczy Memphisa.
 > Culture: auditable, reversible, vault-first, anty-hubris.
 
+## Local recovery check for 1.15.0
+
+Start with [the isolated restore procedure](../plans/S4-S9-2026-12-29.md#odtworzenie-w-osobnym-katalogu). Use a new directory outside the active data and backup roots. The standard backup excludes the operator verifier, vault entries and vault state. Keep a separate protected credential package and verify it against the exact archive before relying on the pair. An enrolled instance must keep its writer locks in place. See [writer admission](WRITER-ADMISSION.md) before planning any change to live data.
+
 ## SQLite snapshots — implementation update, 2026-10-11
 
 Both backup writers use SQLite's online backup API for `memphis.db` and

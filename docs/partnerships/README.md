@@ -1,33 +1,21 @@
-# Partnerships — Memphis × MiniMax Outreach
+# MiniMax outreach archive
 
-**Last updated:** 2026-09-26 · partnership outreach in flight
-
-This directory contains materials for **active and historical partnership conversations** with external parties. Currently focused on MiniMax (`@minimax-ai/code`).
-
-## Status
-
-| Partner | Status | Last activity | Next action |
-|---|---|---|---|
-| **MiniMax** | **Outreach drafted, ready for submission** | 2026-09-26 | Operator opens GitHub issue on MiniMax-AI/minimax-code |
+This directory records the proposals and drafting material for the September 2026 MiniMax outreach.
 
 ---
 
-## What to use when — file map
+## Proposal files
 
-### Active: USE THESE
+### Combined proposal and supporting material
 
-These files represent the current, recommended outreach path. If you are doing partnership work, start here.
-
-| File | What it is | When to use |
+| File | Material | Original purpose |
 |---|---|---|
-| **[issues/2026-09-26-memphis-collective-plus-partnership.md](../issues/2026-09-26-memphis-collective-plus-partnership.md)** | Combined OSS contribution + Polish channel partnership proposal | **This is what gets submitted as the GitHub issue.** Source of truth. |
-| **[partnerships/2026-09-26-minimax-combined-pack.html](../partnerships/2026-09-26-minimax-combined-pack.html)** | HTML pack with copy buttons for the combined issue | Open in browser, click "Kopiuj" to copy title + body to clipboard, paste into GitHub |
-| **[partnerships/2026-09-26-minimax-issue-pack.html](../partnerships/2026-09-26-minimax-issue-pack.html)** | HTML pack — OSS-only fallback (if MiniMax redirects Part B elsewhere) | Backup if MiniMax says "send commercial to BD email" |
-| **[partnerships/2026-09-26-minimax-outreach-packet.md](../partnerships/2026-09-26-minimax-outreach-packet.md)** | Original 3-option outreach packet (Sales / Developer / Email copy-paste) | Backup for `platform.minimax.io/contact-us` form filling |
+| **[issues/2026-09-26-memphis-collective-plus-partnership.md](../issues/2026-09-26-memphis-collective-plus-partnership.md)** | Combined OSS contribution and Polish channel partnership proposal | Proposed GitHub issue |
+| **[partnerships/2026-09-26-minimax-combined-pack.html](../partnerships/2026-09-26-minimax-combined-pack.html)** | HTML pack with copy buttons for the combined issue | Prepare the issue title and body |
+| **[partnerships/2026-09-26-minimax-issue-pack.html](../partnerships/2026-09-26-minimax-issue-pack.html)** | OSS-only HTML pack | Prepare a standalone technical proposal |
+| **[partnerships/2026-09-26-minimax-outreach-packet.md](../partnerships/2026-09-26-minimax-outreach-packet.md)** | Original outreach packet for sales, developer and email channels | Prepare the commercial proposal |
 
-### Drafts: WORK IN PROGRESS
-
-These are intermediate artifacts from this session — useful for context, but NOT the current submission.
+### Earlier drafts
 
 | File | Status | Use when |
 |---|---|---|
@@ -37,7 +25,7 @@ These are intermediate artifacts from this session — useful for context, but N
 
 ### Related: GitHub issue drafts
 
-These live in `docs/issues/` and are submitted to GitHub as-is:
+These proposals and reports are stored in `docs/issues/`.
 
 | File | Status | Use when |
 |---|---|---|
@@ -48,7 +36,7 @@ These live in `docs/issues/` and are submitted to GitHub as-is:
 
 ---
 
-## Recommended submission flow (5-15 minutes)
+## Submission plan recorded in September 2026
 
 1. Open `combined-pack.html` in browser
 2. Click "Kopiuj" on title, paste into new GitHub issue title
@@ -65,7 +53,7 @@ These live in `docs/issues/` and are submitted to GitHub as-is:
 
 ---
 
-## Anti-confab (per issue body we submitted)
+## Scope of the September 2026 proposal
 
 **We are NOT asking for:**
 - Funding

@@ -41,16 +41,15 @@ export function registerSoulRoutes(app: FastifyInstance): void {
         },
       });
       return { ok: true, chain, count: blocks.length, report };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'soul_replay_failed';
+    } catch {
       writeSecurityAudit({
         action: 'soul.replay',
         status: 'error',
         ip: request.ip,
         route: '/v1/soul/replay',
-        details: { chain, message },
+        details: { chain, reason: 'SOUL_REPLAY_FAILED' },
       });
-      return reply.status(503).send({ ok: false, error: message });
+      return reply.status(503).send({ ok: false, error: 'SOUL_REPLAY_FAILED' });
     }
   });
 
@@ -81,16 +80,15 @@ export function registerSoulRoutes(app: FastifyInstance): void {
         },
       });
       return { ok: true, result };
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'soul_loop_step_failed';
+    } catch {
       writeSecurityAudit({
         action: 'soul.loop_step',
         status: 'error',
         ip: request.ip,
         route: '/v1/soul/loop-step',
-        details: { message },
+        details: { reason: 'SOUL_LOOP_STEP_FAILED' },
       });
-      return reply.status(503).send({ ok: false, error: message });
+      return reply.status(503).send({ ok: false, error: 'SOUL_LOOP_STEP_FAILED' });
     }
   });
 }

@@ -1,7 +1,7 @@
 {
-  "name": "Holiskool — strategia i wdrożenia AI",
+  "name": "Holiskool — AI w małej firmie: szkolenia, wdrożenia, opieka",
   "short_name": "Holiskool",
-  "description": "Praktyczne konsultacje AI dla firm i instytucji. Blueprint, wdrożenia, szkolenia.",
+  "description": "AI w małej firmie bez akademickiej ściemy: szkolenia, wdrożenia i opieka. Działalność nierejestrowana. Powiat suski.",
   "lang": "pl-PL",
   "start_url": "/",
   "scope": "/",
@@ -9,7 +9,16 @@
   "background_color": "#0f0d0b",
   "theme_color": "#0f0d0b",
   "icons": [
-    { "src": "/favicon.ico", "sizes": "16x16 32x32 48x48 64x64 128x128 256x256", "type": "image/x-icon" },
-    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+    {
+      "src": "/favicon.ico",
+      "sizes": "16x16 32x32 48x48 64x64 128x128 256x256",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
   ]
 }

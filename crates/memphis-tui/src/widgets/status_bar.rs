@@ -146,7 +146,7 @@ pub fn status_bar_parts(
 
     StatusBarParts {
         prefix: format!(
-            "{degraded_icon}{indicator} [Mode:{mode}] {provider}/{model} · {context_window}{} · {token_usage} · ",
+            "{degraded_icon}{indicator} [Mode:{mode}] {provider}/{model}{effort} · {context_window}{} · {token_usage} · ",
             pressure
                 .as_ref()
                 .map(|pressure| format!(" · {pressure}"))
@@ -154,7 +154,7 @@ pub fn status_bar_parts(
         ),
         spinner,
         activity,
-        suffix: format!("{effort} · PULSE:{pulse} · session:{session} · {timestamp}"),
+        suffix: format!(" · PULSE:{pulse} · session:{session} · {timestamp}"),
     }
 }
 

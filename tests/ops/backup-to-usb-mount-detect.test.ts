@@ -87,7 +87,10 @@ describe('scripts/backup-to-usb.sh — safety constants', () => {
   });
 });
 
-describe('scripts/backup-to-usb.sh — runtime', () => {
+// backup-to-usb.sh is a Linux systemd timer job and uses bash >= 4.2
+// (`[[ -v VAR ]]`); bash 3.2 on the macOS runner cannot even parse it
+// (`bash -n` exits 2). Measured 2026-12-30 on cross-arch macos-latest.
+describe.skipIf(process.platform !== 'linux')('scripts/backup-to-usb.sh — runtime', () => {
   it('passes shell syntax validation', () => {
     const result = spawnSync('bash', ['-n', scriptPath], {
       encoding: 'utf8',

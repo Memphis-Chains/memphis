@@ -212,12 +212,12 @@ export function registerModelDProposalRoute(
         },
         process.env,
       );
-    } catch (error) {
+    } catch {
       request.log.warn(
         {
           event: 'model_d.proposal.persist_failed',
           proposalId: envelope.proposal.id,
-          error: error instanceof Error ? error.message : String(error),
+          reason: 'MODEL_D_PERSIST_FAILED',
         },
         'Failed to persist model-d proposal vote',
       );

@@ -81,19 +81,37 @@ FILES=$(find "$target" -type f 2>/dev/null | wc -l)
 # sha256 of whole snapshot (manifest, not content — content already at lh.pl)
 CHECKSUM=$(find "$target" -type f -exec sha256sum {} \; 2>/dev/null | sha256sum | awk '{print $1}')
 
-# Update 'current' symlink atomically
-ln -sfn "$target" "${CURRENT_LINK}.new"
-mv -T "${CURRENT_LINK}.new" "$CURRENT_LINK"
-
 # --- Retention ---
-total=$(ls -1 "$SNAPSHOT_DIR" 2>/dev/null | wc -l)
+#
+# Sorted by NAME, not by mtime: rsync -a preserves the source directory's
+# mtime, so a snapshot taken today carries the remote directory's timestamp
+# (measured 2026-12-27: every snapshot dir had mtime 2026-09-27, and
+# `ls -1t | tail -n +8` picked the FRESH snapshot — the newest name with the
+# oldest mtime — and deleted it). 295 of 316 runs since 2026-10-07 pruned
+# the snapshot they had just created, while logging `ok … kept=7`, and the
+# `current` symlink was left dangling. Names are ISO timestamps, so lexical
+# order is chronological.
+mapfile -t snapshots < <(ls -1 "$SNAPSHOT_DIR" 2>/dev/null | sort)
+total=${#snapshots[@]}
 if (( total > KEEP )); then
-  cd "$SNAPSHOT_DIR"
-  ls -1t | tail -n +$((KEEP + 1)) | while read -r old; do
-    rm -rf "$old"
+  remove=$((total - KEEP))
+  for old in "${snapshots[@]:0:$remove}"; do
+    [ -n "$old" ] || continue
+    rm -rf -- "${SNAPSHOT_DIR:?}/${old}"
     echo "[${ts}] pruned old snapshot: ${old}" >> "$LOG_FILE"
   done
 fi
+
+# The target must still exist before it becomes 'current' — a symlink to a
+# pruned snapshot is worse than no symlink, because it looks like a mirror.
+if [ ! -d "$target" ]; then
+  echo "[${ts}] ERROR: snapshot ${target} missing after retention — current left unchanged" >> "$LOG_FILE"
+  exit 1
+fi
+
+# Update 'current' symlink atomically
+ln -sfn "$target" "${CURRENT_LINK}.new"
+mv -T "${CURRENT_LINK}.new" "$CURRENT_LINK"
 
 # --- Log success ---
 echo "[${ts}] ok duration=${DURATION}s size=${SIZE} files=${FILES} sha256=${CHECKSUM:0:16}.. kept=${KEEP}" >> "$LOG_FILE"

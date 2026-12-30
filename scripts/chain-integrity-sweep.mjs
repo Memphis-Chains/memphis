@@ -46,6 +46,7 @@
 //     so the sweep is hermetic. The systemd unit does NOT set the env
 //     var, so operator behaviour is unchanged.
 
+import { verifyWriterAdmission } from '../bin/writer-admission.mjs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
@@ -219,6 +220,7 @@ async function checkBlock(chain, file, core) {
 }
 
 async function main() {
+  verifyWriterAdmission(dirname(resolve(CHAINS_DIR)), ['chain-integrity'], process.env);
   let chains;
   try {
     const entries = await readdir(CHAINS_DIR, { withFileTypes: true });

@@ -236,6 +236,10 @@ wp-json*.json
 # (work/lumix-import = 90MB mp4 for client promos, work/minimax-evidence-pack
 #  = conversation dumps. Local only, never public repo.)
 work/
+# The worker sources share this directory name with local project files.
+!/src/infra/work/
+/src/infra/work/*
+!/src/infra/work/*.ts
 
 # client briefs + personal work: never in repo (scrubbed 2026-09-29)
 # Client deliverables: promo videos and posters produced for named

@@ -50,6 +50,8 @@ jobs:
         run: |
           echo "## Nightly crystal pass" >> "$GITHUB_STEP_SUMMARY"
           if [ -f .memphis-intake/nightly-quality/latest.json ]; then
+            jq -r '.results | map(select(.status == "FAIL")) | first | select(.) | "First failure — \(.name) (\(.info))"' \
+              .memphis-intake/nightly-quality/latest.json >> "$GITHUB_STEP_SUMMARY"
             echo "" >> "$GITHUB_STEP_SUMMARY"
             echo "\`\`\`json" >> "$GITHUB_STEP_SUMMARY"
             cat .memphis-intake/nightly-quality/latest.json >> "$GITHUB_STEP_SUMMARY"

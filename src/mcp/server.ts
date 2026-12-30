@@ -81,6 +81,7 @@ import { runMemphisWebSearch } from './tools/web-search.js';
 import { RollbackManager } from '../backup/rollback.js';
 import { stableStringify } from '../core/stable-stringify.js';
 import { resolveToolPolicy } from '../gateway/authorization.js';
+import { buildToolDenial } from '../gateway/tool-denial.js';
 import type { ToolInputShape } from '../gateway/tool-metadata.js';
 import {
   TOOL_REGISTRY,
@@ -98,6 +99,7 @@ import {
   SqliteToolPermissionRepository,
   type ToolPolicy,
 } from '../infra/storage/sqlite/repositories/tool-permission-repository.js';
+import { inspectCredential, probeCredential, probeProvider } from '../providers/diagnostics.js';
 import { withOperatorContext } from '../security/operator-context.js';
 import { ensureSoulManifest } from '../soul/manifest.js';
 import type { SoulManifest } from '../soul/types.js';
@@ -290,14 +292,14 @@ function redactForStorage(
 }
 
 const approvalBindingKey = randomBytes(32);
-type CallerExtra = { sessionId?: string; authInfo?: { clientId: string } };
+type CallerExtra = { sessionId?: string; authInfo?: { clientId: string }; signal?: AbortSignal };
 
 function withScopedApprovalGate<T extends Record<string, unknown>>(
   serverSession: string,
   toolName: string,
   policy: ToolPolicy,
   approvals: SqliteToolCallApprovalRepository,
-  handler: (args: T) => Promise<ToolResult>,
+  handler: (args: T, extra?: CallerExtra) => Promise<ToolResult>,
   redactFields: readonly string[] = [],
 ): (args: T, extra?: CallerExtra) => Promise<ToolResult> {
   return async (args: T, extra?: CallerExtra) => {
@@ -305,9 +307,29 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
     const sessionId = extra?.sessionId ?? serverSession;
     const callerId = JSON.stringify(['mcp', subject, sessionId]);
     const execute = () =>
-      withOperatorContext({ surface: 'mcp', subject, sessionId }, () => handler(args));
-    if (policy === 'deny') return pendingResult({ approved: false, reason: 'policy-denied' });
-    if (policy === 'allow') return execute();
+      withOperatorContext({ surface: 'mcp', subject, sessionId }, () => handler(args, extra));
+    if (policy === 'deny') {
+      const denial = buildToolDenial({
+        error: `tool '${toolName}' is denied by operator policy`,
+        gate: 'policy_denied',
+        tool: toolName,
+        surface: 'mcp',
+        reason: 'operator policy explicitly denies this tool',
+      });
+      return pendingResult({
+        approved: false,
+        reason: 'policy-denied',
+        code: denial.code,
+        gate: denial.gate,
+        remedy: denial.remedy,
+      });
+    }
+    // A generic allow rule never authorizes a model to append to soul.
+    const soulAppend =
+      toolName === 'memphis_journal' &&
+      typeof args.chain === 'string' &&
+      args.chain.trim() === 'soul';
+    if (policy === 'allow' && !soulAppend) return execute();
     const operationArgs = { ...args };
     delete operationArgs.approval_request_id;
     const binding = createHmac('sha256', approvalBindingKey)
@@ -324,10 +346,20 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
       // Check if it exists but isn't approved yet
       const existing = approvals.get(approvalRequestId);
       if (existing && existing.callerId === callerId) {
+        const remedy = buildToolDenial({
+          error: 'tool approval required',
+          gate: 'approval_required',
+          tool: toolName,
+          surface: 'mcp',
+          reason: 'operator approval required',
+        }).remedy;
         return pendingResult({
           approved: false,
           requestId: existing.requestId,
           state: existing.state,
+          code: 'APPROVAL_REQUIRED',
+          gate: 'approval_required',
+          remedy,
           message: `tool call ${existing.state === 'pending' ? 'still awaiting' : existing.state}: operator must approve via CLI`,
         });
       }
@@ -342,10 +374,23 @@ function withScopedApprovalGate<T extends Record<string, unknown>>(
       arguments: { ...redactForStorage(operationArgs, redactFields), _approval_binding: binding },
     });
 
+    const remedy = buildToolDenial({
+      error: 'tool approval required',
+      gate: 'approval_required',
+      tool: toolName,
+      surface: 'mcp',
+      reason: 'operator approval required',
+    }).remedy;
     return pendingResult({
       approved: false,
       requestId: request.requestId,
       state: 'pending',
+      code: 'APPROVAL_REQUIRED',
+      gate: 'approval_required',
+      remedy: {
+        ...remedy,
+        hint: `${remedy.hint} Operator: run 'memphis config tools approve-call ${request.requestId}'.`,
+      },
       message: `tool '${toolName}' requires operator approval. Request ID: ${request.requestId}. Operator: run 'memphis config tools approve-call ${request.requestId}'`,
     });
   };
@@ -364,7 +409,7 @@ export function createMemphisMcpServer(
     toolName: string,
     policy: ToolPolicy,
     approvals: SqliteToolCallApprovalRepository,
-    handler: (args: T) => Promise<ToolResult>,
+    handler: (args: T, extra?: CallerExtra) => Promise<ToolResult>,
     redactFields: readonly string[] = [],
   ) => withScopedApprovalGate(serverSession, toolName, policy, approvals, handler, redactFields);
 
@@ -385,7 +430,11 @@ export function createMemphisMcpServer(
         journalPolicy,
         approvals,
         async ({ content, tags, chain }) => {
-          const result = await runMemphisJournal({ content, tags, chain });
+          const input = { content, tags, chain };
+          const result =
+            chain?.trim() === 'soul'
+              ? await runMemphisJournal(input, undefined, { soulApproved: true })
+              : await runMemphisJournal(input);
           return {
             content: [{ type: 'text' as const, text: JSON.stringify(result) }],
             structuredContent: result as unknown as Record<string, unknown>,
@@ -852,6 +901,95 @@ export function createMemphisMcpServer(
     );
   }
 
+  const credentialInspectPolicy = getToolPolicy(
+    permissions,
+    'memphis_credential_inspect',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_credential_inspect', credentialInspectPolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_credential_inspect',
+      {
+        description: getToolDescription('memphis_credential_inspect'),
+        inputSchema: registryMcpInputSchema('memphis_credential_inspect'),
+      },
+      withApprovalGate(
+        'memphis_credential_inspect',
+        credentialInspectPolicy,
+        approvals,
+        async (args) => {
+          const result = inspectCredential(requiredStringArg(args, 'provider'), rawEnv);
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
+    );
+  }
+
+  const credentialProbePolicy = getToolPolicy(
+    permissions,
+    'memphis_credential_probe',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_credential_probe', credentialProbePolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_credential_probe',
+      {
+        description: getToolDescription('memphis_credential_probe'),
+        inputSchema: registryMcpInputSchema('memphis_credential_probe'),
+      },
+      withApprovalGate(
+        'memphis_credential_probe',
+        credentialProbePolicy,
+        approvals,
+        async (args, extra) => {
+          const result = await probeCredential(
+            requiredStringArg(args, 'provider'),
+            { signal: extra?.signal },
+            rawEnv,
+          );
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
+    );
+  }
+
+  const providerProbePolicy = getToolPolicy(
+    permissions,
+    'memphis_provider_probe',
+    resolvedManifest,
+  );
+  if (shouldRegisterTool('memphis_provider_probe', providerProbePolicy, rawEnv)) {
+    server.registerTool(
+      'memphis_provider_probe',
+      {
+        description: getToolDescription('memphis_provider_probe'),
+        inputSchema: registryMcpInputSchema('memphis_provider_probe'),
+      },
+      withApprovalGate(
+        'memphis_provider_probe',
+        providerProbePolicy,
+        approvals,
+        async (args, extra) => {
+          const result = await probeProvider(
+            requiredStringArg(args, 'provider'),
+            { signal: extra?.signal },
+            rawEnv,
+          );
+          return {
+            content: [{ type: 'text' as const, text: JSON.stringify(result) }],
+            structuredContent: toJsonRecord(result),
+          };
+        },
+      ),
+    );
+  }
+
   const systemInfoPolicy = getToolPolicy(permissions, 'memphis_system_info', resolvedManifest);
   if (shouldRegisterTool('memphis_system_info', systemInfoPolicy, rawEnv)) {
     server.registerTool(
@@ -1259,10 +1397,7 @@ export function createMemphisMcpServer(
       withApprovalGate('memphis_self_modify', selfModifyPolicy, approvals, async (args) => {
         const request = evolveDeps.sessionRepo
           .requestStore()
-          .create(
-            resolveInstallRoot({ rawEnv }),
-            canonicalEvolveRequest(args).request,
-          );
+          .create(resolveInstallRoot({ rawEnv }), canonicalEvolveRequest(args).request);
         const result = {
           status: 'operator-review-required',
           requestId: request.id,

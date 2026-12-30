@@ -90,7 +90,12 @@ run_check() {
   local start_ts end_ts duration_sec
   start_ts="$(date +%s)"
 
-  "$@"
+  # Reserve stdout for the one JSON document consumed by the workflow.
+  if [[ "$OUTPUT_MODE" == json ]]; then
+    "$@" >&2
+  else
+    "$@"
+  fi
   local exit_code=$?
 
   if [[ "$exit_code" -eq 0 ]]; then

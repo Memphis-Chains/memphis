@@ -10,15 +10,27 @@
 // non-provider code reads (BRAVE_API_KEY etc.) still live in
 // env-registry as before.
 //
+import { knownOllamaLimit, ollamaModelContext, recordOllamaLimit } from './ollama-context.js';
 import { AppError } from '../core/errors.js';
 import { createContextualLogger } from '../infra/logging/contextual.js';
 import { sanitizeForJsonRequest } from '../infra/security/sanitizers.js';
-import { readVaultSecretByKey } from '../security/vault-boundary.js';
+import { withVaultSecret, VaultSecretUnavailableError } from '../security/vault-boundary.js';
 import { AnthropicProvider } from './anthropic/adapter.js';
+import {
+  cancelResponseBody,
+  ProbeResponseLimitError,
+  readBoundedProbeBody,
+} from './bounded-probe-response.js';
 import { GlmProvider } from './glm/adapter.js';
 import {
+  DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS,
   DEFAULT_MINIMAX_MODEL,
+  DEFAULT_MINIMAX_REASONING_EFFORT,
   MAX_MINIMAX_COMPLETION_TOKENS,
+  MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS,
+  MINIMAX_CHAT_MODELS,
+  MINIMAX_DEEPSEEK_MODEL,
+  normalizeMinimaxModelId,
   resolveMinimaxReasoningEffort,
   type MinimaxReasoningEffort,
 } from './minimax/config.js';
@@ -68,7 +80,7 @@ export type ChatMessage =
       content: string;
       tool_calls?: ChatToolCall[];
       /**
-       * MiniMax M3.1 Flash interleaved-thinking state. This is deliberately
+       * MiniMax interleaved-thinking state. This is deliberately
        * kept separate from visible content and is only replayed to MiniMax
        * during the in-memory tool loop; callers must not render or persist it.
        */
@@ -126,10 +138,12 @@ export interface ChatResponse {
 export interface ChatOptions {
   signal?: AbortSignal;
   rejectRedirects?: boolean;
+  /** Fixed response budget for diagnostic probes only. */
+  diagnosticResponseLimit?: true;
   model?: string;
   temperature?: number;
   maxTokens?: number;
-  /** MiniMax-M3.1-Flash only. Other providers ignore this setting. */
+  /** Reasoning depth for MiniMax Flash models. Only DeepSeek-Flash accepts none. */
   reasoningEffort?: MinimaxReasoningEffort;
   systemPrompt?: string;
   tools?: ChatToolDefinition[];
@@ -160,11 +174,36 @@ function readOllamaEnvNumber(rawEnv: NodeJS.ProcessEnv, key: string): number | u
   return Number.isFinite(parsed) ? parsed : undefined;
 }
 
+const OLLAMA_MIN_NUM_CTX = 512;
+const OLLAMA_MAX_NUM_CTX = 131_072;
+const OLLAMA_MIN_CONFIGURED_NUM_PREDICT = 64;
+const OLLAMA_MAX_CONFIGURED_NUM_PREDICT = 32_768;
+const OLLAMA_DEFAULT_NUM_CTX = 8192;
+const OLLAMA_DEFAULT_NUM_PREDICT = 4096;
+
+function validOllamaBudget(
+  value: number | undefined,
+  min: number,
+  max: number,
+): number | undefined {
+  return value !== undefined && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value
+    : undefined;
+}
+
 /**
  * Resolve Ollama generation options with this precedence:
  *   1. explicit ChatOptions from caller
  *   2. OLLAMA_* env tuning knobs
  *   3. offline-friendly defaults (low temp, bounded but generous context)
+ *
+ * Token budgets are bounded: context requests/config may be 512..131072
+ * and configured completion ceilings 64..32768. Invalid values fall back
+ * to the next valid value/default, not an upward clamp. Explicit requests
+ * may narrow a valid configured ceiling; a positive explicit completion
+ * request below 64 stays small. Completion never exceeds half the effective
+ * context or the configured ceiling (4096 by default).
+ * Other Ollama tuning knobs keep their existing behavior.
  *
  * Exported for tests.
  */
@@ -177,22 +216,43 @@ export function resolveOllamaOptions(
   top_p?: number;
   top_k?: number;
   repeat_penalty?: number;
-  num_ctx?: number;
+  num_ctx: number;
 } {
   const envTemp = readOllamaEnvNumber(rawEnv, 'OLLAMA_TEMPERATURE');
   const envTopP = readOllamaEnvNumber(rawEnv, 'OLLAMA_TOP_P');
   const envTopK = readOllamaEnvNumber(rawEnv, 'OLLAMA_TOP_K');
   const envRepeatPenalty = readOllamaEnvNumber(rawEnv, 'OLLAMA_REPEAT_PENALTY');
-  const envNumCtx = readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_CTX');
-  const envNumPredict = readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_PREDICT_OFFLINE');
+  const envNumCtx = validOllamaBudget(
+    readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_CTX'),
+    OLLAMA_MIN_NUM_CTX,
+    OLLAMA_MAX_NUM_CTX,
+  );
+  const envNumPredict = validOllamaBudget(
+    readOllamaEnvNumber(rawEnv, 'OLLAMA_NUM_PREDICT_OFFLINE'),
+    OLLAMA_MIN_CONFIGURED_NUM_PREDICT,
+    OLLAMA_MAX_CONFIGURED_NUM_PREDICT,
+  );
+  const explicitNumCtx = validOllamaBudget(opts?.numCtx, OLLAMA_MIN_NUM_CTX, OLLAMA_MAX_NUM_CTX);
+  const explicitNumPredict = validOllamaBudget(opts?.maxTokens, 1, Number.MAX_SAFE_INTEGER);
+
+  const num_ctx = Math.min(
+    explicitNumCtx ?? envNumCtx ?? OLLAMA_DEFAULT_NUM_CTX,
+    envNumCtx ?? OLLAMA_MAX_NUM_CTX,
+  );
+  const predictCeiling = envNumPredict ?? OLLAMA_DEFAULT_NUM_PREDICT;
+  const num_predict = Math.min(
+    explicitNumPredict ?? predictCeiling,
+    predictCeiling,
+    Math.floor(num_ctx / 2),
+  );
 
   return {
     temperature: opts?.temperature ?? envTemp ?? 0.2,
-    num_predict: opts?.maxTokens ?? envNumPredict ?? 4096,
+    num_predict,
     top_p: opts?.topP ?? envTopP ?? 0.85,
     top_k: opts?.topK ?? envTopK,
     repeat_penalty: opts?.repeatPenalty ?? envRepeatPenalty ?? 1.15,
-    num_ctx: opts?.numCtx ?? envNumCtx ?? 8192,
+    num_ctx,
   };
 }
 
@@ -228,6 +288,9 @@ export class OllamaProvider implements Provider {
     try {
       const r = await fetch(`${this.baseUrl}/api/tags`);
       const d = (await r.json()) as { models?: Array<{ name: string }> };
+      for (const row of d.models ?? [])
+        if (typeof row.name === 'string')
+          recordOllamaLimit(this.baseUrl, row.name, ollamaModelContext(row));
       return d.models?.map((m) => m.name) || [];
     } catch (e) {
       const cause = e instanceof Error ? e : new Error(String(e));
@@ -272,6 +335,14 @@ export class OllamaProvider implements Provider {
     }));
 
     const ollamaOptions = resolveOllamaOptions(opts, this.rawEnv);
+    const limit = knownOllamaLimit(this.baseUrl, model);
+    if (limit !== undefined) {
+      ollamaOptions.num_ctx = Math.min(ollamaOptions.num_ctx, limit);
+      ollamaOptions.num_predict = Math.min(
+        ollamaOptions.num_predict,
+        Math.floor(ollamaOptions.num_ctx / 2),
+      );
+    }
     // Drop undefineds so we don't send noise keys to Ollama.
     const optionsBody: Record<string, number> = {};
     for (const [k, v] of Object.entries(ollamaOptions)) {
@@ -367,74 +438,59 @@ export class OllamaProvider implements Provider {
 // ═══════════════════════════════════════════
 
 export const MINIMAX_M31_FLASH_MODEL = DEFAULT_MINIMAX_MODEL;
+export { normalizeMinimaxModelId };
 const MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS = 131_072;
-const MINIMAX_M3_MAX_COMPLETION_TOKENS = MAX_MINIMAX_COMPLETION_TOKENS;
 
-/**
- * The preview alias was used by the operator before M3.1 Flash became GA.
- * Canonicalize it at the adapter boundary so an old per-call override cannot
- * accidentally keep sending the retired preview id.
- */
-export function normalizeMinimaxModelId(model: string): string {
-  const trimmed = model.trim();
-  return /^minimax-m3\.1-flash-preview$/i.test(trimmed) ? MINIMAX_M31_FLASH_MODEL : trimmed;
-}
-
-function isMinimaxM31Flash(model: string): boolean {
-  return normalizeMinimaxModelId(model).toLowerCase() === MINIMAX_M31_FLASH_MODEL.toLowerCase();
-}
-
-function readMinimaxReasoningEffort(rawEnv: NodeJS.ProcessEnv): MinimaxReasoningEffort {
-  const raw = rawEnv.MINIMAX_REASONING_EFFORT?.trim().toLowerCase();
-  // The unset case defers to the shared default in minimax/config.ts. An
-  // explicitly invalid value is an operator mistake, not a reason to fall
-  // back to a default: resolveMinimaxReasoningEffort throws on it.
-  return resolveMinimaxReasoningEffort(raw === undefined || raw === '' ? undefined : raw);
-}
-
-function readMinimaxCompletionOverride(rawEnv: NodeJS.ProcessEnv): number | undefined {
+function readMinimaxCompletionOverride(
+  rawEnv: NodeJS.ProcessEnv,
+  limit: number,
+): number | undefined {
   const raw = rawEnv.MINIMAX_MAX_COMPLETION_TOKENS?.trim();
   if (!raw) return undefined;
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 1) return undefined;
-  return Math.min(parsed, MINIMAX_M3_MAX_COMPLETION_TOKENS);
+  return Math.min(parsed, limit);
 }
 
-/** Exported test seam for the GA M3.1 request contract. */
-export function resolveMinimaxM31GenerationConfig(
+function resolveMinimaxGenerationConfig(
   opts: ChatOptions | undefined,
   rawEnv: NodeJS.ProcessEnv = process.env,
-  resolvedEffort?: MinimaxReasoningEffort,
+  configuredEffort?: MinimaxReasoningEffort,
+  model = MINIMAX_M31_FLASH_MODEL,
 ): {
   maxCompletionTokens: number;
   reasoningEffort: MinimaxReasoningEffort;
 } {
+  const deepSeek = model === MINIMAX_DEEPSEEK_MODEL;
+  const limit = deepSeek ? MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS : MAX_MINIMAX_COMPLETION_TOKENS;
   const requestedTokens =
-    readMinimaxCompletionOverride(rawEnv) ??
+    readMinimaxCompletionOverride(rawEnv, limit) ??
     opts?.maxTokens ??
-    MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS;
+    (deepSeek ? DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS : MINIMAX_M3_RECOMMENDED_COMPLETION_TOKENS);
   // An explicit, out-of-range budget is an operator mistake. Clamping it
   // silently (0 -> 1, 524289 -> 524288) turns a typo into a different
   // request than the one that was asked for.
-  if (
-    !Number.isSafeInteger(requestedTokens) ||
-    requestedTokens < 1 ||
-    requestedTokens > MINIMAX_M3_MAX_COMPLETION_TOKENS
-  ) {
+  if (!Number.isSafeInteger(requestedTokens) || requestedTokens < 1 || requestedTokens > limit) {
     throw new AppError(
       'VALIDATION_ERROR',
-      `MiniMax-M3.1-Flash maxTokens must be an integer from 1 to ${MINIMAX_M3_MAX_COMPLETION_TOKENS}`,
+      `${model} maxTokens must be an integer from 1 to ${limit}`,
       400,
     );
   }
-  // The per-call override goes through the same resolver as the env value:
-  // an invalid effort must fail, not silently become the default.
-  const effort = opts?.reasoningEffort ?? resolvedEffort ?? readMinimaxReasoningEffort(rawEnv);
+  // A validated DeepSeek pin cannot disable M3.1 thinking on a model switch.
+  // Still validate every per-call override, including an explicit "none".
+  const configured =
+    configuredEffort === 'none' && !deepSeek
+      ? DEFAULT_MINIMAX_REASONING_EFFORT
+      : (configuredEffort ?? rawEnv.MINIMAX_REASONING_EFFORT);
   return {
     maxCompletionTokens: requestedTokens,
-    reasoningEffort: resolveMinimaxReasoningEffort(effort),
+    reasoningEffort: resolveMinimaxReasoningEffort(opts?.reasoningEffort ?? configured, model),
   };
 }
+
+// Keep the pre-existing M3.1 helper available to callers.
+export { resolveMinimaxGenerationConfig as resolveMinimaxM31GenerationConfig };
 
 export class MinimaxProvider implements Provider {
   name = 'minimax';
@@ -442,7 +498,7 @@ export class MinimaxProvider implements Provider {
   private model: string;
   private baseUrl: string;
   private rawEnv: NodeJS.ProcessEnv;
-  private reasoningEffort: MinimaxReasoningEffort;
+  private reasoningEffort?: MinimaxReasoningEffort;
 
   constructor(opts?: {
     apiKey?: string;
@@ -457,12 +513,11 @@ export class MinimaxProvider implements Provider {
     this.model = normalizeMinimaxModelId(
       opts?.model || this.rawEnv.MINIMAX_MODEL || MINIMAX_M31_FLASH_MODEL,
     );
-    // Resolve once, at construction. An invalid value throws here rather
-    // than at request time — a silent coercion to 'max' turns an operator
-    // typo into a behaviour change they never asked for.
-    this.reasoningEffort = resolveMinimaxReasoningEffort(
-      opts?.reasoningEffort ?? this.rawEnv.MINIMAX_REASONING_EFFORT,
-    );
+    // Validate explicit values now. The default belongs to the model selected
+    // for the turn, which may differ from the provider's configured model.
+    const effort = opts?.reasoningEffort ?? this.rawEnv.MINIMAX_REASONING_EFFORT;
+    if (effort !== undefined)
+      this.reasoningEffort = resolveMinimaxReasoningEffort(effort, this.model);
     this.baseUrl = (
       opts?.baseUrl ||
       this.rawEnv.MINIMAX_BASE_URL ||
@@ -479,14 +534,8 @@ export class MinimaxProvider implements Provider {
   }
 
   async listModels(): Promise<string[]> {
-    // Current as of 2026-10-24. The official model list exposes only these
-    // two LLMs; retired M2.x ids remain accepted only as explicit legacy
-    // configuration during the provider's migration window.
-    // Source: https://platform.minimax.io/docs/faq/models
-    //
-    // An explicitly configured model stays visible: the operator pinned it, so
-    // hiding it would make `memphis models` disagree with the running config.
-    return [...new Set([MINIMAX_M31_FLASH_MODEL, 'MiniMax-M3', this.model])];
+    // Keep an explicit custom or legacy pin visible alongside the built-ins.
+    return [...new Set([...MINIMAX_CHAT_MODELS, this.model])];
   }
 
   defaultModel() {
@@ -560,14 +609,22 @@ export class MinimaxProvider implements Provider {
 
     const body: Record<string, unknown> = { model, messages: allMessages };
 
-    if (isMinimaxM31Flash(model)) {
-      const generation = resolveMinimaxM31GenerationConfig(opts, this.rawEnv, this.reasoningEffort);
-      Object.assign(body, {
-        max_completion_tokens: generation.maxCompletionTokens,
-        reasoning_effort: generation.reasoningEffort,
-        reasoning_split: true,
-        thinking: { type: 'adaptive' },
-      });
+    const flash = model === MINIMAX_M31_FLASH_MODEL || model === MINIMAX_DEEPSEEK_MODEL;
+    if (flash) {
+      const generation = resolveMinimaxGenerationConfig(
+        opts,
+        this.rawEnv,
+        this.reasoningEffort,
+        model,
+      );
+      body.max_completion_tokens = generation.maxCompletionTokens;
+      body.reasoning_effort = generation.reasoningEffort;
+      // DeepSeek-Flash uses reasoning_effort alone. Explicit adaptive thinking
+      // would override "none" on MiniMax's Chat Completions endpoint.
+      if (model === MINIMAX_M31_FLASH_MODEL) {
+        body.reasoning_split = true;
+        body.thinking = { type: 'adaptive' };
+      }
     } else {
       // Legacy endpoints still consume the old OpenAI-compatible fields.
       body.temperature = opts?.temperature ?? 0.7;
@@ -586,9 +643,8 @@ export class MinimaxProvider implements Provider {
     //
     // This is a conservative estimate (chars / 4), not a provider tokenizer
     // and not an exact quota.
-    const isM31FlashRequest = isMinimaxM31Flash(model);
     if (
-      isM31FlashRequest ||
+      flash ||
       messages.some((m) => m.role === 'assistant' && m.reasoning_content !== undefined)
     ) {
       const contextWindowTokens =
@@ -638,6 +694,9 @@ export class MinimaxProvider implements Provider {
     const { MINIMAX_REQUEST_TIMEOUT_MS } = await import('../config/env-registry.js');
     const timeoutMs = MINIMAX_REQUEST_TIMEOUT_MS.read(this.rawEnv);
 
+    const requestSignal = opts?.signal
+      ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs);
     let r: Response;
     try {
       r = await fetch(endpoint, {
@@ -647,9 +706,7 @@ export class MinimaxProvider implements Provider {
           Authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify(body),
-        signal: opts?.signal
-          ? AbortSignal.any([opts.signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
+        signal: requestSignal,
         redirect: opts?.rejectRedirects ? 'error' : 'follow',
       });
     } catch (err) {
@@ -664,10 +721,15 @@ export class MinimaxProvider implements Provider {
     }
 
     if (!r.ok) {
-      await r.body?.cancel();
+      if (opts?.diagnosticResponseLimit) cancelResponseBody(r.body);
+      else await r.body?.cancel();
       throw new ProviderHttpError(r.status);
     }
-    const data = (await r.json()) as {
+    const data = (
+      opts?.diagnosticResponseLimit
+        ? JSON.parse(await readBoundedProbeBody(r, requestSignal))
+        : await r.json()
+    ) as {
       model?: string;
       choices?: Array<{
         message: {
@@ -689,9 +751,18 @@ export class MinimaxProvider implements Provider {
       };
     };
 
+    if (
+      opts?.diagnosticResponseLimit &&
+      (!data || typeof data !== 'object' || Array.isArray(data))
+    ) {
+      throw new ProbeResponseLimitError();
+    }
     const msg = data.choices?.[0]?.message;
     const finishReason = data.choices?.[0]?.finish_reason;
-    const structuredToolCalls: ChatToolCall[] | undefined = msg?.tool_calls?.map((tc) => {
+    // A generation diagnostic does not use unsolicited tool calls. Do not
+    // route their untrusted arguments through normal tool-call/log parsing.
+    const structured = opts?.diagnosticResponseLimit ? undefined : msg?.tool_calls;
+    const structuredToolCalls: ChatToolCall[] | undefined = structured?.map((tc) => {
       let args: Record<string, unknown> = {};
       if (typeof tc.function.arguments === 'string') {
         try {
@@ -729,7 +800,9 @@ export class MinimaxProvider implements Provider {
     // other call. Only triggered when the structured channel is empty —
     // a model that uses the proper API isn't affected.
     const inlineParse =
-      msg?.content && (!structuredToolCalls || structuredToolCalls.length === 0)
+      !opts?.diagnosticResponseLimit &&
+      msg?.content &&
+      (!structuredToolCalls || structuredToolCalls.length === 0)
         ? parseMiniMaxInlineToolCalls(msg.content)
         : { calls: [] as ChatToolCall[], cleaned: msg?.content ?? '' };
     const toolCalls = structuredToolCalls?.length
@@ -1033,30 +1106,23 @@ export function resolveProviderVaultKey(
   if (!vaultRef) return undefined;
 
   try {
-    const result = readVaultSecretByKey(
+    return withVaultSecret(
       vaultRef,
       { surface: 'system', command: 'resolve-provider-vault-key' },
+      (plaintext) => plaintext,
       rawEnv,
     );
-
-    if (result.found && result.plaintext) {
-      return result.plaintext;
-    }
-    if (result.error) {
-      // Vault returned a non-throwing failure (e.g. decryption failed —
-      // see vault-boundary truth model). Surface for diagnostics; the
-      // caller still gets undefined and falls back to plaintext envs.
+  } catch (error) {
+    // Missing entries are a normal unconfigured state; decryption/integrity
+    // failures surface a fixed classification without the secret.
+    if (
+      !(error instanceof VaultSecretUnavailableError && error.errorCode === 'VAULT_ENTRY_NOT_FOUND')
+    ) {
       log.warn(
         { vaultKey: vaultRef, reason: 'vault_read_failed' },
         'provider vault key lookup did not return plaintext',
       );
     }
-    return undefined;
-  } catch {
-    log.warn(
-      { vaultKey: vaultRef, reason: 'vault_read_failed' },
-      'provider vault key lookup threw; falling back to plaintext env or undefined',
-    );
     return undefined;
   }
 }
@@ -1067,6 +1133,35 @@ const PLAINTEXT_KEY_MAP: Record<string, string> = {
   deepseek: 'DEEPSEEK_API_KEY',
   glm: 'GLM_API_KEY',
 };
+
+export interface ProviderCredentialReference {
+  provider: string;
+  vaultRefEnv: string;
+  defaultVaultKey: string;
+  vaultKey: string | null;
+  plaintextEnv: string;
+}
+
+/**
+ * Configuration-level reference metadata for a credential-bearing provider.
+ * Never returns or decrypts the credential value.
+ */
+export function getProviderCredentialReference(
+  provider: string,
+  rawEnv: NodeJS.ProcessEnv = process.env,
+): ProviderCredentialReference | undefined {
+  const mapping = VAULT_KEY_MAP[provider];
+  const plaintextEnv = PLAINTEXT_KEY_MAP[provider];
+  if (!mapping || !plaintextEnv) return undefined;
+  const vaultKey = rawEnv[mapping.vaultRef]?.trim() || null;
+  return {
+    provider,
+    vaultRefEnv: mapping.vaultRef,
+    defaultVaultKey: mapping.vaultKey,
+    vaultKey,
+    plaintextEnv,
+  };
+}
 
 /**
  * Resolves provider API key with vault-first priority.
@@ -1110,37 +1205,28 @@ export function resolveProviderKeyResult(
 
   if (vaultRef) {
     try {
-      const result = readVaultSecretByKey(
+      const key = withVaultSecret(
         vaultRef,
         { surface: 'system', command: 'resolve-provider-vault-key' },
+        (plaintext) => plaintext,
         rawEnv,
       );
-      if (result.found && result.plaintext) {
-        return { source: 'vault', key: result.plaintext };
-      }
+      return { source: 'vault', key };
+    } catch (error) {
+      const missing =
+        error instanceof VaultSecretUnavailableError && error.errorCode === 'VAULT_ENTRY_NOT_FOUND';
       // Vault ref set but entry missing — check for plaintext conflict
       const plaintextValue = rawEnv[PLAINTEXT_KEY_MAP[provider]];
       if (plaintextValue?.trim()) {
         return {
           source: 'conflict',
-          vaultError: result.error
-            ? 'Vault credential could not be read'
-            : `entry '${vaultRef}' not found in vault`,
+          vaultError: missing
+            ? `entry '${vaultRef}' not found in vault`
+            : 'Vault credential could not be read',
           plaintextKey: plaintextValue,
         };
       }
-      return { source: 'none', reason: result.error ? 'vault_error' : 'vault_not_found' };
-    } catch {
-      // Vault error — check for plaintext conflict
-      const plaintextValue = rawEnv[PLAINTEXT_KEY_MAP[provider]];
-      if (plaintextValue?.trim()) {
-        return {
-          source: 'conflict',
-          vaultError: 'Vault credential could not be read',
-          plaintextKey: plaintextValue,
-        };
-      }
-      return { source: 'none', reason: 'vault_error' };
+      return { source: 'none', reason: missing ? 'vault_not_found' : 'vault_error' };
     }
   }
 

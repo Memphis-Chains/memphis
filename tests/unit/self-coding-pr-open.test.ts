@@ -11,15 +11,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  buildPrBody,
-  runMemphisSelfPrOpen,
-} from '../../src/mcp/tools/self-pr-open.js';
-import {
-  advanceStep,
-  createPlan,
-  getPlan,
-} from '../../src/modules/self-coding/plan-store.js';
+import { buildPrBody, runMemphisSelfPrOpen } from '../../src/mcp/tools/self-pr-open.js';
+import { advanceStep, createPlan, getPlan } from '../../src/modules/self-coding/plan-store.js';
 
 interface Cmd {
   cmd: string;
@@ -42,9 +35,7 @@ function scriptedRunner(script: Cmd[]) {
     // pr create has long varying args)
     for (let i = 0; i < Math.min(expected.args.length, args.length); i += 1) {
       if (expected.args[i] && expected.args[i] !== args[i]) {
-        throw new Error(
-          `step ${idx - 1}: arg ${i} expected ${expected.args[i]}, got ${args[i]}`,
-        );
+        throw new Error(`step ${idx - 1}: arg ${i} expected ${expected.args[i]}, got ${args[i]}`);
       }
     }
     return { stdout: expected.stdout };
@@ -84,7 +75,8 @@ describe('memphis_self_pr_open', () => {
       {
         cmd: 'gh',
         args: ['pr', 'create'],
-        stdout: 'Creating pull request for feat/weather into main\nhttps://github.com/x/y/pull/42\n',
+        stdout:
+          'Creating pull request for feat/weather into main\nhttps://github.com/x/y/pull/42\n',
       },
     ];
     const result = await runMemphisSelfPrOpen(
@@ -121,10 +113,7 @@ describe('memphis_self_pr_open', () => {
   });
 
   it('refuses when plan has zero done steps (only skipped)', async () => {
-    const { plan } = createPlan(
-      { goal: 'g', steps: [{ description: 's0' }] },
-      env,
-    );
+    const { plan } = createPlan({ goal: 'g', steps: [{ description: 's0' }] }, env);
     advanceStep({ planId: plan.id, stepIdx: 0, status: 'skipped' }, env);
     const result = await runMemphisSelfPrOpen(
       { plan_id: plan.id },
@@ -192,7 +181,8 @@ describe('memphis_self_pr_open', () => {
       { rawEnv: env, runCommand: wrappedRunner },
     );
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('gh pr create failed');
+    expect(result.error).toBe('gh pr create failed');
+    expect(result.error).not.toContain('GraphQL');
   });
 
   it('returns ok=false on unknown plan id', async () => {

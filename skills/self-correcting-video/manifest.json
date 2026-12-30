@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "id": "self-correcting-video",
+  "name": "Self-Correcting Video",
+  "description": "Make a video whose every claim is anchored to a measurement, whose picture does not shake, whose voice is a human-sounding local TTS and whose score is composed as MIDI and rendered by fluidsynth. verify-claims.sh re-measures facts, verify-motion.py measures frame-to-frame jitter, verify-speech.py round-trips every line through the local whisper server.",
+  "tags": [
+    "video",
+    "fact-check",
+    "claims",
+    "ffmpeg",
+    "audit",
+    "motion",
+    "tts",
+    "music"
+  ],
+  "tools": [
+    "memphis_exec",
+    "memphis_code_read",
+    "memphis_grep",
+    "memphis_decide"
+  ],
+  "workflow": [
+    "DRAFT: plain Polish copy (matura level), one thought per line, no pop-culture references.",
+    "LEDGER + PREFLIGHT: claims.json with {id, shown, cmd, expect, kind}; verify-claims.sh must exit 0.",
+    "VOICE: tts-pocket-gen.py (pocket-tts polish fine-tune, one job per line), then verify-speech.py through the local whisper server.",
+    "MUSIC: music-fluidsynth.py composes the MIDI and renders it with FluidR3_GM; mix with sidechaincompress under the voice.",
+    "RENDER: PIL frames (no random offsets, eased alpha only, glitch on background at cuts only), raw RGB to ffmpeg libx264+aac.",
+    "POSTFLIGHT: verify-claims.sh, verify-motion.py, verify-speech.py — all green or re-render.",
+    "SAMPLES + CLOSE: ffmpeg -ss to pull frames, check text equals ledger values, memphis_decide."
+  ],
+  "promptHints": [
+    "Text never moves: no randrange at paste time, no glitch over the finished frame, no ticker. Motion is eased alpha (cubic, 0.4-0.65 s); past lines stay and dim to alpha 13/20.",
+    "Drop ffmpeg noise=alls=...:allf=t+u — bake grain from 4 fixed plates cycled every 3 frames at amplitude 2-3.",
+    "Voice: pocket-tts polish fine-tune (shefowl/pocket-tts-polish-6l) in ~/.local/share/tts-pocket/venv; POCKET_TTS_QUANT must be 0 (int8 crashes with SIGILL here); RTF ~18, run in background.",
+    "Numbers are spoken as words (pl_num) and shown as digits; verify with verify-speech.py (whisper round-trip, threshold 0.80).",
+    "Music is not synthesized with numpy: write MIDI with mido, render with fluidsynth + FluidR3_GM from ~/.local/opt/audio, duck under the voice with sidechaincompress.",
+    "Count with the tool the film cites: memphis chain verify for blocks/chains, git ls-files for test files, ls for decisions.",
+    "An absolute needs scope: telemetry is a local JSONL, the true claim is 'local log, zero outbound send'.",
+    "memphis_self_modify returns operator-review-required for new files; write code through memphis_exec with an assert that the anchor is unique.",
+    "pkill -f <pattern> can kill its own shell when the pattern appears in the same command line — write the script to a file first."
+  ],
+  "examples": [
+    {
+      "prompt": "nastepna iteracja: lepszy glos, prawdziwa muzyka, bez popkultury",
+      "outcome": "v4: pocket-tts polish voice, fluidsynth score in D minor at 92 BPM, 17/17 claims, p95 jitter ~1, every spoken line verified by whisper round-trip."
+    }
+  ],
+  "notes": [
+    "v3.0 2026-12-27: voice moved from piper to Kyutai pocket-tts polish fine-tune; music moved from numpy to MIDI+fluidsynth; verify-speech.py added; pop-culture references banned; number words for TTS."
+  ]
+}

@@ -35,7 +35,11 @@ import {
   checkSloReporting,
   AUDIT_CHECK_IDS,
 } from '../../src/infra/audit/checks.js';
-import { renderAuditReport, runRuntimeAudit } from '../../src/infra/audit/runtime-audit.js';
+import {
+  publicUpstreamDefaultBranch,
+  renderAuditReport,
+  runRuntimeAudit,
+} from '../../src/infra/audit/runtime-audit.js';
 import { isOpenVerdict, worstVerdict } from '../../src/infra/audit/types.js';
 
 describe('runtime audit · the verdict vocabulary', () => {
@@ -678,5 +682,30 @@ describe('runtime audit · the freshness window carries its timezone', () => {
     await buildAt('2026-11-04T10:39:01Z');
 
     expect(await commitsBehind()).toContain('1 commit(s) behind');
+  });
+});
+
+describe('public upstream branch fallback', () => {
+  it('only accepts matching public metadata and preserves an unknown boundary on failure', async () => {
+    const slug = 'Memphis-Chains/memphis';
+    const metadata = { full_name: slug, private: false, default_branch: 'release/test' };
+    const get = async () => Response.json(metadata);
+    expect(await publicUpstreamDefaultBranch(slug, get)).toBe('release/test');
+    expect(await publicUpstreamDefaultBranch(slug, async () => Response.error())).toBeNull();
+    for (const change of [{ private: true }, { full_name: 'other/repo' }, { default_branch: '' }]) {
+      expect(
+        await publicUpstreamDefaultBranch(slug, async () =>
+          Response.json({ ...metadata, ...change }),
+        ),
+      ).toBeNull();
+    }
+    let called = false;
+    expect(
+      await publicUpstreamDefaultBranch('private/repo', async () => {
+        called = true;
+        return get();
+      }),
+    ).toBeNull();
+    expect(called).toBe(false);
   });
 });

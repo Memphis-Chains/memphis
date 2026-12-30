@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { AppError } from '../../../core/errors.js';
 import { writeSecurityAudit } from '../../logging/security-audit.js';
 import {
   appendBlock,
@@ -59,15 +60,15 @@ export function registerConfigRoutes(app: ConfigRouteApp): void {
       });
 
       return { ok: true, key, value };
-    } catch (error) {
+    } catch {
       writeSecurityAudit({
         action: 'config.set',
         status: 'error',
         ip: request.ip,
         route: '/v1/config/set',
-        details: { key, message: error instanceof Error ? error.message : 'unknown' },
+        details: { key, reason: 'CONFIG_SET_FAILED' },
       });
-      throw error;
+      throw new AppError('INTERNAL_ERROR', 'CONFIG_SET_FAILED', 500);
     }
   });
 
@@ -83,11 +84,8 @@ export function registerConfigRoutes(app: ConfigRouteApp): void {
     try {
       const value = await getConfigValue(key);
       return { ok: true, key, value };
-    } catch (error) {
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : 'failed to read config',
-      };
+    } catch {
+      return { ok: false, error: 'CONFIG_READ_FAILED' };
     }
   });
 
@@ -96,11 +94,8 @@ export function registerConfigRoutes(app: ConfigRouteApp): void {
     try {
       const keys = await getConfigKeys();
       return { ok: true, keys };
-    } catch (error) {
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : 'failed to list config keys',
-      };
+    } catch {
+      return { ok: false, error: 'CONFIG_LIST_FAILED' };
     }
   });
 
@@ -116,11 +111,8 @@ export function registerConfigRoutes(app: ConfigRouteApp): void {
     try {
       const history: ConfigHistoryEntry[] = await getConfigHistory(key);
       return { ok: true, key, history };
-    } catch (error) {
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : 'failed to read config history',
-      };
+    } catch {
+      return { ok: false, error: 'CONFIG_HISTORY_FAILED' };
     }
   });
 
@@ -149,15 +141,15 @@ export function registerConfigRoutes(app: ConfigRouteApp): void {
       });
 
       return { ok: true, key, deleted: true };
-    } catch (error) {
+    } catch {
       writeSecurityAudit({
         action: 'config.delete',
         status: 'error',
         ip: request.ip,
         route: '/v1/config/delete',
-        details: { key, message: error instanceof Error ? error.message : 'unknown' },
+        details: { key, reason: 'CONFIG_DELETE_FAILED' },
       });
-      throw error;
+      throw new AppError('INTERNAL_ERROR', 'CONFIG_DELETE_FAILED', 500);
     }
   });
 }

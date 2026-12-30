@@ -132,7 +132,17 @@ describe('the inbound preview reads the text of a real update', () => {
  * So this part drives the REAL middleware with a REAL update shape and
  * reads what it actually logged.
  */
-describe('the inbound middleware logs the text it received', () => {
+type InboundMiddleware = (ctx: unknown, next: () => Promise<void>) => Promise<void>;
+
+function createInboundMiddleware(): InboundMiddleware {
+  const use = vi.fn<(handler: InboundMiddleware) => void>();
+  registerTelegramPresenceMiddleware({ use } as never, () => 2, {
+    MEMPHIS_TELEGRAM_ALLOWED_USER_IDS: String(CHAT_ID),
+  });
+  return use.mock.calls[0][0];
+}
+
+describe('Telegram inbound access and logging', () => {
   it('logs the operator text for a real text update', async () => {
     const lines: string[] = [];
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockImplementation(((
@@ -142,29 +152,37 @@ describe('the inbound middleware logs the text it received', () => {
       return true;
     }) as typeof process.stderr.write);
 
-    // A bot whose `use` captures the middleware, so the middleware can be
-    // driven with a grammY-shaped context.
-    let middleware: ((ctx: unknown, next: () => Promise<void>) => Promise<void>) | undefined;
-    const bot = {
-      use(handler: (ctx: unknown, next: () => Promise<void>) => Promise<void>) {
-        middleware = handler;
-      },
-    };
-
-    registerTelegramPresenceMiddleware(bot as never, () => 2, {
-      MEMPHIS_TELEGRAM_ALLOWED_USER_IDS: String(CHAT_ID),
-    } as NodeJS.ProcessEnv);
-
     const ctx = {
       update: textMessage,
       from: { id: CHAT_ID, username: 'operator' },
-      chat: { id: CHAT_ID },
+      chat: textMessage.message.chat,
     };
-    await middleware!(ctx, async () => undefined);
-    stderrSpy.mockRestore();
+    const next = vi.fn(async () => undefined);
+    try {
+      await createInboundMiddleware()(ctx, next);
+    } finally {
+      stderrSpy.mockRestore();
+    }
 
+    expect(next).toHaveBeenCalledOnce();
     const logged = lines.join('');
     expect(logged).toContain('telegram inbound');
     expect(logged).toContain('Test');
+  });
+
+  it('blocks an account outside the allowlist before handlers run', async () => {
+    const next = vi.fn(async () => undefined);
+    const reply = vi.fn(async () => undefined);
+    const ctx = {
+      update: { update_id: 1 },
+      from: { id: 42, username: 'guest' },
+      chat: { id: 42, type: 'private' },
+      reply,
+    };
+
+    await createInboundMiddleware()(ctx, next);
+
+    expect(next).not.toHaveBeenCalled();
+    expect(reply).toHaveBeenCalledWith('Access denied.');
   });
 });

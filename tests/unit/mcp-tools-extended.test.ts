@@ -119,7 +119,8 @@ describe('mcp tools — embed', () => {
 
     const result = runMemphisEmbedStore({ id: 'doc-1', text: 'hello' });
     expect(result.stored).toBe(false);
-    expect(result.error).toContain('Rust bridge unavailable');
+    expect(result.error).toBe('Embedding store failed');
+    expect(result.error).not.toContain('Rust bridge unavailable');
   });
 
   it('searches embedding index', async () => {
@@ -144,7 +145,8 @@ describe('mcp tools — embed', () => {
     const result = runMemphisEmbedSearch({ query: 'test' });
     expect(result.count).toBe(0);
     expect(result.hits).toEqual([]);
-    expect(result.error).toContain('not available');
+    expect(result.error).toBe('Embedding search failed');
+    expect(result.error).not.toContain('not available');
   });
 });
 

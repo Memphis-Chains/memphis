@@ -40,18 +40,30 @@ mkdir -p "$LOG_DIR"
 
 cd "$REPO" || exit 1
 
-issues="$(gh issue list --limit 8 --state open --json number,title --jq '.[] | "  #\(.number) \(.title)"' 2>/dev/null)"
-prs="$(gh pr list --limit 8 --state open --json number,title --jq '.[] | "  PR #\(.number) \(.title)"' 2>/dev/null)"
+# A failed gh query is not "no issues". Measured 2026-12-27: `gh auth`
+# had expired, `gh issue list` printed nothing on stdout, stderr went to
+# /dev/null and the digest said "brak" — a green-looking result produced
+# by a broken measurement. The exit code now decides which text is shown.
+if issues="$(gh issue list --limit 8 --state open --json number,title --jq '.[] | "  #\(.number) \(.title)"' 2>/dev/null)"; then
+  issues="${issues:-  brak}"
+else
+  issues="  ⚠ nie udało się odczytać — sprawdź: gh auth status"
+fi
+if prs="$(gh pr list --limit 8 --state open --json number,title --jq '.[] | "  PR #\(.number) \(.title)"' 2>/dev/null)"; then
+  prs="${prs:-  brak}"
+else
+  prs="  ⚠ nie udało się odczytać — sprawdź: gh auth status"
+fi
 slo="$(memphis slo status --days 1 --json 2>/dev/null | jq -r '.slos[] | "  \(.name): \(.status)"' 2>/dev/null)"
 failed="$(jq -r '.[] | select(.lastStatus == "failed") | "  \(.name) — \(.lastError // "brak szczegółów")"' /home/memphis/.memphis/config/scheduler/tasks.json 2>/dev/null)"
 
 MESSAGE="🌅 Memphis — przebudka, $(date '+%Y-%m-%d %H:%M %Z')
 
 🔴 Otwarte issue (GitHub)
-${issues:-  brak}
+${issues}
 
 🟡 Otwarte PR-y
-${prs:-  brak}
+${prs}
 
 📊 SLO (ostatnie 24h)
 ${slo:-  brak danych}

@@ -155,4 +155,67 @@ describe('task queue service', () => {
     expect(snapshot.lastResume?.policy).toBe('redispatch');
     expect(snapshot.lastResume?.scanned).toBe(2);
   });
+
+  it('keeps independently initialised instances coherent through the shared wal', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mv5-queue-shared-'));
+    const walPath = join(dir, 'queue.wal');
+    const a = new TaskQueueService({ walPath, maxPendingTasks: 2 });
+    const b = new TaskQueueService({ walPath, maxPendingTasks: 2 });
+
+    const first = a.enqueue({ type: 'chat.generate', metadata: { requestId: 'r1' } });
+    // B was initialised before A enqueued; it still sees the shared state.
+    expect(b.snapshot().pendingTasks).toBe(1);
+    expect(b.listPending().map((task) => task.taskId)).toEqual([first.taskId]);
+
+    const second = b.enqueue({ type: 'chat.generate', metadata: { requestId: 'r2' } });
+    expect(a.snapshot().pendingTasks).toBe(2);
+    expect(b.snapshot().pendingTasks).toBe(2);
+
+    // Whichever process asks can finish a task the other one enqueued.
+    expect(b.finish(first.taskId, 'completed')).toBe(true);
+    expect(a.snapshot()).toMatchObject({ pendingTasks: 1, totalEnqueued: 2, totalFinished: 1 });
+    expect(a.finish(first.taskId, 'completed')).toBe(false);
+    expect(b.finish(second.taskId, 'failed')).toBe(true);
+
+    const restarted = new TaskQueueService({ walPath, maxPendingTasks: 2 });
+    expect(restarted.snapshot()).toMatchObject({
+      pendingTasks: 0,
+      totalEnqueued: 2,
+      totalFinished: 2,
+    });
+  });
+
+  it('enforces the pending capacity across instances sharing one wal', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mv5-queue-shared-full-'));
+    const walPath = join(dir, 'queue.wal');
+    const a = new TaskQueueService({ walPath, maxPendingTasks: 1 });
+    const b = new TaskQueueService({ walPath, maxPendingTasks: 1 });
+
+    a.enqueue({ type: 'chat.generate', metadata: { requestId: 'r1' } });
+
+    try {
+      b.enqueue({ type: 'chat.generate', metadata: { requestId: 'r2' } });
+      expect.fail('expected overload error');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AppError);
+      const appError = error as AppError;
+      expect(appError.code).toBe('OVERLOAD');
+      expect(appError.statusCode).toBe(429);
+    }
+
+    const restarted = new TaskQueueService({ walPath, maxPendingTasks: 1 });
+    expect(restarted.snapshot().pendingTasks).toBe(1);
+  });
+
+  it('retains pending work across repeated segment rotations', () => {
+    const walPath = join(mkdtempSync(join(tmpdir(), 'queue-rotate-')), 'queue.wal');
+    const queue = new TaskQueueService({ walPath, maxWalBytes: 64 });
+    const a = queue.enqueue({ type: 'first' });
+    const b = queue.enqueue({ type: 'second' });
+    expect(queue.finish(a.taskId, 'completed')).toBe(true);
+    const restarted = new TaskQueueService({ walPath });
+    expect(restarted.listPending().map((t) => t.taskId)).toEqual([b.taskId]);
+    expect(restarted.finish(b.taskId, 'completed')).toBe(true);
+    expect(queue.listPending()).toEqual([]);
+  });
 });

@@ -56,9 +56,8 @@ export function runMemphisScheduleCreate(
       id: job.id,
       scheduledAt: new Date(job.scheduledAtMs).toISOString(),
     };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : String(err);
-    return { created: false, id: '', error: msg };
+  } catch {
+    return { created: false, id: '', error: 'Schedule creation failed' };
   }
 }
 

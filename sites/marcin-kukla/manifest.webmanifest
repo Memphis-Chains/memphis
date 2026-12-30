@@ -1,7 +1,7 @@
 {
-  "name": "Załatwianie Spraw Marcin Kukla",
+  "name": "Marcin Kukla (Wodzu) — bio i linki",
   "short_name": "M. Kukla",
-  "description": "Planowana JDG Marcin Kukla — marketing eksportowy, budowlanka, konserwacja zabytków, doradztwo, IT i hosting.",
+  "description": "Marcin Kukla (Wodzu) — bio, projekty, linki. Zawoja, powiat suski.",
   "lang": "pl-PL",
   "start_url": "/",
   "scope": "/",
@@ -9,7 +9,16 @@
   "background_color": "#040509",
   "theme_color": "#040509",
   "icons": [
-    { "src": "/favicon.ico", "sizes": "16x16 32x32 48x48 64x64 128x128 256x256", "type": "image/x-icon" },
-    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+    {
+      "src": "/favicon.ico",
+      "sizes": "16x16 32x32 48x48 64x64 128x128 256x256",
+      "type": "image/x-icon"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
   ]
 }

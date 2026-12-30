@@ -4,6 +4,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 
+import { verifyWriterAdmission } from './writer-admission.mjs';
+
 // Get script directory (not cwd)
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -47,6 +49,10 @@ function recordBootAttemptEarly() {
   } catch {
     /* best-effort — never break CLI because of bookkeeping */
   }
+}
+if (process.argv[2] === 'serve') {
+  const data = process.env.MEMPHIS_DATA_DIR ?? join(process.env.HOME ?? '/tmp', '.memphis');
+  verifyWriterAdmission(data, ['ts-service'], process.env);
 }
 recordBootAttemptEarly();
 

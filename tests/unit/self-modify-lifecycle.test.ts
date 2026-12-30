@@ -5,10 +5,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runMemphisSelfModify } from '../../src/mcp/tools/self-modify.js';
 import type { SoulManifest } from '../../src/soul/types.js';
 
-vi.mock('../../src/mcp/tools/self-governance-status.js', () => ({ runMemphisSelfGovernanceStatus: vi.fn().mockResolvedValue({ canSelfModify: true, blockingReasons: [] }) }));
+vi.mock('../../src/mcp/tools/self-governance-status.js', () => ({
+  runMemphisSelfGovernanceStatus: vi
+    .fn()
+    .mockResolvedValue({ canSelfModify: true, blockingReasons: [] }),
+}));
 vi.mock('../../src/infra/runtime/evolve-worktree.js', () => ({
-  createEvolveWorktree: vi.fn().mockResolvedValue({ root: '/tmp/memphis-self-modify-test',
-    worktree: '/tmp/isolate', target: 'main', base: 'a'.repeat(40), branch: 'evolve/review-fixture' }),
+  createEvolveWorktree: vi.fn().mockResolvedValue({
+    root: '/tmp/memphis-self-modify-test',
+    worktree: '/tmp/isolate',
+    target: 'main',
+    base: 'a'.repeat(40),
+    branch: 'evolve/review-fixture',
+  }),
   commitEvolveWorktree: vi.fn(),
 }));
 
@@ -201,14 +210,16 @@ describe('self-modify lifecycle reliability', () => {
     const result = await runMemphisSelfModify(baseInput, deps);
 
     expect(result.status).toBe('rolled-back');
-    expect(result.rollbackReason).toContain('snapshot blew up');
+    expect(result.rollbackReason).toContain('SELF_MODIFY_FAILED');
+    expect(result.rollbackReason).not.toContain('snapshot blew up');
+    expect(JSON.stringify(result)).not.toContain('snapshot blew up');
     expect(deps.sessionRepo.updateStatus).toHaveBeenNthCalledWith(1, 'sess-1', 'approved');
     expect(deps.sessionRepo.updateStatus).toHaveBeenNthCalledWith(
       2,
       'sess-1',
       'rolled-back',
       expect.objectContaining({
-        errorMessage: 'exception: snapshot blew up',
+        errorMessage: 'exception: SELF_MODIFY_FAILED',
       }),
     );
     expect(emitRuntimeSecurityEventMock).toHaveBeenCalledWith(

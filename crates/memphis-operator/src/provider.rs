@@ -1,3 +1,5 @@
+mod ollama_context;
+
 use std::{
     io::{BufRead, BufReader, ErrorKind, Read},
     sync::{
@@ -123,7 +125,7 @@ pub enum ChatMessage {
         content: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tool_calls: Vec<ChatToolCall>,
-        /// Opaque MiniMax M3.1 Flash interleaved-thinking state. This stays
+        /// Opaque MiniMax interleaved-thinking state. This stays
         /// in memory for the next tool round and is never rendered to users.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reasoning_content: Option<String>,
@@ -298,7 +300,7 @@ pub struct ChatRequestOptions {
     pub system_prompt: Option<String>,
     pub temperature: Option<f32>,
     pub max_tokens: Option<u32>,
-    /// MiniMax-M3.1-Flash-specific override from operator configuration.
+    /// Reasoning depth for the selected MiniMax Flash model.
     pub minimax_reasoning_effort: Option<String>,
     /// Modern MiniMax output limit; includes hidden thinking tokens.
     pub minimax_max_completion_tokens: Option<u32>,
@@ -307,7 +309,7 @@ pub struct ChatRequestOptions {
 #[derive(Debug, Clone)]
 pub struct ChatCompletion {
     pub content: String,
-    /// Opaque reasoning state returned separately by MiniMax M3.1 Flash.
+    /// Opaque reasoning state returned separately by MiniMax.
     pub reasoning_content: Option<String>,
     pub model: String,
     pub provider: String,
@@ -353,6 +355,7 @@ enum ProviderKind {
 
 #[derive(Clone)]
 pub struct ProviderRuntime {
+    ollama: Option<ollama_context::Limits>,
     codex: Option<CodexBridge>,
     kind: ProviderKind,
     name: String,
@@ -403,6 +406,10 @@ impl ProviderRuntime {
     /// the account is stricter than the model. `None` means neither the
     /// provider nor the account publishes one.
     pub(crate) fn declared_context_window_tokens(&self, model: &str) -> Option<u64> {
+        if let Some(settings) = &self.ollama {
+            let base = self.base_url.as_deref().unwrap_or("http://127.0.0.1:11434");
+            return Some(u64::from(settings.resolve(base, model)));
+        }
         self.model_capability(model)
             .context_window_tokens
             .map(u64::from)
@@ -575,7 +582,7 @@ impl ProviderRuntime {
                 Ok(completion)
             }
             ProviderKind::Ollama => {
-                self.chat_ollama_stream(messages, opts, tools, model, cancel_flag, on_event)
+                self.chat_ollama_stream(messages, opts, tools, (model, None), cancel_flag, on_event)
             }
             ProviderKind::Minimax => self.chat_openai_compatible_stream(
                 messages,
@@ -684,6 +691,7 @@ impl ProviderRuntime {
             .base_url
             .clone()
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+        let (window, predict) = self.ollama.as_ref().expect("Ollama settings").budget(model, opts.max_tokens, None);
         let ollama_messages = messages
             .iter()
             .map(ollama_message_to_json)
@@ -703,7 +711,8 @@ impl ProviderRuntime {
                 "stream": false,
                 "options": {
                     "temperature": opts.temperature.unwrap_or(0.7),
-                    "num_predict": opts.max_tokens.unwrap_or(2048),
+                    "num_predict": predict,
+                    "num_ctx": window,
                 },
                 "tools": build_tools_json(tools),
             }),
@@ -737,12 +746,12 @@ impl ProviderRuntime {
         })
     }
 
-    fn chat_ollama_stream<F>(
+    pub(crate) fn chat_ollama_stream<F>(
         &self,
         messages: &[ChatMessage],
         opts: &ChatRequestOptions,
         tools: &[ChatToolDefinition],
-        model: &str,
+        (model, context): (&str, Option<u32>),
         cancel_flag: Option<&AtomicBool>,
         mut on_event: F,
     ) -> Result<ChatCompletion, OperatorError>
@@ -754,6 +763,7 @@ impl ProviderRuntime {
             .base_url
             .clone()
             .unwrap_or_else(|| "http://127.0.0.1:11434".to_string());
+        let (window, predict) = self.ollama.as_ref().expect("Ollama settings").budget(model, opts.max_tokens, context);
         let ollama_messages = messages
             .iter()
             .map(ollama_message_to_json)
@@ -766,18 +776,20 @@ impl ProviderRuntime {
             ollama_messages
         };
 
+        let payload = json!({
+            "model": model,
+            "messages": all_messages,
+            "stream": true,
+            "options": {
+                "temperature": opts.temperature.unwrap_or(0.7),
+                "num_predict": predict,
+                "num_ctx": window,
+            },
+            "tools": build_tools_json(tools),
+        });
         let response = post_response_with_provider(
             format!("{}/api/chat", base_url.trim_end_matches('/')).as_str(),
-            json!({
-                "model": model,
-                "messages": all_messages,
-                "stream": true,
-                "options": {
-                    "temperature": opts.temperature.unwrap_or(0.7),
-                    "num_predict": opts.max_tokens.unwrap_or(2048),
-                },
-                "tools": build_tools_json(tools),
-            }),
+            payload,
             None,
             self.timeout_ms,
             &[],
@@ -890,14 +902,9 @@ impl ProviderRuntime {
             provider_messages
         };
 
-        if self.kind == ProviderKind::Minimax && is_minimax_m31_flash(model) {
-            let reserved_output_tokens = u64::from(minimax_flash_max_completion_tokens(opts));
-            check_minimax_context_budget(model, &all_messages, tools, reserved_output_tokens)?;
-        }
-
         let body = post_json(
             format!("{}/chat/completions", base_url).as_str(),
-            openai_compatible_request_body(self.kind, model, all_messages, opts, tools, false),
+            openai_compatible_request_body(self.kind, model, all_messages, opts, tools, false)?,
             Some(api_key),
             self.timeout_ms,
             &[],
@@ -973,7 +980,7 @@ impl ProviderRuntime {
 
         let stream_url = format!("{}/chat/completions", base_url);
         let payload =
-            openai_compatible_request_body(self.kind, model, all_messages, opts, tools, true);
+            openai_compatible_request_body(self.kind, model, all_messages, opts, tools, true)?;
         let response = if self.kind == ProviderKind::Minimax {
             post_stream_response_with_provider(
                 &stream_url,
@@ -1551,10 +1558,9 @@ impl ProviderRuntime {
                 .fetch_ollama_models()
                 .unwrap_or_else(|_| vec![self.default_model.clone()]),
             ProviderKind::Minimax => vec![
-                // Officially available LLMs as of 2026-10-24. Retired M2.x
-                // ids remain usable only when explicitly configured.
                 MINIMAX_M31_FLASH_MODEL.to_string(),
                 "MiniMax-M3".to_string(),
+                MINIMAX_DEEPSEEK_MODEL.to_string(),
             ],
             ProviderKind::Deepseek => vec![self.default_model.clone()],
             ProviderKind::Glm => vec![
@@ -1581,6 +1587,9 @@ impl ProviderRuntime {
             None,
             3000,
         )?;
+        if let Some(settings) = &self.ollama {
+            settings.remember_tags(&body);
+        }
         Ok(body
             .get("models")
             .and_then(Value::as_array)
@@ -1622,7 +1631,7 @@ impl ProviderRuntime {
             }
             ProviderKind::LocalFallback => (Some(2048), false),
             ProviderKind::Ollama => (
-                Some(8192),
+                self.ollama.as_ref().map(|settings| settings.window(model)),
                 normalized.contains("llava")
                     || normalized.contains("vision")
                     || normalized.contains("moondream"),
@@ -1681,11 +1690,8 @@ fn openai_compatible_supports_vision(model: &str) -> bool {
         || model.contains("glm-4v")
 }
 
-/// MiniMax M3 family is natively multimodal (text, image and video input
-/// through the OpenAI-compatible endpoint). Source:
-/// platform.minimax.io/docs/api-reference/text-openai-api.md — "Chat
-/// Completions support text, image, and video input for MiniMax-M3.1-Flash
-/// and MiniMax-M3".
+/// MiniMax's M3 family accepts images and video. Its hosted DeepSeek V4.1
+/// Flash accepts images. See platform.minimax.io/docs/api-reference/text-openai-api.
 ///
 /// This is deliberately a MiniMax-specific predicate rather than an
 /// addition to `openai_compatible_supports_vision`: that helper is shared
@@ -1698,6 +1704,7 @@ fn minimax_supports_vision(model: &str) -> bool {
     // (capitalised), so a case-sensitive `contains("m3")` would miss it —
     // exactly the class of bug that left the M3 family on the 16k branch.
     model.to_ascii_lowercase().contains("m3")
+        || MinimaxFlash::parse(model) == Some(MinimaxFlash::DeepSeek)
 }
 
 fn minimax_context_window_tokens(model: &str) -> u32 {
@@ -1723,7 +1730,7 @@ fn minimax_context_window_tokens(model: &str) -> u32 {
     // point releases and preview suffixes inherit the family's window
     // without needing a table update for every release.
     let normalized = model.to_ascii_lowercase();
-    if normalized.contains("m3") {
+    if normalized.contains("m3") || MinimaxFlash::parse(model) == Some(MinimaxFlash::DeepSeek) {
         1_000_000
     } else if normalized.contains("m2") {
         204_800
@@ -1954,6 +1961,7 @@ pub fn resolve_provider(
         .unwrap_or(30_000);
     match name {
         "openai" => Ok(ProviderRuntime {
+            ollama: None,
             codex: Some(CodexBridge::from_config(config)?),
             kind: ProviderKind::OpenAiCodex,
             name: "openai".into(),
@@ -1967,6 +1975,7 @@ pub fn resolve_provider(
             timeout_ms,
         }),
         "local-fallback" => Ok(ProviderRuntime {
+            ollama: None,
             codex: None,
             kind: ProviderKind::LocalFallback,
             name: "local-fallback".to_string(),
@@ -1985,6 +1994,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::SharedLlm,
                 name: "shared-llm".to_string(),
@@ -2010,6 +2020,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::DecentralizedLlm,
                 name: "decentralized-llm".to_string(),
@@ -2026,6 +2037,7 @@ pub fn resolve_provider(
             })
         }
         "ollama" => Ok(ProviderRuntime {
+            ollama: Some(ollama_context::Limits::from_config(config)),
             codex: None,
             kind: ProviderKind::Ollama,
             name: "ollama".to_string(),
@@ -2050,6 +2062,7 @@ pub fn resolve_provider(
                 .filter(|value| (1_000..=86_400_000).contains(value))
                 .unwrap_or(timeout_ms);
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Minimax,
                 name: "minimax".to_string(),
@@ -2071,6 +2084,7 @@ pub fn resolve_provider(
             let (api_key, api_key_missing_hint) =
                 resolve_api_key_with_diagnostic(config, "DEEPSEEK_VAULT_KEY", "DEEPSEEK_API_KEY")?;
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Deepseek,
                 name: "deepseek".to_string(),
@@ -2091,6 +2105,7 @@ pub fn resolve_provider(
             let (api_key, api_key_missing_hint) =
                 resolve_api_key_with_diagnostic(config, "GLM_VAULT_KEY", "GLM_API_KEY")?;
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Glm,
                 name: "glm".to_string(),
@@ -2112,6 +2127,7 @@ pub fn resolve_provider(
                 String::new()
             };
             Ok(ProviderRuntime {
+                ollama: None,
                 codex: None,
                 kind: ProviderKind::Anthropic,
                 name: "anthropic".to_string(),
@@ -2200,83 +2216,97 @@ fn build_tools_json(tools: &[ChatToolDefinition]) -> Vec<Value> {
 }
 
 const MINIMAX_M31_FLASH_MODEL: &str = "MiniMax-M3.1-Flash";
+const MINIMAX_DEEPSEEK_MODEL: &str = "DeepSeek-Flash";
 const MINIMAX_M3_MAX_COMPLETION_TOKENS: u32 = 524_288;
+const MINIMAX_DEEPSEEK_MAX_COMPLETION_TOKENS: u32 = 384 * 1024;
 
-/// The reasoning effort the native MiniMax path uses when the operator
-/// has not chosen one.
-///
-/// Medium is the default because it is the level the TypeScript side
-/// has always defaulted to, and the two paths had drifted: the native
-/// path asked for `max` while the TypeScript path asked for `medium`,
-/// so the same operator got two different amounts of thinking depending
-/// on which surface they typed in. Medium is the common ground, and an
-/// operator who wants more still has `high`, `xhigh` and `max` one
-/// command away.
+/// Memphis uses medium for M3.1 Flash in both the gateway and the native UI.
 pub const MINIMAX_DEFAULT_REASONING_EFFORT: &str = "medium";
 
-/// The reasoning levels MiniMax accepts, weakest first.
-///
-/// An operator who has configured one of these keeps it: the default
-/// only applies when nothing valid is configured.
+/// Levels shared by both MiniMax Flash models.
 pub const MINIMAX_REASONING_EFFORT_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
 
-/// Normalize an operator-supplied reasoning level.
-///
-/// Returns `None` for anything MiniMax does not accept, so a typo
-/// falls back to the default instead of being sent to the provider.
+/// Normalize a shared configuration value. For model-specific choices
+/// (including DeepSeek's "none") use `MinimaxFlash::normalize_effort`.
 pub fn normalize_minimax_reasoning_effort(value: &str) -> Option<&'static str> {
-    match value.trim() {
-        "low" => Some("low"),
-        "medium" => Some("medium"),
-        "high" => Some("high"),
-        "xhigh" => Some("xhigh"),
-        "max" => Some("max"),
-        _ => None,
+    MinimaxFlash::M31.normalize_effort(value)
+}
+
+/// Flash shares the output budget between reasoning and the answer.
+pub(crate) const MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS: u32 = 32_768;
+
+/// Models with tunable reasoning on MiniMax's Chat Completions endpoint.
+/// https://platform.minimax.io/docs/guides/text-models-matrix
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MinimaxFlash {
+    M31,
+    DeepSeek,
+}
+
+impl MinimaxFlash {
+    pub fn parse(model: &str) -> Option<Self> {
+        let id = model
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_ascii_lowercase();
+        match id.as_str() {
+            "minimax-m3.1-flash" | "minimax-m3.1-flash-preview" => Some(Self::M31),
+            "deepseek-flash"
+            | "deepseek-v4.1"
+            | "deepseek-v4.1-flash"
+            | "deepseek-v4.1-flash-1214" => Some(Self::DeepSeek),
+            _ => None,
+        }
     }
-}
 
-/// The completion ceiling for a MiniMax-M3.1-Flash request.
-///
-/// This is a *ceiling*, not a promise of how much is generated: the
-/// provider stops at the ceiling if it gets there, and it usually does
-/// not. It is deliberately separate from the generic 2 048 `max_tokens`
-/// fallback that every other provider uses — 2 048 output tokens is a
-/// reasonable ceiling for a short chat and a hard stop for a reasoning
-/// model, whose thinking shares the completion budget and can therefore
-/// produce an empty answer with `finish_reason: length`.
-///
-/// An explicit `MINIMAX_MAX_COMPLETION_TOKENS`, or an explicit
-/// `MEMPHIS_GEN_MAX_TOKENS` / `GEN_MAX_TOKENS`, always wins over this
-/// default: the operator's number is the operator's number.
-const MINIMAX_M31_FLASH_MAX_COMPLETION_TOKENS: u32 = 32_768;
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::M31 => MINIMAX_M31_FLASH_MODEL,
+            Self::DeepSeek => MINIMAX_DEEPSEEK_MODEL,
+        }
+    }
 
-/// The completion ceiling for one MiniMax-M3.1-Flash request.
-fn minimax_flash_max_completion_tokens(opts: &ChatRequestOptions) -> u32 {
-    opts.minimax_max_completion_tokens
-        .or(opts.max_tokens)
-        .unwrap_or(MINIMAX_M31_FLASH_MAX_COMPLETION_TOKENS)
-        .clamp(1, MINIMAX_M3_MAX_COMPLETION_TOKENS)
-}
+    pub fn levels(self) -> &'static [&'static str] {
+        match self {
+            Self::M31 => &MINIMAX_REASONING_EFFORT_LEVELS,
+            Self::DeepSeek => &["none", "low", "medium", "high", "xhigh", "max"],
+        }
+    }
 
-/// The reasoning effort one MiniMax request runs with.
-fn minimax_reasoning_effort(opts: &ChatRequestOptions) -> &str {
-    opts.minimax_reasoning_effort
-        .as_deref()
-        .and_then(normalize_minimax_reasoning_effort)
-        .unwrap_or(MINIMAX_DEFAULT_REASONING_EFFORT)
+    pub fn normalize_effort(self, value: &str) -> Option<&'static str> {
+        self.levels()
+            .iter()
+            .copied()
+            .find(|level| *level == value.trim())
+    }
+
+    pub fn effort(self, configured: Option<&str>) -> &'static str {
+        configured
+            .and_then(|level| self.normalize_effort(level))
+            .unwrap_or(match self {
+                Self::M31 => MINIMAX_DEFAULT_REASONING_EFFORT,
+                Self::DeepSeek => "high",
+            })
+    }
+
+    pub(crate) fn max_completion_tokens(self, opts: &ChatRequestOptions) -> u32 {
+        let limit = match self {
+            Self::M31 => MINIMAX_M3_MAX_COMPLETION_TOKENS,
+            Self::DeepSeek => MINIMAX_DEEPSEEK_MAX_COMPLETION_TOKENS,
+        };
+        opts.minimax_max_completion_tokens
+            .or(opts.max_tokens)
+            .unwrap_or(MINIMAX_FLASH_DEFAULT_COMPLETION_TOKENS)
+            .clamp(1, limit)
+    }
 }
 
 fn normalize_minimax_model_id(model: &str) -> String {
-    let trimmed = model.trim();
-    if trimmed.eq_ignore_ascii_case("MiniMax-M3.1-Flash-Preview") {
-        MINIMAX_M31_FLASH_MODEL.to_string()
-    } else {
-        trimmed.to_string()
-    }
-}
-
-fn is_minimax_m31_flash(model: &str) -> bool {
-    normalize_minimax_model_id(model).eq_ignore_ascii_case(MINIMAX_M31_FLASH_MODEL)
+    MinimaxFlash::parse(model)
+        .map(MinimaxFlash::id)
+        .unwrap_or(model.trim())
+        .to_string()
 }
 
 /// Estimated context budget for a MiniMax request.
@@ -2335,18 +2365,23 @@ fn openai_compatible_request_body(
     opts: &ChatRequestOptions,
     tools: &[ChatToolDefinition],
     stream: bool,
-) -> Value {
+) -> Result<Value, OperatorError> {
     let mut payload = json!({
         "model": model,
-        "messages": messages,
         "tools": build_tools_json(tools),
     });
 
-    if kind == ProviderKind::Minimax && is_minimax_m31_flash(model) {
-        payload["max_completion_tokens"] = json!(minimax_flash_max_completion_tokens(opts));
-        payload["reasoning_effort"] = json!(minimax_reasoning_effort(opts));
-        payload["reasoning_split"] = Value::Bool(true);
-        payload["thinking"] = json!({ "type": "adaptive" });
+    let flash = MinimaxFlash::parse(model).filter(|_| kind == ProviderKind::Minimax);
+    if let Some(flash) = flash {
+        let limit = flash.max_completion_tokens(opts);
+        check_minimax_context_budget(model, &messages, tools, u64::from(limit))?;
+        payload["max_completion_tokens"] = json!(limit);
+        payload["reasoning_effort"] = json!(flash.effort(opts.minimax_reasoning_effort.as_deref()));
+        // On DeepSeek, "none" is effective only when thinking is omitted.
+        if flash == MinimaxFlash::M31 {
+            payload["reasoning_split"] = Value::Bool(true);
+            payload["thinking"] = json!({ "type": "adaptive" });
+        }
         if stream {
             payload["stream_options"] = json!({ "include_usage": true });
         }
@@ -2355,10 +2390,11 @@ fn openai_compatible_request_body(
         payload["max_tokens"] = json!(opts.max_tokens.unwrap_or(2048));
     }
 
+    payload["messages"] = Value::Array(messages);
     if stream {
         payload["stream"] = Value::Bool(true);
     }
-    payload
+    Ok(payload)
 }
 
 fn message_to_provider_json(message: &ChatMessage) -> Value {
@@ -4488,6 +4524,87 @@ mod tests {
     }
 
     #[test]
+    fn minimax_deepseek_uses_the_hosted_id_and_one_million_token_window() {
+        let config = config_from(&[("MINIMAX_MODEL", "DeepSeek V4.1 Flash")]);
+        let runtime = resolve_provider(&config, Some("minimax")).unwrap();
+        assert_eq!(runtime.default_model(), "DeepSeek-Flash");
+        assert_eq!(
+            runtime.effective_model(Some("deepseek-v4.1-flash-1214")),
+            "DeepSeek-Flash"
+        );
+        assert!(runtime
+            .list_models()
+            .iter()
+            .any(|id| id == "DeepSeek-Flash"));
+        let capability = runtime.model_capability("DeepSeek-Flash");
+        assert_eq!(capability.context_window_tokens, Some(1_000_000));
+        assert!(capability.supports_streaming && capability.supports_vision);
+        assert_eq!(MinimaxFlash::DeepSeek.effort(None), "high");
+        assert_eq!(MinimaxFlash::DeepSeek.effort(Some("typo")), "high");
+    }
+
+    #[test]
+    fn minimax_deepseek_accepts_all_six_efforts_in_stream_and_chat() {
+        for level in ["none", "low", "medium", "high", "xhigh", "max"] {
+            let opts = ChatRequestOptions {
+                minimax_reasoning_effort: Some(level.into()),
+                minimax_max_completion_tokens: Some(524_288),
+                ..ChatRequestOptions::default()
+            };
+            for stream in [true, false] {
+                let payload = openai_compatible_request_body(
+                    ProviderKind::Minimax,
+                    "DeepSeek-Flash",
+                    vec![json!({"role": "user", "content": "test"})],
+                    &opts,
+                    &[],
+                    stream,
+                )
+                .unwrap();
+                assert_eq!(payload["model"], "DeepSeek-Flash");
+                assert_eq!(payload["reasoning_effort"], level);
+                assert_eq!(payload["max_completion_tokens"], 393_216);
+                assert_eq!(payload["stream_options"]["include_usage"] == true, stream);
+                for param in ["temperature", "max_tokens", "thinking", "reasoning_split"] {
+                    assert!(payload.get(param).is_none());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn minimax_deepseek_budget_guard_covers_streaming_and_leaves_direct_provider_alone() {
+        let opts = ChatRequestOptions {
+            minimax_max_completion_tokens: Some(393_216),
+            minimax_reasoning_effort: Some("high".into()),
+            ..ChatRequestOptions::default()
+        };
+        let oversized = openai_compatible_request_body(
+            ProviderKind::Minimax,
+            "DeepSeek-Flash",
+            vec![json!({"role": "user", "content": "x".repeat(2_200_000)})],
+            &opts,
+            &[],
+            true,
+        );
+        assert!(oversized
+            .unwrap_err()
+            .to_string()
+            .contains("context budget"));
+        let direct = openai_compatible_request_body(
+            ProviderKind::Deepseek,
+            "DeepSeek-Flash",
+            Vec::new(),
+            &opts,
+            &[],
+            false,
+        )
+        .unwrap();
+        assert!(direct.get("reasoning_effort").is_none());
+        assert_eq!(direct["max_tokens"], 2048);
+    }
+
+    #[test]
     fn minimax_m31_payload_uses_ga_thinking_contract() {
         let opts = ChatRequestOptions {
             temperature: Some(0.2),
@@ -4503,7 +4620,8 @@ mod tests {
             &opts,
             &[],
             true,
-        );
+        )
+        .unwrap();
 
         assert_eq!(payload["max_completion_tokens"], json!(131_072));
         assert_eq!(payload["reasoning_effort"], json!("xhigh"));
@@ -4528,7 +4646,8 @@ mod tests {
             &opts,
             &[],
             false,
-        );
+        )
+        .unwrap();
 
         assert_eq!(payload["max_completion_tokens"], json!(524_288));
         assert_eq!(payload["reasoning_effort"], json!("medium"));
@@ -4777,7 +4896,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).unwrap();
+            assert!(socket.read(&mut request).unwrap() > 0);
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\nConnection: close\r\n\r\n")
                 .unwrap();
@@ -4814,7 +4933,7 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let mut request = [0u8; 4096];
-            socket.read(&mut request).unwrap();
+            assert!(socket.read(&mut request).unwrap() > 0);
             socket
                 .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nx")
                 .unwrap();
@@ -4846,15 +4965,15 @@ mod tests {
             max_tokens: Some(4096),
             ..ChatRequestOptions::default()
         };
-        assert_eq!(minimax_flash_max_completion_tokens(&opts), 4096);
+        assert_eq!(MinimaxFlash::M31.max_completion_tokens(&opts), 4096);
         let opts = ChatRequestOptions {
             max_tokens: Some(4096),
             minimax_max_completion_tokens: Some(8192),
             ..ChatRequestOptions::default()
         };
-        assert_eq!(minimax_flash_max_completion_tokens(&opts), 8192);
+        assert_eq!(MinimaxFlash::M31.max_completion_tokens(&opts), 8192);
         assert_eq!(
-            minimax_flash_max_completion_tokens(&ChatRequestOptions::default()),
+            MinimaxFlash::M31.max_completion_tokens(&ChatRequestOptions::default()),
             32768
         );
     }

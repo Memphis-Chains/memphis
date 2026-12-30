@@ -100,6 +100,7 @@ fn keymap_lines() -> Vec<Line<'static>> {
         Line::from(""),
         Line::from(Span::styled("  modes", dim)),
         kv("F2", "toggle mouse capture (scroll ↔ selection)"),
+        kv("F3", "cycle reasoning effort (MiniMax Flash, /effort)"),
         kv("? / F1", "toggle this help"),
         kv("Esc / q", "close help"),
         Line::from(""),
@@ -213,6 +214,7 @@ mod tests {
         for expected in [
             "Ctrl+F",
             "Ctrl+Y",
+            "F3",
             "F5",
             "Alt+Enter",
             "Ctrl+A",

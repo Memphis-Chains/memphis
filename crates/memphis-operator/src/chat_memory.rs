@@ -566,7 +566,7 @@ pub(crate) fn run_soul_write(
         .iter()
         .any(|key| updates.get(key).is_some());
     if !has_supported_section {
-        return Err(OperatorError::Message(
+        return Err(OperatorError::ToolNotDispatched(
             "memphis_soul_write updates must contain at least one of user, self, or context"
                 .to_string(),
         ));
@@ -618,7 +618,7 @@ pub(crate) fn run_soul_write(
             let preview = fs::read_to_string(&soul_path)
                 .map(|raw| raw.chars().take(200).collect::<String>())
                 .unwrap_or_else(|error| format!("<unreadable: {error}>"));
-            return Err(OperatorError::Message(format!(
+            return Err(OperatorError::ToolNotDispatched(format!(
                 "soul_write: {} exists but is not valid JSON; refusing to write over it \
                  (an empty baseline would erase every section). First 200 chars: {preview}. \
                  Repair or move the file aside, then retry.",
@@ -632,8 +632,9 @@ pub(crate) fn run_soul_write(
     // before mutating, so on Err the in-memory document is still the exact
     // bytes we loaded and we return before `write_json_file` — the operator's
     // existing soul memory is never touched by a malformed patch.
-    merge_soul_value(&mut merged, &updates)
-        .map_err(|reason| OperatorError::Message(format!("{reason}; no changes were written")))?;
+    merge_soul_value(&mut merged, &updates).map_err(|reason| {
+        OperatorError::ToolNotDispatched(format!("{reason}; no changes were written"))
+    })?;
     if let Some(object) = merged.as_object_mut() {
         object.insert(
             "lastUpdated".to_string(),
@@ -699,7 +700,7 @@ pub(crate) fn append_case_entry(
     runtime: &OperatorRuntime,
     entry: &CaseEntry,
 ) -> Result<GenericAppendResult, OperatorError> {
-    entry.validate().map_err(OperatorError::Message)?;
+    entry.validate().map_err(OperatorError::ToolNotDispatched)?;
     let content = entry
         .to_block_content()
         .map_err(|error| OperatorError::Json(error.to_string()))?;
@@ -1071,7 +1072,9 @@ pub(crate) fn validate_chain_name(chain_name: &str) -> Result<(), OperatorError>
         || chain_name.contains('\\')
         || !memphis_paths::chain_names::is_plain_chain_name(chain_name)
     {
-        return Err(OperatorError::Message("invalid chain name".to_string()));
+        return Err(OperatorError::ToolNotDispatched(
+            "invalid chain name".to_string(),
+        ));
     }
     Ok(())
 }
@@ -1546,7 +1549,7 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
     let object = match updates.as_object() {
         Some(map) => map,
         None => {
-            return Err(OperatorError::Message(format!(
+            return Err(OperatorError::ToolNotDispatched(format!(
                 "soul_write: updates must be an object with at least one of {}, got {}",
                 SOUL_SECTIONS.join(", "),
                 soul_value_kind(updates)
@@ -1556,7 +1559,7 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
 
     for (key, value) in object {
         if !SOUL_SECTIONS.contains(&key.as_str()) {
-            return Err(OperatorError::Message(format!(
+            return Err(OperatorError::ToolNotDispatched(format!(
                 "soul_write: unknown section `{key}`; only {} are writable",
                 SOUL_SECTIONS.join(", ")
             )));
@@ -1564,7 +1567,7 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
         let section = match value.as_object() {
             Some(map) => map,
             None => {
-                return Err(OperatorError::Message(format!(
+                return Err(OperatorError::ToolNotDispatched(format!(
                     "soul_write: `{key}` must be an object of fields, got {}",
                     soul_value_kind(value)
                 )))
@@ -1579,7 +1582,7 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
                 .is_some_and(|(_, fields)| fields.contains(&field.as_str()))
             {
                 if !field_value.is_string() {
-                    return Err(OperatorError::Message(format!(
+                    return Err(OperatorError::ToolNotDispatched(format!(
                         "soul_write: `{path}` must be a string, got {}",
                         soul_field_kind(field_value)
                     )));
@@ -1601,14 +1604,14 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
                     // actually normalises it to a one-element array.
                     Value::String(_) => continue,
                     _ => {
-                        return Err(OperatorError::Message(format!(
+                        return Err(OperatorError::ToolNotDispatched(format!(
                             "soul_write: `{path}` must be an array of strings, got {}",
                             soul_field_kind(field_value)
                         )))
                     }
                 };
                 if let Some(bad) = items.iter().find(|item| !item.is_string()) {
-                    return Err(OperatorError::Message(format!(
+                    return Err(OperatorError::ToolNotDispatched(format!(
                         "soul_write: `{path}` must contain only strings, found {} at position {}",
                         soul_value_kind(bad),
                         items
@@ -1619,7 +1622,7 @@ pub(crate) fn validate_soul_update_shape(updates: &Value) -> Result<(), Operator
                 }
                 continue;
             }
-            return Err(OperatorError::Message(format!(
+            return Err(OperatorError::ToolNotDispatched(format!(
                 "soul_write: unknown field `{path}`; this section is strict — \
                  check the field list in the tool description"
             )));

@@ -1,0 +1,3434 @@
+{
+  "manifestVersion": 1,
+  "schemaVersion": 1,
+  "tools": [
+    {
+      "name": "memphis_brave_search",
+      "schemaVersion": 1,
+      "description": "Search the web via Brave Search API (requires BRAVE_API_KEY)",
+      "tier": 2,
+      "capabilities": ["network", "read"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network", "read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 20
+          },
+          "country": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          },
+          "search_lang": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 2
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_build",
+      "schemaVersion": 1,
+      "description": "Auto-detect project type and run build (npm, cargo, python)",
+      "tier": 2,
+      "capabilities": ["execute"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["debug", "release"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_case_append",
+      "schemaVersion": 1,
+      "description": "Append case entry",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": "object",
+            "properties": {
+              "case_type": {
+                "type": "string",
+                "enum": [
+                  "nominative",
+                  "genitive",
+                  "dative",
+                  "accusative",
+                  "instrumental",
+                  "locative",
+                  "ablative",
+                  "vocative"
+                ]
+              }
+            },
+            "required": ["case_type"],
+            "additionalProperties": {}
+          },
+          "case_type": {
+            "type": "string",
+            "enum": [
+              "nominative",
+              "genitive",
+              "dative",
+              "accusative",
+              "instrumental",
+              "locative",
+              "ablative",
+              "vocative"
+            ]
+          },
+          "entity": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "timestamp": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string"
+          },
+          "possessed": {
+            "type": "string"
+          },
+          "giver": {
+            "type": "string"
+          },
+          "recipient": {
+            "type": "string"
+          },
+          "object": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "verb": {
+            "type": "string"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "instrument": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "location": {
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "invoker": {
+            "type": "string"
+          },
+          "invocation": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_case_query",
+      "schemaVersion": 1,
+      "description": "Query case graph",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "object",
+            "properties": {
+              "case_type": {
+                "type": "string",
+                "enum": [
+                  "nominative",
+                  "genitive",
+                  "dative",
+                  "accusative",
+                  "instrumental",
+                  "locative",
+                  "ablative",
+                  "vocative"
+                ]
+              },
+              "entity": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              },
+              "target": {
+                "type": "string"
+              },
+              "instrument": {
+                "type": "string"
+              },
+              "location": {
+                "type": "string"
+              },
+              "limit": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 100
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_chain_query",
+      "schemaVersion": 1,
+      "description": "Query raw chain blocks with lightweight filters",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": "experimental-tools",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 100
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "blockType": {
+            "type": "string"
+          },
+          "contains": {
+            "type": "string"
+          },
+          "tag": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_chain_verify",
+      "schemaVersion": 1,
+      "description": "Verify chain hashes, indexes, and prev-hash links before diagnosing corruption",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chain": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_classify",
+      "schemaVersion": 1,
+      "description": "Advisory typed decision via the local BASAL service: choice, yes/no or score with validated probabilities. Classes are supplied in criteria. auto means the caller's confidence threshold passed and the service did not defer or report unvalidated calibration; it grants no tool permissions and guarantees no domain error rate. Re-evaluate thresholds after changing model or backend. Historical CPU calls took 70-140 seconds; use measured latency rather than assuming an interactive response. Requires the separately running local service.",
+      "tier": 2,
+      "capabilities": ["network", "read"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network", "read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32000
+          },
+          "question": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "criteria": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              {
+                "minItems": 2,
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": ["choice", "noul", "score"]
+          },
+          "threshold": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "orders": {
+            "anyOf": [
+              {
+                "type": "number",
+                "const": 1
+              },
+              {
+                "type": "number",
+                "const": 2
+              }
+            ]
+          }
+        },
+        "required": ["state", "question", "criteria"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_code_read",
+      "schemaVersion": 1,
+      "description": "Read any file on the host (read-only; vault material refused)",
+      "tier": 2,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "startLine": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "endLine": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 2000
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_cognitive_mode_set",
+      "schemaVersion": 1,
+      "description": "Switch cognitive mode (A–E). Requires operator passphrase.",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": ["A", "B", "C", "D", "E"]
+          },
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "required": ["mode"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_config_reload",
+      "schemaVersion": 1,
+      "description": "Re-read .env and hot-swap mutable fields",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_config_set",
+      "schemaVersion": 1,
+      "description": "Set a single config key/value. Cold fields refuse; secret fields require operator passphrase.",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "string"
+          },
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "required": ["key", "value"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_config_show",
+      "schemaVersion": 1,
+      "description": "Show current runtime config (redacted)",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_credential_inspect",
+      "schemaVersion": 1,
+      "description": "Inspect provider credential configuration and vault metadata without decrypting or contacting the provider",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["minimax", "anthropic", "deepseek", "glm"]
+          }
+        },
+        "required": ["provider"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_credential_probe",
+      "schemaVersion": 1,
+      "description": "Probe the configured provider credential locally (decrypt/authenticate state) without any network request",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["minimax", "anthropic", "deepseek", "glm"]
+          }
+        },
+        "required": ["provider"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_cron",
+      "schemaVersion": 1,
+      "description": "Manage scheduled tasks (list, add, remove, enable, disable)",
+      "tier": 2,
+      "capabilities": ["execute", "write"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "add", "remove", "enable", "disable"]
+          },
+          "cron": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "taskType": {
+            "type": "string",
+            "enum": ["shell", "reflection", "git-pull-build", "builtin", "http"]
+          },
+          "timezone": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "enum": ["daily", "weekly"]
+          },
+          "job": {
+            "type": "string",
+            "enum": [
+              "runtime-watch",
+              "scheduled-backup",
+              "doctor-diagnose",
+              "operator-briefing",
+              "attachment-retention"
+            ]
+          },
+          "script": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string"
+          },
+          "taskId": {
+            "type": "string"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_cron_script",
+      "schemaVersion": 1,
+      "description": "Manage cron script files (list, add, remove, enable, disable)",
+      "tier": 2,
+      "capabilities": ["execute", "write"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "write"]
+      },
+      "surfaces": ["native"],
+      "executors": ["native-rust"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "write"]
+      },
+      "gatewayHidden": true,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["list", "add", "remove", "enable", "disable"]
+          },
+          "cron": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_db",
+      "schemaVersion": 1,
+      "description": "Query and manage SQLite databases inside ~/memphis/",
+      "tier": 2,
+      "capabilities": ["read", "write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["read", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["read", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["query", "execute", "tables", "schema"]
+          },
+          "sql": {
+            "type": "string"
+          },
+          "database": {
+            "type": "string"
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_decide",
+      "schemaVersion": 1,
+      "description": "Record decisions",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "choice": {
+            "type": "string",
+            "minLength": 1
+          },
+          "context": {
+            "type": "string"
+          }
+        },
+        "required": ["title", "choice"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_deploy",
+      "schemaVersion": 1,
+      "description": "Run Memphis deploy, health, and rollback workflows with snapshots and post-checks",
+      "tier": 2,
+      "capabilities": ["execute", "network", "write"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "network", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "network", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["run", "health", "rollback"]
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["local-service", "build-only", "custom"]
+          },
+          "buildCommand": {
+            "type": "string",
+            "minLength": 1
+          },
+          "deployCommand": {
+            "type": "string",
+            "minLength": 1
+          },
+          "healthUrl": {
+            "type": "string",
+            "format": "uri"
+          },
+          "testSuite": {
+            "type": "string",
+            "enum": ["ts", "rust", "lint", "typecheck", "all"]
+          },
+          "deep": {
+            "type": "boolean"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "rollbackIndex": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_exec",
+      "schemaVersion": 1,
+      "description": "Execute shell command",
+      "tier": 2,
+      "capabilities": ["execute"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "surface_intent": {
+            "type": "string"
+          }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_exec_analyze",
+      "schemaVersion": 1,
+      "description": "Pre-exec analysis: parse a command and predict its side-effects without running it",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "surface_intent": {
+            "type": "string"
+          }
+        },
+        "required": ["command"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_fs_ops",
+      "schemaVersion": 1,
+      "description": "Filesystem operations: copy, move, delete, mkdir, stat (sandboxed to ~/memphis/)",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": ["copy", "move", "delete", "mkdir", "stat"]
+          },
+          "source": {
+            "type": "string",
+            "minLength": 1
+          },
+          "destination": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        },
+        "required": ["operation", "source"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_fs_write",
+      "schemaVersion": 1,
+      "description": "Write or append to files inside ~/memphis/ (blocks sensitive paths)",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "content": {
+            "type": "string"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["write", "append", "overwrite"]
+          },
+          "createDirs": {
+            "type": "boolean"
+          }
+        },
+        "required": ["path", "content"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_git",
+      "schemaVersion": 1,
+      "description": "Git operations — all tier 2",
+      "tier": 2,
+      "capabilities": ["read", "write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["read", "write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["read", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "subcommand": {
+            "type": "string",
+            "minLength": 1
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": ["subcommand"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_glob",
+      "schemaVersion": 1,
+      "description": "Find files by glob pattern (fd or find)",
+      "tier": 2,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "path": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 500
+          }
+        },
+        "required": ["pattern"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_grep",
+      "schemaVersion": 1,
+      "description": "Search code using regex patterns (ripgrep or grep)",
+      "tier": 2,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "path": {
+            "type": "string"
+          },
+          "glob": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 200
+          },
+          "context": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "ignoreCase": {
+            "type": "boolean"
+          }
+        },
+        "required": ["pattern"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_health",
+      "schemaVersion": 1,
+      "description": "Check runtime health",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_health_check",
+      "schemaVersion": 1,
+      "description": "HTTP health checks against one or more targets",
+      "tier": 1,
+      "capabilities": ["network"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["network"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "format": "uri"
+                },
+                "timeout": {
+                  "type": "integer",
+                  "minimum": 100,
+                  "maximum": 30000
+                },
+                "expectedStatus": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": ["url"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["targets"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_journal",
+      "schemaVersion": 1,
+      "description": "Save entries to journal chain",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "minLength": 1
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "chain": {
+            "type": "string",
+            "enum": ["journal", "soul", "reflections", "cases", "patterns"]
+          }
+        },
+        "required": ["content"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_kartograf",
+      "schemaVersion": 1,
+      "description": "Run Kartograf inference on a text — returns a 256-d embedding plus zone classification across the 12 canonical chain slots. Requires an installed checkpoint (`memphis kartograf install`) and MEMPHIS_KARTOGRAF_ENABLE=1. When the runtime is disabled or no checkpoint is staged, returns a structured error rather than silently degrading to zero vectors.",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "top_k_zones": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 12
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_loop_step",
+      "schemaVersion": 1,
+      "description": "Loop enforcement",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "tool_calls": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "wait_ms": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "errors": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "completed": {
+                "type": "boolean"
+              },
+              "halt_reason": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["steps", "tool_calls", "wait_ms", "errors", "completed", "halt_reason"],
+            "additionalProperties": false
+          },
+          "action": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "tool_call"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "tool": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["tool"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["type", "data"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "wait"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "duration_ms": {
+                        "type": "number"
+                      }
+                    },
+                    "required": ["duration_ms"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["type", "data"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "complete"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "summary": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["summary"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["type", "data"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "type": "string",
+                    "const": "error"
+                  },
+                  "data": {
+                    "type": "object",
+                    "properties": {
+                      "recoverable": {
+                        "type": "boolean"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": ["recoverable", "message"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["type", "data"],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "limits": {
+            "type": "object",
+            "properties": {
+              "max_steps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "max_tool_calls": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "max_wait_ms": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "max_errors": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["max_steps", "max_tool_calls", "max_wait_ms", "max_errors"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["state", "action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_lr_dashboard",
+      "schemaVersion": 1,
+      "description": "Read status or add entries to the local LR Dashboard SQLite store",
+      "tier": 0,
+      "capabilities": ["read", "write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["read", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "status",
+            "type": "string",
+            "enum": ["status", "add_entry"]
+          },
+          "measuredAt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "marker": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 2000
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_media_ingest",
+      "schemaVersion": 1,
+      "description": "Ingest a media file (audio/image) — transcribe + describe via local LLM, write to chains",
+      "tier": 2,
+      "capabilities": ["network", "read", "write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["network", "read", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1
+          },
+          "type": {
+            "type": "string",
+            "enum": ["audio", "image", "video", "auto"]
+          },
+          "dryRun": {
+            "type": "boolean"
+          }
+        },
+        "required": ["path"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_minimax_h3",
+      "schemaVersion": 1,
+      "description": "Generate or query an asynchronous MiniMax-H3 video task",
+      "tier": 2,
+      "capabilities": ["network", "write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["network", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": ["create", "query"]
+          },
+          "prompt": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "task_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "duration": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 15
+          },
+          "resolution": {
+            "type": "string",
+            "enum": ["768P", "2K"]
+          },
+          "ratio": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 16
+          }
+        },
+        "required": ["action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_package",
+      "schemaVersion": 1,
+      "description": "Package manager operations (npm, cargo, apt, pip)",
+      "tier": 2,
+      "capabilities": ["execute"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "manager": {
+            "type": "string",
+            "enum": ["npm", "cargo", "apt", "pip"]
+          },
+          "action": {
+            "type": "string",
+            "enum": ["install", "remove", "list", "search"]
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "global": {
+            "type": "boolean"
+          }
+        },
+        "required": ["manager", "action"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_presence",
+      "schemaVersion": 1,
+      "description": "Cross-surface presence snapshot (TUI / Telegram / HTTP)",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_provider_probe",
+      "schemaVersion": 1,
+      "description": "Run a bounded remote generation probe against the configured provider destination with fixed DTO and persisted quota",
+      "tier": 2,
+      "capabilities": ["network", "read"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network", "read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": ["minimax", "anthropic", "deepseek", "glm"]
+          }
+        },
+        "required": ["provider"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_providers",
+      "schemaVersion": 1,
+      "description": "Inspect configured providers, default models, and discovered model lists",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": "experimental-tools",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_recall",
+      "schemaVersion": 1,
+      "description": "Semantic search across chains",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 50
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_repair",
+      "schemaVersion": 1,
+      "description": "Repair Memphis runtime state — chain integrity, SQLite, migrations, derived indexes",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_restart",
+      "schemaVersion": 1,
+      "description": "Request a self-restart (tier-3 session required)",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "actor_id": {
+            "type": "string"
+          },
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_search",
+      "schemaVersion": 1,
+      "description": "Exact phrase search across indexed memory",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 50
+          },
+          "chain": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_deploy_verify",
+      "schemaVersion": 1,
+      "description": "C-step: confirm the merged PR is on origin/main and the build is fresh",
+      "tier": 0,
+      "capabilities": ["execute", "read"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["execute", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "build_artifact_path": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          }
+        },
+        "required": ["plan_id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_describe",
+      "schemaVersion": 1,
+      "description": "Runtime self-introspection — returns active surface policy, effective tier (with tier-3 session info), cognitive mode, full tool inventory with availability, feature flags, and cross-surface tier-3 sessions. Use this BEFORE answering \"what can you do\" — never hallucinate capabilities from training data.",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "surface": {
+            "type": "string"
+          },
+          "actorId": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_governance_status",
+      "schemaVersion": 1,
+      "description": "Read Memphis self-governance capability state — supervised-operational autonomy readiness, recovery blockers, and required operator actions.",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_modify",
+      "schemaVersion": 1,
+      "description": "Submit a code-change request for local operator review",
+      "tier": 2,
+      "capabilities": ["execute", "write"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "intent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "files": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "changes": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "step_idx": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["intent", "files", "changes"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_plan_advance",
+      "schemaVersion": 1,
+      "description": "Mark a plan step as done/failed/in_progress/skipped",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "step_idx": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "in_progress", "done", "failed", "skipped"]
+          },
+          "artifact": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": ["plan_id", "step_idx", "status"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_plan_cancel",
+      "schemaVersion": 1,
+      "description": "Cancel a self-coding plan with a reason recorded for audit",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["plan_id", "reason"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_plan_create",
+      "schemaVersion": 1,
+      "description": "Create a multi-step self-coding plan (durable across turns)",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "steps": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": ["description"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["goal", "steps"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_plan_get",
+      "schemaVersion": 1,
+      "description": "Read a self-coding plan by id (returns next pending step too)",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["plan_id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_pr_open",
+      "schemaVersion": 1,
+      "description": "Push the plan branch and open a PR via gh (operator must merge)",
+      "tier": 2,
+      "capabilities": ["execute", "network"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "network"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "network"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "body_prefix": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          }
+        },
+        "required": ["plan_id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_self_review",
+      "schemaVersion": 1,
+      "description": "Pre-PR review of a self-coding plan: gap/scope-creep/TODO check",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "plan_id": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": ["plan_id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_skill_create",
+      "schemaVersion": 1,
+      "description": "Scaffold a draft skill manifest with placeholder workflow + hints under ~/.memphis/skills/drafts/<id>/. Returns paths to edit. After editing, run memphis_skill_validate then memphis_skill_install.",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "out": {
+            "type": "string"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_skill_install",
+      "schemaVersion": 1,
+      "description": "Validate + promote a draft skill into the catalog + installed dirs and record it in the skills registry. After install, the skill is visible to cognitive frames + cron triggers + memphis_skill_list filter=installed.",
+      "tier": 2,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_skill_list",
+      "schemaVersion": 1,
+      "description": "List Memphis skills (built-in + local catalog + installed). Filter by installed/draft/all (default all).",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "filter": {
+            "type": "string",
+            "enum": ["all", "installed", "draft"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_skill_show",
+      "schemaVersion": 1,
+      "description": "Show full skill manifest (workflow steps, prompt hints, examples, notes, declared tools) for one skill by id or file path.",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_skill_validate",
+      "schemaVersion": 1,
+      "description": "Validate a skill manifest BEFORE install: schema shape + every declared tool must exist in TOOL_REGISTRY. Returns {ok, suggestedFix?} so you can iterate without leaving stale entries in the catalog.",
+      "tier": 1,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 1,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_slo_status",
+      "schemaVersion": 1,
+      "description": "Runtime SLO snapshot — reads telemetry spans over a time window (default 7 days) and reports each SLO as pass/fail/unavailable with computed value, threshold, and sample count. Use to answer \"is the runtime healthy\" or to gate alerts.",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "windowDays": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 90
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_soul_read",
+      "schemaVersion": 1,
+      "description": "Read soul memory",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "section": {
+            "type": "string",
+            "enum": ["user", "self", "context", "all"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_soul_write",
+      "schemaVersion": 1,
+      "description": "Update soul memory — send arrays as bare JSON arrays, never wrapped in an object: {\"self\":{\"learnings\":[\"a\"]}}, NOT {\"self\":{\"learnings\":{\"item\":[\"a\"]}}}",
+      "tier": 0,
+      "capabilities": ["write"],
+      "effect": {
+        "class": "mutation",
+        "sideEffecting": true,
+        "capabilities": ["write"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "updates": {
+            "type": "object",
+            "properties": {
+              "user": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "description": "Operator display name.",
+                    "type": "string"
+                  },
+                  "languages": {
+                    "description": "Languages the operator writes in. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "preferences": {
+                    "description": "How the operator wants work done. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "expertise": {
+                    "description": "Domains the operator works in. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "integrations": {
+                    "description": "External systems the operator uses. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "self": {
+                "type": "object",
+                "properties": {
+                  "personality": {
+                    "description": "Agent personality summary.",
+                    "type": "string"
+                  },
+                  "strengths": {
+                    "description": "Demonstrated strengths. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "learnings": {
+                    "description": "Lessons learned, each one a complete sentence. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "evolvedCapabilities": {
+                    "description": "Capabilities gained through evolution. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "context": {
+                "type": "object",
+                "properties": {
+                  "activeWork": {
+                    "description": "One line on the current task.",
+                    "type": "string"
+                  },
+                  "recentDecisions": {
+                    "description": "Short summaries of recent decisions. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "operatorTodo": {
+                    "description": "Items the OPERATOR has to do — NOT work for the agent. Use this field for anything addressed to the operator (things they must send, check or decide); the agent may mention these but must not act on them. Send a bare JSON array like [\"first\", \"second\"] — never {\"item\": [...]}.",
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": ["updates"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_system_info",
+      "schemaVersion": 1,
+      "description": "Inspect host and Memphis runtime system details",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": "experimental-tools",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_tensor_status",
+      "schemaVersion": 1,
+      "description": "Read Memphis tensor/vector runtime truth — memory embedding dim/provider/persistence, Kartograf tensor mode, and public raw-vector exposure policy.",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_test",
+      "schemaVersion": 1,
+      "description": "Run project tests (typecheck, lint, vitest, cargo test)",
+      "tier": 2,
+      "capabilities": ["execute"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "type": "string",
+            "enum": ["all", "ts", "rust", "lint", "typecheck"]
+          },
+          "filter": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_vault_list",
+      "schemaVersion": 1,
+      "description": "List encrypted vault entry metadata; never export credentials. Native operator surface only.",
+      "tier": 0,
+      "capabilities": ["read"],
+      "effect": {
+        "class": "read",
+        "sideEffecting": false,
+        "capabilities": ["read"]
+      },
+      "surfaces": ["native"],
+      "executors": ["native-rust"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 0,
+        "capabilities": ["read"]
+      },
+      "gatewayHidden": true,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_wallet_sign",
+      "schemaVersion": 1,
+      "description": "Sign a Solana transaction message with an Ed25519 seed held in the vault. The private key is decrypted inside a callback and never returned — only the base58 public key, the 64-byte signature, and a SHA-256 of the signed message.",
+      "tier": 2,
+      "capabilities": ["execute", "write"],
+      "effect": {
+        "class": "process",
+        "sideEffecting": true,
+        "capabilities": ["execute", "write"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["execute", "write"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyName": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Vault key holding a base64 32-byte Ed25519 seed"
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Base64 transaction message bytes to sign"
+          },
+          "label": {
+            "description": "Operator label recorded in the audit entry",
+            "type": "string"
+          }
+        },
+        "required": ["keyName", "message"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_web_fetch",
+      "schemaVersion": 1,
+      "description": "Fetch public URL",
+      "tier": 2,
+      "capabilities": ["network", "read"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network", "read"]
+      },
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "executors": ["native-rust", "gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "maxBytes": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 32000
+          }
+        },
+        "required": ["url"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    },
+    {
+      "name": "memphis_web_search",
+      "schemaVersion": 1,
+      "description": "Search the web via DuckDuckGo (no API key needed)",
+      "tier": 2,
+      "capabilities": ["network", "read"],
+      "effect": {
+        "class": "network",
+        "sideEffecting": true,
+        "capabilities": ["network", "read"]
+      },
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "executors": ["gateway-mcp", "gateway-inprocess"],
+      "policy": {
+        "evaluator": "resolveToolPolicy",
+        "tier": 2,
+        "capabilities": ["network", "read"]
+      },
+      "gatewayHidden": false,
+      "deprecated": false,
+      "deprecation": null,
+      "featureFlag": null,
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1
+          },
+          "limit": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 10
+          }
+        },
+        "required": ["query"],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": true,
+        "description": "Tool-specific JSON object returned by the handler. Handlers own their fields; manifest v1 keeps this schema open."
+      }
+    }
+  ]
+}

@@ -94,8 +94,46 @@ parallel startup without ordering pain. If the chains directory is on
 a network mount that's only mounted when `memphis.service` runs, swap
 to `Requires=` and add `After=memphis.service` to the `[Unit]` section.
 
-### Failure alerts (`memphis-monday-admin-failure-alert.service`,
-### `memphis-tuesday-code-failure-alert.service`)
+### Tuesday priorities
+
+The user service `memphis-tuesday-code.service` runs `crons/tuesday-code.sh`
+from the installed checkout. To inspect the current public data without
+committing, pushing, opening a PR or delivering a Telegram digest, run
+
+```bash
+cd ~/memphis
+./crons/tuesday-code.sh --dry-run
+```
+
+The preview writes Markdown to stdout and diagnostics to stderr. Data comes
+from the public GitHub REST API and a disposable clone of the configured
+`origin` and optional `fork`. Network, schema and Git failures stop the run.
+An empty result and a failed query have different meanings. The branch table
+omits report branches to keep retries from reporting their own changes.
+Both modes format the generated Markdown using the installed project Prettier.
+Run `python3 scripts/tuesday_priorities.py --weekly-kpi` for the latest
+scheduled KPI date, revision and separate calculation and publication results.
+The same information appears in the Tuesday digest even when newer CI runs
+have displaced the KPI from the last twenty.
+
+The scheduled run additionally requires authenticated GitHub CLI access
+and Git push access. It uses a detached checkout based on the fetched
+`origin/main` and proposes only `docs/roadmap/current-priorities.md` on
+`chore/priorities-weekly`. It can continue an existing report-only PR on
+the same base. After a squash, it preserves the old branch and uses
+`chore/priorities-weekly-<12-digit-main-sha>` only if GitHub confirms the
+exact head merged into this repository, the merge belongs to main and both
+trees match. Other divergence or unrelated changes stop publication for
+review. A failed push stops PR creation. A later run can retry a
+missing PR without duplicating an unchanged commit.
+
+Only a successful delivery replaces `~/.memphis/logs/last-tuesday-code.md`.
+The installed checkout keeps its local edits and receives the published
+report through the usual update after merge. On failure check the service
+journal and the failure alert below. Run the isolated contract tests with
+`npm run test:ts -- tests/ops/tuesday-code.test.ts tests/ops/branch-boundary-contract.test.ts`.
+
+### Failure alerts (`memphis-monday-admin-failure-alert.service`, `memphis-tuesday-code-failure-alert.service`)
 
 These two units are the `OnFailure=` targets of the Monday admin digest and
 the Tuesday code digest. They exist so that a failed digest reaches the

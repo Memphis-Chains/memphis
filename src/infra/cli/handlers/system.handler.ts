@@ -4,7 +4,11 @@ import type { CommandHandler } from './command-handler.js';
 import { getAppVersion } from '../../../config/paths.js';
 import { REQUESTED_PROVIDER_NAMES } from '../../../core/types.js';
 import { runMemphisSloStatus } from '../../../mcp/tools/slo-status.js';
-import { probeProvider } from '../../../providers/diagnostics.js';
+import {
+  inspectCredential,
+  probeCredential,
+  probeProvider,
+} from '../../../providers/diagnostics.js';
 import { DynamicRouter } from '../../../providers/dynamic-router.js';
 import { buildHealthPayload } from '../../http/health.js';
 import { buildOperatorGuide, renderOperatorGuideText } from '../../operator-guide.js';
@@ -194,10 +198,21 @@ async function handleStopCommand(context: CliContext): Promise<boolean> {
 }
 
 async function handleProviders(context: CliContext): Promise<boolean> {
-  if (context.args.subcommand === 'probe' || context.args.subcommand === 'credential-check') {
+  if (context.args.subcommand === 'inspect') {
+    const result = inspectCredential(context.args.provider ?? context.getConfig().DEFAULT_PROVIDER);
+    print(result, context.args.json);
+    return true;
+  }
+  if (context.args.subcommand === 'credential-check') {
+    const result = await probeCredential(
+      context.args.provider ?? context.getConfig().DEFAULT_PROVIDER,
+    );
+    print(result, context.args.json);
+    return true;
+  }
+  if (context.args.subcommand === 'probe') {
     const result = await probeProvider(
       context.args.provider ?? context.getConfig().DEFAULT_PROVIDER,
-      { remote: context.args.subcommand === 'probe' },
     );
     print(result, context.args.json);
     return true;
@@ -352,7 +367,9 @@ function handleSlo(context: CliContext): boolean {
     return true;
   }
 
-  console.log(`SLO status: ${result.status === 'pass' ? 'passing' : result.status === 'fail' ? 'failing' : 'unavailable'}`);
+  console.log(
+    `SLO status: ${result.status === 'pass' ? 'passing' : result.status === 'fail' ? 'failing' : 'unavailable'}`,
+  );
   console.log(`window: ${result.windowDays}d (${result.windowStart} - ${result.windowEnd})`);
   console.log(`samples: ${result.totalSamples}; span files: ${result.spanFilesScanned}`);
   if (result.failingSlos.length > 0) {

@@ -7,9 +7,11 @@
 //
 import { dirname, join } from 'node:path';
 
+import { getDataDir } from '../config/paths.js';
 import { ConversationContextService } from '../gateway/conversation-context-service.js';
 import { registerPostApplyHook } from '../infra/config/post-apply-hooks.js';
 import type { AppConfig } from '../infra/config/schema.js';
+import { verifyWriterAdmission } from '../infra/runtime/writer-admission.js';
 import { createSqliteClient, runMigrations } from '../infra/storage/sqlite/client.js';
 import { SqliteAgentPeerRepository } from '../infra/storage/sqlite/repositories/agent-peer-repository.js';
 import { SqliteConversationCompactionRepository } from '../infra/storage/sqlite/repositories/conversation-compaction-repository.js';
@@ -44,6 +46,7 @@ export function createAppContainer(
   config: AppConfig,
   sqliteDb?: ReturnType<typeof createSqliteClient>,
 ) {
+  verifyWriterAdmission(getDataDir(), ['ts-cli', 'ts-service', 'worker'], process.env);
   const db = sqliteDb ?? createSqliteClient(config.DATABASE_URL);
   if (!sqliteDb) runMigrations(db);
 

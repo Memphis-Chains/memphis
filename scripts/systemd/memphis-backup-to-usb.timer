@@ -1,0 +1,17 @@
+[Unit]
+Description=Copy latest memphis scheduled backup to USB drive (every 4h)
+# Runs independently of daily tar.gz generator; USB may be hot-plugged
+
+[Timer]
+# Every 4 hours: 00:00, 04:00, 08:00, 12:00, 16:00, 20:00 (local time)
+# Overlaps with memphis-scheduled-backup.timer (02:00 UTC = 04:00 CEST) so 08:00 run always has a fresh tar.gz
+OnCalendar=*-*-* 00,04,08,12,16,20:00:00
+# After boot wait 5min (USB might take a moment)
+OnBootSec=300
+# If a run was missed (USB unplugged, machine asleep), catch up
+Persistent=true
+# Small jitter to avoid thundering herd
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

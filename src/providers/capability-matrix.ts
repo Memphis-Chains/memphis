@@ -1,4 +1,8 @@
-import { DEFAULT_MINIMAX_MODEL } from './minimax/config.js';
+import {
+  DEFAULT_MINIMAX_MODEL,
+  MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS,
+  MINIMAX_DEEPSEEK_MODEL,
+} from './minimax/config.js';
 
 export interface ProviderCapabilities {
   name: string;
@@ -215,6 +219,16 @@ export class CapabilityMatrix {
           supportsFunctionCalling: true,
           supportsVision: true,
           supportsJson: true,
+        },
+        {
+          // MiniMax hosts V4.1 Flash with text and image input.
+          name: MINIMAX_DEEPSEEK_MODEL,
+          contextWindow: 1_000_000,
+          maxOutputTokens: MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS,
+          supportsStreaming: true,
+          supportsFunctionCalling: true,
+          supportsVision: true,
+          supportsJson: false,
         },
         {
           name: 'MiniMax-M3',

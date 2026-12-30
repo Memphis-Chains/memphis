@@ -5,23 +5,21 @@ on:
   schedule:
     - cron: '30 3 * * 1' # Monday 03:30 UTC
 
-# Top-level 'permissions: issues: write' is kept as defence-in-depth:
-# if MEMPHIS_BOT_TOKEN rotation leaves the secret unset, the workflow
-# fails fast with a clear 'permission denied' rather than silently
-# attempting the issue.* call with the default GITHUB_TOKEN (which
-# returns 403 "Resource not accessible by integration" because the
-# GitHub Actions integration-app cannot write issues in this org).
+# Calculation reads issue metadata using the run token. Publishing can
+# use the dedicated bot in organizations that restrict issue creation.
+
 permissions:
   issues: write
 
 jobs:
   weekly-kpi:
+    if: github.event.repository.has_issues
     runs-on: ubuntu-latest
     steps:
       - name: Compute weekly KPI
         id: kpi
         env:
-          GH_TOKEN: ${{ secrets.MEMPHIS_BOT_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           title='📊 Weekly Ollama Runtime KPI'
@@ -32,11 +30,12 @@ jobs:
 
           # Closed issues in the past 7d, filtered by title and
           # excluding pull-requests (which share /issues endpoint).
-          jql_filter='.[] | select(.title == "🚨 Nightly Ollama runtime smoke failed") | select(.pull_request == null)'
           closed_list=$(gh api --paginate \
             -H "Accept: application/vnd.github+json" \
             "repos/${{ github.repository }}/issues?state=closed&since=${since}&per_page=100" \
-            | jq -c "[$jql_filter]")
+            | jq -sc --arg since "$since" --arg now "$now" '
+                [.[][] | select(.title == "🚨 Nightly Ollama runtime smoke failed")
+                 | select(.pull_request == null and .closed_at >= $since and .closed_at <= $now)]')
 
           incidents_count=$(printf '%s' "$closed_list" | jq 'length')
 
@@ -60,31 +59,27 @@ jobs:
 
       - name: Publish weekly KPI
         env:
-          GH_TOKEN: ${{ secrets.MEMPHIS_BOT_TOKEN }}
+          GH_TOKEN: ${{ secrets.MEMPHIS_BOT_TOKEN || github.token }}
+          TITLE: ${{ steps.kpi.outputs.title }}
+          BODY: ${{ steps.kpi.outputs.body }}
         run: |
           set -euo pipefail
-          title='${{ steps.kpi.outputs.title }}'
-          body='${{ steps.kpi.outputs.body }}'
-
-          # Look for an existing open issue with the same title to comment
-          # on instead of posting a duplicate. Pagination kept simple
-          # (first page, per_page=100) because weekly volume is small.
-          existing_number=$(gh api \
+          # Find an existing KPI even when another page contains newer issues.
+          existing_number=$(gh api --paginate \
             -H "Accept: application/vnd.github+json" \
             "repos/${{ github.repository }}/issues?state=open&per_page=100" \
-            | jq -r --arg t "$title" \
-                '.[] | select(.pull_request == null) | select(.title == $t) | .number' \
-            | head -n1)
+            | jq -sr --arg t "$TITLE" \
+                'first(.[][] | select(.pull_request == null and .title == $t) | .number) // empty')
 
           if [ -n "$existing_number" ]; then
             gh issue comment "$existing_number" \
               --repo "${{ github.repository }}" \
-              --body "$body" >/dev/null
+              --body "$BODY" >/dev/null
             echo "commented on #$existing_number"
           else
             new_url=$(gh issue create \
               --repo "${{ github.repository }}" \
-              --title "$title" \
-              --body "$body")
+              --title "$TITLE" \
+              --body "$BODY")
             echo "created: $new_url"
           fi

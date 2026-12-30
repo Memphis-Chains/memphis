@@ -151,6 +151,7 @@ describe('vault routes e2e', { timeout: 30_000 }, () => {
       bridgePath,
       `let _vault = null;
 module.exports = {
+  pathsResolveDataDir: require(${JSON.stringify(originalEnv.RUST_CHAIN_BRIDGE_PATH)}).pathsResolveDataDir,
   vault_load_state: require(${JSON.stringify(originalEnv.RUST_CHAIN_BRIDGE_PATH)}).vault_load_state,
   vault_parse_entries: require(${JSON.stringify(originalEnv.RUST_CHAIN_BRIDGE_PATH)}).vault_parse_entries,
   vault_decode_entry: require(${JSON.stringify(originalEnv.RUST_CHAIN_BRIDGE_PATH)}).vault_decode_entry,

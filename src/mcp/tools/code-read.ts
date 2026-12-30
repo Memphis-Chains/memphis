@@ -96,14 +96,14 @@ export function runMemphisCodeRead(input: MemphisCodeReadInput): MemphisCodeRead
   let rawContent: string;
   try {
     rawContent = readFileSync(resolvedPath, 'utf8');
-  } catch (err) {
+  } catch {
     return {
       path: resolvedPath,
       content: '',
       lineCount: 0,
       totalLines: 0,
       truncated: false,
-      error: `Could not read file: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'Could not read file',
     };
   }
 

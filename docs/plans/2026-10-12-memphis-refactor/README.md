@@ -1,5 +1,9 @@
 # Memphis plan napraw i refaktoru
 
+[Plan rozwoju Memphis Desktop po S4–S9](../MEMPHIS-DESKTOP-ROADMAP-2026-12-29.md) obejmuje funkcje okna, odbiór wydania i przyszłe połączenie z Agorą i Workerem.
+
+[Odbiór lokalny S4–S9 z 29 grudnia 2026](../S4-S9-2026-12-29.md) obejmuje odzyskiwanie danych, diagnostykę, rozmowę, pamięć, instalację i wyniki testów 1.15.0.
+
 Plan utworzony 2026-10-12; status wykonania 2026-10-18. Właściciel decyzji produktowych: operator Memphis.
 
 Memphis ma działać na Omarchy jako niezawodny agent do codziennej pracy: uruchamiać się po restarcie, korzystać z MiniMax i pamięci, wykonywać już autoryzowane zadania oraz wyjaśniać rzeczywiste ograniczenia. Ten plan przekłada incydent z vaultem i propozycję diagnostyki sekretów na mierzalny program napraw.

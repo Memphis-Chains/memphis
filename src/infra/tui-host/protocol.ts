@@ -45,6 +45,7 @@ export const TUI_HOST_CAPABILITIES = [
   // `/recovery` was not one of them.
   'recovery.list',
   'recovery.acknowledge',
+  'providers.diagnostic',
 ] as const;
 
 export type TuiHostCapability = (typeof TUI_HOST_CAPABILITIES)[number];

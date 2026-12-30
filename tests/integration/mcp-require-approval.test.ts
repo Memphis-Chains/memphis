@@ -88,6 +88,36 @@ describe('MCP require-approval policy', () => {
     expect(names).toContain('memphis_journal');
   });
 
+  it.each([
+    ['memphis_credential_probe', 'probeCredential'],
+    ['memphis_provider_probe', 'probeProvider'],
+  ] as const)('propagates MCP cancellation through the policy gate to %s', async (tool, fn) => {
+    const db = await setupDb();
+    const { SqliteToolPermissionRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
+    new SqliteToolPermissionRepository(db).set(tool, 'allow');
+    const diagnostics = await import('../../src/providers/diagnostics.js');
+    let received: AbortSignal | undefined;
+    vi.spyOn(diagnostics, fn).mockImplementation(async (_provider, options) => {
+      const signal = options?.signal;
+      if (!signal) throw new Error('missing MCP cancellation signal');
+      received = signal;
+      return new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error('cancelled')), { once: true });
+      });
+    });
+
+    const c = await connect();
+    const controller = new AbortController();
+    const call = c.callTool({ name: tool, arguments: { provider: 'minimax' } }, undefined, {
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(received?.aborted).toBe(false));
+    controller.abort();
+    await expect(call).rejects.toThrow();
+    await vi.waitFor(() => expect(received?.aborted).toBe(true));
+  });
+
   it('require-approval tool returns pending on first call', async () => {
     const db = await setupDb();
     const { SqliteToolPermissionRepository } =
@@ -118,7 +148,7 @@ describe('MCP require-approval policy', () => {
     expect(journalTool.runMemphisJournal).not.toHaveBeenCalled();
   });
 
-  it('full flow: pending → approve → execute', async () => {
+  it.each(['journal', 'soul'])('requires scoped approval for %s', async (chain) => {
     const db = await setupDb();
     const { SqliteToolPermissionRepository } =
       await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
@@ -126,7 +156,7 @@ describe('MCP require-approval policy', () => {
       await import('../../src/infra/storage/sqlite/repositories/tool-call-approval-repository.js');
     const permRepo = new SqliteToolPermissionRepository(db);
     const approvalRepo = new SqliteToolCallApprovalRepository(db);
-    permRepo.set('memphis_journal', 'require-approval');
+    permRepo.set('memphis_journal', chain === 'soul' ? 'allow' : 'require-approval');
 
     vi.spyOn(journalTool, 'runMemphisJournal').mockResolvedValue({
       success: true,
@@ -139,7 +169,7 @@ describe('MCP require-approval policy', () => {
     // Step 1: Call tool → get pending
     const pendingResult = await c.callTool({
       name: 'memphis_journal',
-      arguments: { content: 'needs approval' },
+      arguments: { chain, content: 'needs approval' },
     });
     const pendingContent = pendingResult.content as Array<{ type: string; text: string }>;
     const pendingParsed = JSON.parse(pendingContent[0].text);
@@ -152,14 +182,88 @@ describe('MCP require-approval policy', () => {
     // Step 3: Agent re-calls with approval_request_id
     const approvedResult = await c.callTool({
       name: 'memphis_journal',
-      arguments: { content: 'needs approval', approval_request_id: requestId },
+      arguments: { chain, content: 'needs approval', approval_request_id: requestId },
     });
 
     const approvedContent = approvedResult.content as Array<{ type: string; text: string }>;
     const approvedParsed = JSON.parse(approvedContent[0].text);
     expect(approvedParsed.success).toBe(true);
     expect(approvedParsed.index).toBe(42);
-    expect(journalTool.runMemphisJournal).toHaveBeenCalled();
+    expect(journalTool.runMemphisJournal).toHaveBeenCalledOnce();
+    await c.callTool({
+      name: 'memphis_journal',
+      arguments: { chain, content: 'needs approval', approval_request_id: requestId },
+    });
+    expect(journalTool.runMemphisJournal).toHaveBeenCalledOnce();
+  });
+
+  it('rejects approval issued to another MCP session and accepts it only in the originating session', async () => {
+    const db = await setupDb();
+    const { SqliteToolPermissionRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-permission-repository.js');
+    const { SqliteToolCallApprovalRepository } =
+      await import('../../src/infra/storage/sqlite/repositories/tool-call-approval-repository.js');
+    const permRepo = new SqliteToolPermissionRepository(db);
+    const approvalRepo = new SqliteToolCallApprovalRepository(db);
+    permRepo.set('memphis_journal', 'require-approval');
+
+    const mockJournal = vi.spyOn(journalTool, 'runMemphisJournal').mockResolvedValue({
+      success: true,
+      index: 7,
+      hash: 'session_bound_hash',
+    });
+
+    const { createMemphisMcpServer } = await import('../../src/mcp/server.js');
+    const clients: Client[] = [];
+    const servers: Array<{ close: () => Promise<void> }> = [];
+    async function connectSession(label: string): Promise<Client> {
+      const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+      const server = createMemphisMcpServer();
+      await server.connect(serverTransport);
+      const client = new Client({ name: label, version: '1.0.0' });
+      await client.connect(clientTransport);
+      clients.push(client);
+      servers.push(server);
+      return client;
+    }
+
+    try {
+      const clientA = await connectSession('session-a');
+      const clientB = await connectSession('session-b');
+
+      const pendingA = await clientA.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry' },
+      });
+      const parsedA = JSON.parse(
+        (pendingA.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { requestId: string };
+      approvalRepo.approve(parsedA.requestId);
+
+      const crossSession = await clientB.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry', approval_request_id: parsedA.requestId },
+      });
+      const parsedCross = JSON.parse(
+        (crossSession.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { approved: boolean; requestId?: string; code?: string };
+      expect(parsedCross.approved).toBe(false);
+      expect(parsedCross.requestId).not.toBe(parsedA.requestId);
+      expect(mockJournal).not.toHaveBeenCalled();
+
+      const ownSession = await clientA.callTool({
+        name: 'memphis_journal',
+        arguments: { content: 'session-bound entry', approval_request_id: parsedA.requestId },
+      });
+      const parsedOwn = JSON.parse(
+        (ownSession.content as Array<{ type: string; text: string }>)[0]!.text,
+      ) as { success: boolean; index: number };
+      expect(parsedOwn).toMatchObject({ success: true, index: 7 });
+      expect(mockJournal).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const client of clients) await client.close();
+      for (const server of servers) await server.close();
+    }
   });
 
   it('denied tools are not discoverable', async () => {

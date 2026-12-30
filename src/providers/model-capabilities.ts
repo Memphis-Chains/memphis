@@ -1,3 +1,4 @@
+import { isMinimaxDeepSeek } from './minimax/config.js';
 import { readAccountContextWindow, resolveCodexModel } from './openai-codex/client.js';
 
 export type ModelCapabilitySnapshot = {
@@ -85,7 +86,7 @@ function minimaxCapabilities(model: string): ModelCapabilitySnapshot {
   // the family's window. An unrecognised name still falls through to the
   // conservative 32k default below, so widening the pattern cannot make
   // an unknown model look capable.
-  if (/^(minimax-)?m3(\.\d+)*([.-][a-z0-9]+)*$/i.test(model)) {
+  if (isMinimaxDeepSeek(model) || /^(minimax-)?m3(\.\d+)*([.-][a-z0-9]+)*$/i.test(model)) {
     return {
       contextWindowTokens: 1000000,
       supportsStreaming: true,

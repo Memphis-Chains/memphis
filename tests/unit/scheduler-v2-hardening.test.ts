@@ -7,6 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { cleanBackups } from '../../src/infra/cli/commands/backup.js';
 import { pruneTelegramAttachments } from '../../src/infra/runtime/scheduler-builtins.js';
 import {
+  beginScheduledTaskRun,
+  completeScheduledTaskRun,
+  recoverInterruptedScheduledTaskRuns,
   getNextRun,
   loadTasks,
   matchesCron,
@@ -14,6 +17,11 @@ import {
   reconcileScheduledTasks,
   saveTasks,
 } from '../../src/infra/runtime/scheduler.js';
+import {
+  buildScheduledTaskWorkItem,
+  executeScheduledTaskWorkPayload,
+  parseScheduledTaskWorkPayload,
+} from '../../src/infra/work/scheduler-work.js';
 
 afterEach(() => {
   delete process.env.MEMPHIS_DATA_DIR;
@@ -139,5 +147,45 @@ describe('scheduler v2 hardening', () => {
     expect(readFileSync(join(backupRoot, 'manual-critical.tar.gz'), 'utf8')).toBe(
       'manual-critical.tar.gz',
     );
+  });
+});
+
+it('rejects late completion both before recovery and after a new claim', async () => {
+  process.env.MEMPHIS_DATA_DIR = mkdtempSync(join(tmpdir(), 'sched-recovery-'));
+  reconcileScheduledTasks({ apply: true });
+  const task = loadTasks().find((t) => t.enabled)!;
+  const past = new Date(Date.now() - 7200000).toISOString();
+  saveTasks([{ ...task, command: { type: 'shell', script: 'echo fixture' }, nextRun: past }]);
+  const first = beginScheduledTaskRun(task.id)!;
+  saveTasks([{ ...first.task, leaseExpiresAt: past }]);
+  const { workInput } = buildScheduledTaskWorkItem(first.task, {
+    nextRun: first.nextRun,
+    source: 'scheduler.tick',
+  });
+  const payload = parseScheduledTaskWorkPayload(workInput.payload)!;
+  expect(payload.leaseOwner).toBe(first.task.leaseOwner);
+  expect(payload.scheduledFor).toBe(past);
+  await expect(executeScheduledTaskWorkPayload(payload)).resolves.toMatchObject({
+    status: 'skipped',
+  });
+  const late = () =>
+    completeScheduledTaskRun(
+      task.id,
+      task.name,
+      first.nextRun,
+      { taskId: task.id, success: true, output: '', durationMs: 1 },
+      first.task.leaseOwner,
+    );
+  await late();
+  expect(loadTasks()[0].lastStatus).toBe('running');
+  expect(recoverInterruptedScheduledTaskRuns()).toEqual([task.id]);
+  expect(loadTasks()[0]).toMatchObject({ lastStatus: 'failed', nextRun: first.nextRun });
+  expect(beginScheduledTaskRun(task.id)).toBeNull();
+  saveTasks([{ ...loadTasks()[0], nextRun: past }]);
+  const second = beginScheduledTaskRun(task.id)!;
+  await late();
+  expect(loadTasks()[0]).toMatchObject({
+    lastStatus: 'running',
+    leaseOwner: second.task.leaseOwner,
   });
 });

@@ -7,10 +7,7 @@ import path from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import {
-  atomicWriteJsonSync,
-  atomicWriteSync,
-} from '../../src/infra/runtime/atomic-write.js';
+import { atomicWriteJsonSync, atomicWriteSync } from '../../src/infra/runtime/atomic-write.js';
 
 describe('atomicWriteSync', () => {
   let tmpDir: string;
@@ -69,10 +66,10 @@ describe('atomicWriteSync', () => {
     expect(fs.readFileSync(filePath, 'utf8')).toBe('safe');
   });
 
-  it('honours custom fileMode option', () => {
+  it.each([0o400, 0o640])('honours custom fileMode %i subject to the process umask', (fileMode) => {
     const filePath = path.join(tmpDir, 'state.txt');
-    atomicWriteSync(filePath, 'x', { fileMode: 0o640 });
-    expect(fs.statSync(filePath).mode & 0o777).toBe(0o640);
+    atomicWriteSync(filePath, 'x', { fileMode });
+    expect(fs.statSync(filePath).mode & 0o777).toBe(fileMode & ~process.umask());
   });
 });
 

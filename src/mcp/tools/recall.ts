@@ -202,8 +202,8 @@ export function runMemphisRecall(
     if (safeSemanticHits.length > 0) {
       return finalizeRecall('semantic', safeSemanticHits, warnings);
     }
-  } catch (error) {
-    warnings.push(error instanceof Error ? error.message : String(error));
+  } catch {
+    warnings.push('semantic recall failed');
   }
 
   try {
@@ -218,8 +218,8 @@ export function runMemphisRecall(
     if (safeExactHits.length > 0) {
       return finalizeRecall('exact', safeExactHits, warnings);
     }
-  } catch (error) {
-    warnings.push(error instanceof Error ? error.message : String(error));
+  } catch {
+    warnings.push('exact recall failed');
   }
 
   try {
@@ -233,8 +233,8 @@ export function runMemphisRecall(
     const chainHits = mapExactHits(out.hits).slice(0, limit);
     const safeChainHits = filterUnsafeRecallHits(chainHits, warnings);
     return finalizeRecall(safeChainHits.length > 0 ? 'chain' : 'none', safeChainHits, warnings);
-  } catch (error) {
-    warnings.push(error instanceof Error ? error.message : String(error));
+  } catch {
+    warnings.push('chain recall failed');
   }
 
   return finalizeRecall('none', [], warnings);

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Memphis</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="extra.css" />
+    <script defer src="app.js"></script>
+    <link rel="stylesheet" href="workspace.css" />
+    <script defer src="management.js"></script>
+    <script defer src="workspace.js"></script>
+    <link rel="stylesheet" href="mission.css" />
+    <script defer src="mission.js"></script>
+    <script defer src="panel.js"></script>
+  </head>
+  <body>
+    <aside id="rail">
+      <div class="brand"><img alt="" src="mark.svg" />Memphis</div>
+      <button id="new" class="primary" title="Nowa rozmowa (Ctrl+N)">
+        <i data-icon="plus"></i>Nowa rozmowa<kbd>Ctrl N</kbd>
+      </button>
+      <nav aria-label="Nawigacja">
+        <button id="find"><i data-icon="search"></i>Szukaj rozmowy<kbd>Ctrl K</kbd></button>
+        <button id="home"><i data-icon="chat"></i>Rozmowa</button>
+        <button id="memory"><i data-icon="layers"></i>Pamięć</button>
+      </nav>
+      <div class="section-label">Ostatnie rozmowy</div>
+      <div id="recents"></div>
+      <button id="engine">
+        <span class="pulse"><i data-icon="activity"></i></span
+        ><span>Silnik Memphis<small id="foot">Łączenie…</small></span
+        ><i data-icon="right"></i>
+      </button>
+    </aside>
+    <main>
+      <header>
+        <button id="panel" class="icon" title="Panel boczny (Ctrl+B)" aria-label="Panel boczny">
+          <i data-icon="panel"></i>
+        </button>
+        <span class="bar"></span>
+        <h2 id="heading">Nowa rozmowa</h2>
+        <button id="title-edit" type="button" title="Zmień tytuł rozmowy" hidden>
+          Zmień tytuł
+        </button>
+        <span id="status" role="status">Łączenie</span>
+        <button id="refresh" class="icon" aria-label="Odśwież" title="Odśwież dane">
+          <i data-icon="refresh"></i>
+        </button>
+        <button
+          id="help"
+          class="icon"
+          aria-label="Skróty klawiaturowe"
+          title="Skróty klawiaturowe (Ctrl+/)"
+        >
+          <i data-icon="keyboard"></i>
+        </button>
+      </header>
+      <section id="chat">
+        <div id="scroll">
+          <div id="welcome">
+            <div class="art">
+              <svg viewBox="0 0 450 210" id="orbit" aria-hidden="true">
+                <defs>
+                  <linearGradient id="wave">
+                    <stop stop-color="#529fff" />
+                    <stop offset=".46" stop-color="#838bff" />
+                    <stop offset="1" stop-color="#b48bff" />
+                  </linearGradient>
+                </defs></svg
+              ><img alt="" src="mark.svg" />
+            </div>
+            <h1>W czym mogę pomóc?</h1>
+            <div class="quick">
+              <button data-prompt="Pomóż mi zaplanować "><i data-icon="plan"></i>Ułóż plan</button>
+              <button data-prompt="Przejrzyj ten kod i zaproponuj poprawki.&#10;&#10;">
+                <i data-icon="code"></i>Przejrzyj kod
+              </button>
+              <button id="mission-quick"><i data-icon="plan"></i>Moje projekty</button>
+              <button id="recall"><i data-icon="layers"></i>Przeszukaj pamięć</button>
+            </div>
+          </div>
+          <button type="button" id="older" hidden>Wczytaj wcześniejsze wiadomości</button>
+          <div id="thread" role="log" aria-live="polite"></div>
+        </div>
+        <div id="bottom">
+          <button id="down" title="Ostatnia wiadomość" aria-label="Ostatnia wiadomość" hidden>
+            <i data-icon="down"></i>
+          </button>
+          <div id="progress" role="status" hidden></div>
+          <form id="composer">
+            <textarea
+              id="prompt"
+              rows="2"
+              maxlength="32000"
+              placeholder="Napisz do Memphis…"
+              aria-label="Treść wiadomości"
+              autofocus
+            ></textarea>
+            <div class="controls">
+              <button id="choose" type="button" class="pick" title="Wybierz model">
+                <i data-icon="box"></i><span id="modelName">Model</span><i data-icon="chevron"></i>
+              </button>
+              <button id="reason" type="button" class="pick" title="Poziom rozumowania" hidden>
+                <i data-icon="reason"></i><span id="levelName"></span><i data-icon="chevron"></i>
+              </button>
+              <button id="send" type="submit" disabled aria-label="Wyślij" title="Wyślij (Enter)">
+                <i data-icon="send"></i>
+              </button>
+            </div>
+          </form>
+          <footer>
+            <span id="route"></span><span id="draft-state" aria-live="polite"></span
+            ><span>Enter — wyślij <b>·</b> Shift + Enter — nowa linia</span>
+          </footer>
+        </div>
+      </section>
+      <section class="page" id="memoryView" hidden>
+        <h1>Pamięć</h1>
+        <p>Wyszukiwanie w lokalnym indeksie Memphis. Zapytanie pozostaje na tym komputerze.</p>
+        <form id="lookup">
+          <i data-icon="search"></i
+          ><input
+            id="query"
+            type="search"
+            maxlength="256"
+            placeholder="Szukaj słowa lub frazy…"
+            aria-label="Szukaj w pamięci"
+            required
+          /><button class="primary">Szukaj</button>
+        </form>
+        <div id="matches" aria-live="polite"></div>
+        <button class="back"><i data-icon="left"></i>Wróć do rozmowy</button>
+      </section>
+      <section class="page" id="engineView" hidden>
+        <h1>Silnik Memphis</h1>
+        <p id="build"></p>
+        <div id="metrics"></div>
+        <div id="details"></div>
+        <p>Poziom narzędzi zmienisz w ustawieniach. Każde wywołanie sprawdza silnik.</p>
+        <button class="back"><i data-icon="left"></i>Wróć do rozmowy</button>
+      </section>
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <dialog id="modal" aria-labelledby="modalHeading">
+      <div class="caption">
+        <h2 id="modalHeading"></h2>
+        <button id="close" class="icon" aria-label="Zamknij"><i data-icon="x"></i></button>
+      </div>
+      <div id="options"></div>
+    </dialog>
+    <noscript>Memphis wymaga włączonego JavaScript w WebKitGTK.</noscript>
+  </body>
+</html>

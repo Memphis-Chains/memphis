@@ -150,6 +150,13 @@ jobs:
         # `ops:validate-package-artifact` proof.
         run: npm run -s ops:check-package-runtime-closure -- --check
 
+      - name: Versioned tool manifest matches registry and native catalog
+        # docs/generated/tool-manifest.v1.json is generated from TOOL_REGISTRY
+        # and NATIVE_TOOL_CONTRACTS and checked against the Rust catalog and
+        # executor. An unclassified tool, changed schema or missing native arm
+        # fails this gate instead of silently inheriting a permissive default.
+        run: npm run -s ops:sync-tool-manifest -- --check
+
       - name: Landing page metrics match measured values
         # The metric strip, the typed terminal and the noscript fallback all
         # quote one operator instance's block and chain counts. They were

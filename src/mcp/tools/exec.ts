@@ -172,14 +172,14 @@ function finishMemphisExec(
         details: {
           command: input.command,
           exit_code: null,
-          spawn_error: result.error.message,
+          reason: 'EXEC_SPAWN_FAILED',
           surface: deps.surface,
           actorId: deps.actorId,
         },
       },
       rawEnv,
     );
-    throw new AppError('INTERNAL_ERROR', `exec failed: ${result.error.message}`, 500);
+    throw new AppError('INTERNAL_ERROR', 'EXEC_SPAWN_FAILED', 500);
   }
 
   const stdout = result.stdout ?? '';

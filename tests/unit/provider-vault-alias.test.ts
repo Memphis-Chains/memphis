@@ -1,7 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { read } = vi.hoisted(() => ({ read: vi.fn() }));
-vi.mock('../../src/security/vault-boundary.js', () => ({ readVaultSecretByKey: read }));
+vi.mock('../../src/security/vault-boundary.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/security/vault-boundary.js')>();
+  return {
+    ...actual,
+    withVaultSecret: vi.fn((key: string, ctx: unknown, fn: (plaintext: string) => unknown) => {
+      const result = read(key, ctx) as {
+        found?: boolean;
+        plaintext?: string;
+        error?: string;
+        errorCode?: string;
+      };
+      if (!result.found) {
+        throw new actual.VaultSecretUnavailableError(
+          key,
+          'no vault entry found',
+          result.errorCode ?? 'VAULT_ENTRY_NOT_FOUND',
+        );
+      }
+      if (result.error) {
+        throw new actual.VaultSecretUnavailableError(key, result.error, result.errorCode);
+      }
+      return fn(result.plaintext ?? '');
+    }),
+  };
+});
 import { resolveProviderKeyResult, resolveProviderVaultKey } from '../../src/providers/index.js';
 
 describe('provider vault references', () => {

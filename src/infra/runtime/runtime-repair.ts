@@ -44,6 +44,11 @@ import { createSqliteClient, runMigrations } from '../storage/sqlite/client.js';
 const APPEND_LOCK_STALE_MS = 30_000;
 
 export type RuntimeRepairResult = {
+  preview?: {
+    targets: { kind: string; path: string | null; records: number | null }[];
+    backupDirectory: string;
+    validation: string[];
+  };
   ok: boolean;
   status: RuntimeHealthSnapshot['repair']['status'];
   repairable: boolean;
@@ -667,6 +672,39 @@ export async function repairRuntimeState(
       warnings,
       before,
       after: before,
+      preview: {
+        targets: [
+          ...(vocabularyScan.unreadable.length
+            ? [
+                {
+                  kind: 'chain-vocabulary',
+                  path: getChainPath(undefined, rawEnv),
+                  records: vocabularyScan.unreadable.length,
+                },
+              ]
+            : []),
+          ...(before.exactSearch.repairable
+            ? [
+                {
+                  kind: 'exact-search',
+                  path: before.exactSearch.databasePath,
+                  records: before.exactSearch.entries,
+                },
+              ]
+            : []),
+          ...(before.embeddings.repairable
+            ? [
+                {
+                  kind: 'semantic-index',
+                  path: before.embeddings.persistence?.path ?? null,
+                  records: before.embeddings.persistence?.documents ?? null,
+                },
+              ]
+            : []),
+        ],
+        backupDirectory: getBackupPath(rawEnv),
+        validation: ['memphis chain verify', 'memphis doctor --json'],
+      },
     };
   }
 
@@ -714,9 +752,11 @@ export async function repairRuntimeState(
   }
 
   if (before.repair.status !== 'degraded-manual' || options.force) {
+    // Patterns are themselves searchable. Repair that derived input before
+    // either index reads it, so neither publishes a partial generation.
+    await rebuildPatternsIfSafe(before, rawEnv, applied, skipped);
     rebuildExactSearchIfSafe(before, rawEnv, applied, skipped);
     rebuildEmbeddingsIfSafe(before, rawEnv, applied, skipped);
-    await rebuildPatternsIfSafe(before, rawEnv, applied, skipped);
   } else {
     skipped.push(before.repair.recommendedAction);
   }

@@ -29,14 +29,15 @@ export async function runMemphisChainVerify(
       ...result,
       verifiedAt: new Date().toISOString(),
     };
-  } catch (error) {
+  } catch {
+    // Verification exception text is not projected into the model-visible output.
     return {
       ok: false,
       chainsChecked: 0,
       blockCount: 0,
       chain: input.chain,
       verifiedAt: new Date().toISOString(),
-      error: error instanceof Error ? error.message : String(error),
+      error: 'chain integrity check failed',
     };
   }
 }

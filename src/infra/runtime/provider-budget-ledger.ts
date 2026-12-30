@@ -7,6 +7,11 @@ import Database from 'better-sqlite3';
 
 import { resolveInstallRoot } from './install-root.js';
 import { AppError } from '../../core/errors.js';
+import {
+  DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS,
+  isMinimaxDeepSeek,
+  MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS,
+} from '../../providers/minimax/config.js';
 import { validateOperatorPassphrase } from '../auth/operator-gate.js';
 
 export interface BudgetCaps { daily?: number; monthly?: number }
@@ -158,13 +163,15 @@ export function reconcileBudgetReservation(path: string, id: string, actualToken
 export function providerOutputReservation(provider: string, model: string, requested: number | undefined,
   env: NodeJS.ProcessEnv): number {
   let max = requested;
-  if (provider === 'minimax' && model.toLowerCase().includes('m3')) {
+  const deepSeek = provider === 'minimax' && isMinimaxDeepSeek(model);
+  if (deepSeek || (provider === 'minimax' && model.toLowerCase().includes('m3'))) {
     const override = env.MINIMAX_MAX_COMPLETION_TOKENS?.trim();
     if (override) {
       if (!/^[0-9]+$/.test(override)) throw new Error('invalid MINIMAX_MAX_COMPLETION_TOKENS');
       max = Number(override);
+      if (deepSeek) max = Math.min(max, MAX_MINIMAX_DEEPSEEK_COMPLETION_TOKENS);
     }
-    max ??= 131_072;
+    max ??= deepSeek ? DEFAULT_MINIMAX_MAX_COMPLETION_TOKENS : 131_072;
   } else {
     max ??= provider === 'anthropic' || provider === 'ollama' ? 4096 : 2048;
   }

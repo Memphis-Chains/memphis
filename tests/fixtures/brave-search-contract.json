@@ -189,7 +189,7 @@
       "response": { "status": 401, "bodyText": "bad key" },
       "expect": {
         "ok": false,
-        "error": "Brave Search API error: HTTP 401 (BRAVE_API_KEY rejected — check it) bad key"
+        "error": "Brave Search API error: HTTP 401 (BRAVE_API_KEY rejected — check it)"
       }
     },
     {
@@ -198,7 +198,16 @@
       "response": { "status": 429, "bodyText": "too many" },
       "expect": {
         "ok": false,
-        "error": "Brave Search API error: HTTP 429 (rate limit hit — Brave free tier is 1 query/sec) too many"
+        "error": "Brave Search API error: HTTP 429 (rate limit hit)"
+      }
+    },
+    {
+      "name": "subscription rejection on 422 is distinct from query validation and never echoes input",
+      "call": { "query": "x", "key": "BSAtest" },
+      "response": { "status": 422, "bodyText": "Authentication error: invalid subscription token [fixture-private]" },
+      "expect": {
+        "ok": false,
+        "error": "Brave Search API error: HTTP 422 (subscription token rejected — verify Brave configuration)"
       }
     },
     {
@@ -207,7 +216,7 @@
       "response": { "status": 422, "bodyText": "bad query" },
       "expect": {
         "ok": false,
-        "error": "Brave Search API error: HTTP 422 bad query"
+        "error": "Brave Search API error: HTTP 422"
       }
     }
   ]

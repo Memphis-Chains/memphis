@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 import { executeCommand } from './dispatcher.js';
 import { parseCommand } from './parser.js';
+import { verifyWriterAdmission } from '../runtime/writer-admission.js';
 import { checkDependencies } from './utils/dependencies.js';
 import { NODE_ENV } from '../../config/env-registry.js';
 import { ensureDir, getDataDir } from '../../config/paths.js';
@@ -30,17 +31,17 @@ import { resolveVaultSecrets } from '../config/vault-resolve.js';
 import { resolveExitCode } from '../runtime/exit-codes.js';
 import { healAllSensitiveFiles } from '../storage/secure-file.js';
 
-const FIRST_RUN_MARKER = resolve(getDataDir(), '.first-run-checks');
-
 async function runFirstRunDependencyChecks(): Promise<void> {
-  if (NODE_ENV.read(process.env) === 'test' || process.env.MEMPHIS_SKIP_FIRST_RUN_CHECKS === '1') return;
-  if (existsSync(FIRST_RUN_MARKER)) return;
+  if (NODE_ENV.read(process.env) === 'test' || process.env.MEMPHIS_SKIP_FIRST_RUN_CHECKS === '1')
+    return;
+  const firstRunMarker = resolve(getDataDir(), '.first-run-checks');
+  if (existsSync(firstRunMarker)) return;
 
   const checks = await checkDependencies({ rawEnv: process.env });
   const failed = checks.filter((check) => check.required && !check.ok);
 
   ensureDir(getDataDir());
-  writeFileSync(FIRST_RUN_MARKER, new Date().toISOString(), 'utf8');
+  writeFileSync(firstRunMarker, new Date().toISOString(), 'utf8');
 
   if (failed.length > 0) {
     const summary = failed
@@ -107,6 +108,10 @@ export async function runCli(argv: string[] = process.argv ?? []): Promise<void>
       // Best-effort: parse / permission failure shouldn't crash the CLI.
       // The loader itself logs a warn to stderr in that case.
     }
+
+    const surface =
+      args.command === 'serve' ? 'ts-service' : args.command === 'worker' ? 'worker' : 'ts-cli';
+    verifyWriterAdmission(getDataDir(), [surface], process.env);
 
     // Eagerly resolve VAULT:<key> references in process.env before any
     // handler runs. Previously vault-resolve happened lazily via

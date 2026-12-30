@@ -176,10 +176,10 @@ export function runMemphisDb(input: MemphisDbInput): MemphisDbOutput {
     } finally {
       db.close();
     }
-  } catch (err) {
+  } catch {
     return {
       action: input.action,
-      error: err instanceof Error ? err.message : String(err),
+      error: 'Database operation failed',
     };
   }
 }

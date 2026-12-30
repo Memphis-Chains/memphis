@@ -21,6 +21,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
@@ -44,7 +45,11 @@ import {
   LEGACY_SCHEDULER_TASK_IDS,
   LEGACY_SCHEDULER_TASK_NAMES,
 } from './scheduler-defaults.js';
-import { isSchedulerTaskStatus, type SchedulerTaskStatus } from './scheduler-status.js';
+import {
+  isSchedulerTaskStatus,
+  isValidSchedulerTaskTransition,
+  type SchedulerTaskStatus,
+} from './scheduler-status.js';
 import { getUserServiceStatus, resolveRuntimeRoot } from './user-service.js';
 import { HOME, LOG_LEVEL } from '../../config/env-registry.js';
 import { getConfigPath } from '../../config/paths.js';
@@ -125,6 +130,9 @@ function normalizeTask(value: unknown): ScheduledTask | null {
   const timezone = typeof raw.timezone === 'string' ? raw.timezone : hostTimezone();
   validateTimezone(timezone);
   parseCron(raw.cron);
+  if (raw.lastStatus != null && !isSchedulerTaskStatus(raw.lastStatus)) {
+    throw new Error('invalid scheduler task lastStatus');
+  }
   return {
     schemaVersion: 2,
     id: raw.id,
@@ -135,7 +143,7 @@ function normalizeTask(value: unknown): ScheduledTask | null {
     enabled: raw.enabled,
     lastRun: typeof raw.lastRun === 'string' ? raw.lastRun : null,
     nextRun: typeof raw.nextRun === 'string' ? raw.nextRun : null,
-    lastStatus: isSchedulerTaskStatus(raw.lastStatus) ? raw.lastStatus : null,
+    lastStatus: raw.lastStatus ?? null,
     startedAt: typeof raw.startedAt === 'string' ? raw.startedAt : null,
     finishedAt: typeof raw.finishedAt === 'string' ? raw.finishedAt : null,
     lastError: typeof raw.lastError === 'string' ? raw.lastError : null,
@@ -852,6 +860,68 @@ function runShell(
   });
 }
 
+function isLeaseOwnerAlive(leaseOwner: string | null): boolean {
+  if (!leaseOwner) return false;
+  // Pre-S4 leases contain only the PID. New leases also identify the attempt.
+  const pid = Number(leaseOwner.split(':')[0]);
+  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function hasActiveRunLease(task: ScheduledTask, now: Date): boolean {
+  if (task.lastStatus !== 'running') return false;
+  if (!task.leaseExpiresAt) return false;
+  const expires = Date.parse(task.leaseExpiresAt);
+  if (!Number.isFinite(expires) || expires <= now.getTime()) return false;
+  return isLeaseOwnerAlive(task.leaseOwner);
+}
+
+/**
+ * S4.6 crash/retry: a persisted running task whose owner process exited or
+ * whose lease expired becomes failed and the missed occurrence is
+ * closed. Never automatically repeat an
+ * arbitrary shell command whose side effects are unknown.
+ */
+export function recoverInterruptedScheduledTaskRuns(now: Date = new Date()): string[] {
+  try {
+    return withTaskStoreLock(() => {
+      const tasks = loadTasks();
+      const recovered: string[] = [];
+      let changed = false;
+      for (const task of tasks) {
+        if (task.enabled && !task.nextRun) {
+          task.nextRun = getNextRun(task.cron, now, task.timezone).toISOString();
+          changed = true;
+        }
+        if (task.lastStatus !== 'running') continue;
+        if (hasActiveRunLease(task, now)) continue;
+        const ownerAlive = isLeaseOwnerAlive(task.leaseOwner);
+        task.lastStatus = 'failed';
+        task.lastError = ownerAlive
+          ? 'interrupted run: lease expired'
+          : 'interrupted run: owner process exited';
+        task.finishedAt = now.toISOString();
+        task.leaseOwner = null;
+        task.leaseExpiresAt = null;
+        // A crash cannot prove that the local backup runner did not publish.
+        // Preserve the next cron occurrence for every job, including backups.
+        recovered.push(task.id);
+        changed = true;
+      }
+      if (changed) saveTasks(tasks);
+      return recovered;
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('task store is locked')) return [];
+    throw error;
+  }
+}
+
 export function beginScheduledTaskRun(
   taskId: string,
   now: Date = new Date(),
@@ -862,11 +932,19 @@ export function beginScheduledTaskRun(
       const idx = tasks.findIndex((task) => task.id === taskId);
       if (idx === -1) return null;
       const task = tasks[idx];
-      const leaseExpires = task.leaseExpiresAt ? Date.parse(task.leaseExpiresAt) : 0;
-      if (task.lastStatus === 'running' && leaseExpires > now.getTime()) return null;
-
-      const scheduledFor = task.nextRun ?? now.toISOString();
-      if (task.lastScheduledFor === scheduledFor && task.lastStatus === 'success') return null;
+      // Another scheduler may have completed the due run since tick's snapshot.
+      if (!task.enabled || !task.nextRun || !(Date.parse(task.nextRun) <= now.getTime()))
+        return null;
+      const scheduledFor = task.nextRun;
+      if (
+        task.lastScheduledFor === scheduledFor &&
+        (task.lastStatus === 'success' || task.lastStatus === 'skipped')
+      ) {
+        task.nextRun = getNextRun(task.cron, now, task.timezone).toISOString();
+        saveTasks(tasks);
+        return null;
+      }
+      if (!isValidSchedulerTaskTransition(task.lastStatus, 'running')) return null;
 
       const nextRun = getNextRun(task.cron, now, task.timezone).toISOString();
       task.lastRun = now.toISOString();
@@ -875,7 +953,7 @@ export function beginScheduledTaskRun(
       task.lastError = null;
       task.lastStatus = 'running';
       task.lastScheduledFor = scheduledFor;
-      task.leaseOwner = `${process.pid}`;
+      task.leaseOwner = `${process.pid}:${randomUUID()}`;
       task.leaseExpiresAt = new Date(now.getTime() + 61 * 60 * 1000).toISOString();
       task.nextRun = nextRun;
       saveTasks(tasks);
@@ -887,26 +965,52 @@ export function beginScheduledTaskRun(
   }
 }
 
+export function ownsScheduledTaskRun(
+  taskId: string,
+  leaseOwner?: string,
+  scheduledFor?: string,
+): boolean {
+  if (!leaseOwner || !scheduledFor) return false;
+  const task = loadTasks().find((candidate) => candidate.id === taskId);
+  return (
+    !!task &&
+    task.leaseOwner === leaseOwner &&
+    task.lastScheduledFor === scheduledFor &&
+    hasActiveRunLease(task, new Date())
+  );
+}
+
 export async function completeScheduledTaskRun(
   taskId: string,
   taskName: string,
   nextRun: string,
   result: TaskResult,
+  leaseOwner: string | null,
 ): Promise<void> {
+  let applied = false;
+  const targetStatus = result.status ?? (result.success ? 'success' : 'failed');
   withTaskStoreLock(() => {
     const tasks = loadTasks();
     const idx = tasks.findIndex((task) => task.id === taskId);
     if (idx !== -1) {
-      tasks[idx].lastStatus = result.status ?? (result.success ? 'success' : 'failed');
+      // A completion from an attempt whose lease was already recovered must
+      // not overwrite the newer recovered/retried state.
+      if (!leaseOwner || tasks[idx].leaseOwner !== leaseOwner || result.taskId !== taskId) return;
+      if (!hasActiveRunLease(tasks[idx], new Date())) return;
+      if (!isValidSchedulerTaskTransition(tasks[idx].lastStatus, targetStatus)) return;
+      if (result.success !== (targetStatus === 'success' || targetStatus === 'skipped')) return;
+      tasks[idx].lastStatus = targetStatus;
       tasks[idx].lastError = result.error ?? (result.success ? null : result.output.slice(0, 500));
       tasks[idx].finishedAt = new Date().toISOString();
       tasks[idx].leaseOwner = null;
       tasks[idx].leaseExpiresAt = null;
       tasks[idx].runCount = (tasks[idx].runCount || 0) + 1;
-      tasks[idx].nextRun = nextRun;
+      // nextRun was persisted at claim. Do not undo a concurrent schedule edit.
       saveTasks(tasks);
+      applied = true;
     }
   });
+  if (!applied) return;
 
   try {
     await appendBlock('system', {
@@ -914,12 +1018,13 @@ export async function completeScheduledTaskRun(
       kind: 'scheduler_task',
       source: 'memphis-scheduler',
       schemaVersion: 1,
-      content: `Scheduled task "${taskName}" (${taskId}): ${result.success ? 'SUCCESS' : 'FAILED'}`,
-      tags: ['scheduler', 'task', result.success ? 'success' : 'failed'],
+      content: `Scheduled task "${taskName}" (${taskId}): ${targetStatus.toUpperCase()}`,
+      tags: ['scheduler', 'task', targetStatus],
       metadata: {
         taskId,
         taskName,
         success: result.success,
+        status: targetStatus,
         output: result.output.slice(0, 500),
         error: result.error,
         durationMs: result.durationMs,
@@ -1013,17 +1118,10 @@ export class MemphisScheduler {
     if (this.tickInFlight) return;
     this.tickInFlight = true;
     try {
-      const tasks = loadTasks().filter((t) => t.enabled);
       const now = new Date();
-      for (const task of tasks) {
-        if (!task.nextRun) {
-          task.nextRun = getNextRun(task.cron, now, task.timezone).toISOString();
-        }
-        const leaseExpired =
-          task.lastStatus === 'running' &&
-          task.leaseExpiresAt !== null &&
-          Date.parse(task.leaseExpiresAt) <= now.getTime();
-        if (now >= new Date(task.nextRun) || leaseExpired) {
+      recoverInterruptedScheduledTaskRuns(now);
+      for (const task of loadTasks()) {
+        if (task.enabled && task.nextRun && Date.parse(task.nextRun) <= now.getTime()) {
           await this.runTask(task);
         }
       }
@@ -1056,7 +1154,13 @@ export class MemphisScheduler {
     }
 
     const result = await executeCommand(prepared.task.command, { taskId: prepared.task.id });
-    await completeScheduledTaskRun(prepared.task.id, prepared.task.name, prepared.nextRun, result);
+    await completeScheduledTaskRun(
+      prepared.task.id,
+      prepared.task.name,
+      prepared.nextRun,
+      result,
+      prepared.task.leaseOwner,
+    );
   }
 
   private resolveExecutionTarget(): SchedulerExecutionTarget {
@@ -1087,6 +1191,8 @@ export class MemphisScheduler {
           nextRun,
           triggeredAt: task.lastRun ?? new Date().toISOString(),
           source: 'scheduler.tick',
+          scheduledFor: task.lastScheduledFor ?? undefined,
+          leaseOwner: task.leaseOwner ?? undefined,
         },
       });
       return true;

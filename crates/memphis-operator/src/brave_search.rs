@@ -248,13 +248,25 @@ pub fn parse_payload(payload: &Value) -> Vec<BraveSearchResult> {
 /// The refusal for a rejected request, identical in wording to the
 /// TypeScript arm.
 pub fn http_error(status: u16, body: &str) -> String {
+    // Keep diagnostics aligned with TypeScript without echoing upstream input.
     let hint = match status {
         401 => " (BRAVE_API_KEY rejected — check it)",
-        429 => " (rate limit hit — Brave free tier is 1 query/sec)",
+        429 => " (rate limit hit)",
+        422 => {
+            let detail = body.to_ascii_lowercase();
+            if detail.contains("subscription_token_invalid")
+                || (detail.contains("authentication")
+                    && detail.contains("invalid")
+                    && detail.contains("token"))
+            {
+                " (subscription token rejected — verify Brave configuration)"
+            } else {
+                ""
+            }
+        }
         _ => "",
     };
-    let head: String = body.chars().take(200).collect();
-    format!("Brave Search API error: HTTP {status}{hint} {head}")
+    format!("Brave Search API error: HTTP {status}{hint}")
 }
 
 /// The transport. Injectable so the contract test can drive the whole arm
@@ -494,7 +506,7 @@ mod tests {
         let output = search_with(&input, "BSAtest", &fetcher);
         assert_eq!(
             output.error.as_deref(),
-            Some("Brave Search API error: HTTP 401 (BRAVE_API_KEY rejected — check it) bad key")
+            Some("Brave Search API error: HTTP 401 (BRAVE_API_KEY rejected — check it)")
         );
     }
 }

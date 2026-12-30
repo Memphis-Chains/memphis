@@ -2,9 +2,33 @@ import { createHash } from 'node:crypto';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const { readVaultSecretByKey } = vi.hoisted(() => ({ readVaultSecretByKey: vi.fn() }));
+const { read } = vi.hoisted(() => ({ read: vi.fn() }));
 
-vi.mock('../../src/security/vault-boundary.js', () => ({ readVaultSecretByKey }));
+vi.mock('../../src/security/vault-boundary.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/security/vault-boundary.js')>();
+  return {
+    ...actual,
+    withVaultSecret: vi.fn((key: string, ctx: unknown, fn: (plaintext: string) => unknown) => {
+      const result = read(key, ctx) as {
+        found?: boolean;
+        plaintext?: string;
+        error?: string;
+        errorCode?: string;
+      };
+      if (!result.found) {
+        throw new actual.VaultSecretUnavailableError(
+          key,
+          'no vault entry found',
+          result.errorCode ?? 'VAULT_ENTRY_NOT_FOUND',
+        );
+      }
+      if (result.error) {
+        throw new actual.VaultSecretUnavailableError(key, result.error, result.errorCode);
+      }
+      return fn(result.plaintext ?? '');
+    }),
+  };
+});
 
 import { runMemphisMiniMaxH3 } from '../../src/mcp/tools/minimax-h3.js';
 
@@ -20,7 +44,7 @@ describe('runMemphisMiniMaxH3', () => {
       .fn()
       .mockResolvedValue(new Response(JSON.stringify({ task_id: 'h3-task-1' }), { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: 'video-payg-key' });
+    read.mockReturnValue({ found: true, plaintext: 'video-payg-key' });
 
     const output = await runMemphisMiniMaxH3(
       { action: 'create', prompt: 'A hummingbird flies through a sunlit forest.', duration: 5 },
@@ -51,7 +75,7 @@ describe('runMemphisMiniMaxH3', () => {
       ),
     );
     vi.stubGlobal('fetch', fetchMock);
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: 'video-payg-key' });
+    read.mockReturnValue({ found: true, plaintext: 'video-payg-key' });
 
     const output = await runMemphisMiniMaxH3(
       { action: 'query', task_id: 'h3-task-1' },
@@ -75,7 +99,7 @@ describe('runMemphisMiniMaxH3', () => {
   it.each([new Error(secret, { cause: new Error('nested-' + secret) }), secret])(
     'returns a fixed failure for an opaque network exception',
     async (error) => {
-      readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+      read.mockReturnValue({ found: true, plaintext: secret });
       vi.stubGlobal('fetch', vi.fn().mockRejectedValue(error));
       const result = await runMemphisMiniMaxH3({ action: 'query', task_id: 'task-1' }, env);
       expect(result).toEqual({ ok: false, action: 'query', error: 'MINIMAX_H3_REQUEST_FAILED' });
@@ -84,7 +108,7 @@ describe('runMemphisMiniMaxH3', () => {
   );
 
   it('keeps provider error bodies out of the tool result', async () => {
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: secret }), { status: 401 })),
@@ -95,7 +119,7 @@ describe('runMemphisMiniMaxH3', () => {
   });
 
   it('projects successful provider metadata without arbitrary nested data', async () => {
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -142,7 +166,7 @@ describe('runMemphisMiniMaxH3', () => {
     ['url', 'https://user:password@example.test/video.mp4'],
     ['url', 'javascript:alert(1)'],
   ])('rejects unsafe allowed metadata in %s', async (field, value) => {
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     const payload =
       field === 'url'
         ? { task_id: 'task-1', content: { url: value } }
@@ -153,14 +177,14 @@ describe('runMemphisMiniMaxH3', () => {
   });
 
   it('keeps abort exception details private', async () => {
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new DOMException(secret, 'AbortError')));
     const result = await runMemphisMiniMaxH3({ action: 'query', task_id: 'task-1' }, env);
     expect(result).toEqual({ ok: false, action: 'query', error: 'MINIMAX_H3_TIMEOUT' });
   });
 
   it('does not make a request without a dedicated video credential', async () => {
-    readVaultSecretByKey.mockReturnValue({ found: false });
+    read.mockReturnValue({ found: false });
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const result = await runMemphisMiniMaxH3(
@@ -176,7 +200,7 @@ describe('runMemphisMiniMaxH3', () => {
     '[{"task_id":"task-1"}]',
     '{"error":"synthetic-h3-private-credential-sentinel"',
   ])('does not expose an invalid JSON/root response', async (body) => {
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
     const result = await runMemphisMiniMaxH3({ action: 'query', task_id: 'task-1' }, env);
     expect(result).toEqual({ ok: false, action: 'query', error: 'MINIMAX_H3_INVALID_RESPONSE' });
@@ -184,7 +208,7 @@ describe('runMemphisMiniMaxH3', () => {
 
   it('aborts a pending request at the configured deadline without exception text', async () => {
     vi.useFakeTimers();
-    readVaultSecretByKey.mockReturnValue({ found: true, plaintext: secret });
+    read.mockReturnValue({ found: true, plaintext: secret });
     vi.stubGlobal(
       'fetch',
       vi

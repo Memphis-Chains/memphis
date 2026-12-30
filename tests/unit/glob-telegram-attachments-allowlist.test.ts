@@ -90,13 +90,16 @@ describe('memphis_glob — the read scope is the tier, not a directory allowlist
 
   it('excludes vault material from the fd invocation', () => {
     // The argument builder is a pure function, so this rule is tested even
-    // on a host where `fd` is not installed — which is the case here, and
-    // the reason the exclusion had no test at all.
+    // on a host where `fd` is not installed.
     const args = buildFdArgs('*', '/tmp/probe', 100);
-    expect(args).toContain('!.env');
-    expect(args).toContain('!.env.*');
-    expect(args).toContain('!vault-state.json');
-    expect(args).toContain('!vault-entries.json');
+    // fd negates with --exclude; `--glob '!x'` is parsed as a search path.
+    for (const name of ['.env', '.env.*', 'vault-state.json', 'vault-entries.json']) {
+      const index = args.indexOf(name);
+      expect(index).toBeGreaterThan(0);
+      expect(args[index - 1]).toBe('--exclude');
+    }
+    expect(args).not.toContain('!.env');
+    expect(args).not.toContain('!vault-state.json');
   });
 
   it('does not list a vault-material file inside a listed directory', () => {

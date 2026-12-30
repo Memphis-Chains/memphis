@@ -155,13 +155,13 @@ export async function runMemphisSelfDeployVerify(
   let pr: PrViewResult;
   try {
     pr = await fetchPrStatus(plan.prUrl, runCommand, projectRoot);
-  } catch (err) {
+  } catch {
     return {
       ok: false,
       plan_id: plan.id,
       status_after: plan.status,
       checks,
-      error: `gh pr view failed: ${err instanceof Error ? err.message : String(err)}`,
+      error: 'gh pr view failed',
     };
   }
   const mergedCheck: DeployVerifyCheck = {
@@ -183,12 +183,7 @@ export async function runMemphisSelfDeployVerify(
       // ref is and surface the result. Operator can re-run after
       // fixing network/credentials.
     }
-    const inMain = await gitContains(
-      pr.mergeCommit,
-      `origin/${base}`,
-      runCommand,
-      projectRoot,
-    );
+    const inMain = await gitContains(pr.mergeCommit, `origin/${base}`, runCommand, projectRoot);
     checks.push({
       name: 'merge_commit_in_origin_main',
       ok: inMain,
@@ -215,8 +210,8 @@ export async function runMemphisSelfDeployVerify(
       const mergedMs = new Date(pr.mergedAt).getTime();
       buildOk = Number.isFinite(buildMs) && buildMs >= mergedMs;
       buildDetail = `build mtime ${new Date(buildMs).toISOString()}, merged ${pr.mergedAt}`;
-    } catch (err) {
-      buildDetail = `cannot stat ${buildPath}: ${err instanceof Error ? err.message : String(err)}`;
+    } catch {
+      buildDetail = 'cannot stat build artifact';
     }
     checks.push({
       name: 'build_artifact_newer_than_merge',
