@@ -189,7 +189,12 @@ function fixture() {
   return { git, run, tip, main, remote, home, head, published };
 }
 
-describe('Tuesday priority report', () => {
+// The cron runs from a Linux systemd user unit and uses bash >= 4.2
+// (`[[ -v VAR ]]`), GNU `date -Idate` and `timeout`. The macOS runner has
+// bash 3.2 and BSD date, so the script cannot run there: measured
+// 2026-12-30 on cross-arch macos-latest, every test failed with
+// `conditional binary operator expected` / `date: illegal option -- d`.
+describe.skipIf(process.platform !== 'linux')('Tuesday priority report', () => {
   it('previews without a commit, PR, decision or delivery', () => {
     const f = fixture();
     const result = f.run('ok', '--dry-run');

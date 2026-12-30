@@ -174,7 +174,10 @@ describe('scripts/backup-to-usb.sh — resolves the CLI before calling it', () =
     expect(usbSource).toContain('&& verify_rc=0 || verify_rc=$?');
   });
 
-  it('survives a context with no USER set (set -u)', () => {
+  // backup-to-usb.sh uses bash >= 4.2 (`[[ -v VAR ]]`) and cannot be parsed
+  // by the macOS runner's bash 3.2 (measured 2026-12-30 on cross-arch
+  // macos-latest: `conditional binary operator expected`, rc=2).
+  it.skipIf(process.platform !== 'linux')('survives a context with no USER set (set -u)', () => {
     // `$USER` under `set -u` aborted the script with rc=1 and an unbound
     // variable error, before the mount probe could report its own code 2.
     //
