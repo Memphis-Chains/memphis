@@ -56,6 +56,8 @@ export interface ScheduledBackupState {
   lastErrorAt?: string;
   lastDrillAt?: string;
   lastDrillOk?: boolean;
+  lastCoverage?: Pick<BackupDrillResult, 'blocksChecked' | 'chainsChecked' | 'databasesChecked'>;
+  lastVerifiedFile?: string;
   lastDrillError?: string;
   totalSuccess: number;
   totalFailures: number;
@@ -105,6 +107,9 @@ const states = new Map<string, ScheduledBackupState>();
 function statePath(rawEnv: NodeJS.ProcessEnv): string {
   return join(getDataDir(rawEnv), 'state', 'scheduled-backup.json');
 }
+function allowStatusRead(rawEnv: NodeJS.ProcessEnv, host = process.env): boolean {
+  return !host.VITEST || Boolean(rawEnv.MEMPHIS_DATA_DIR);
+}
 function stateFor(rawEnv: NodeJS.ProcessEnv): ScheduledBackupState {
   const path = statePath(rawEnv);
   const cached = states.get(path);
@@ -116,7 +121,7 @@ function stateFor(rawEnv: NodeJS.ProcessEnv): ScheduledBackupState {
     totalDrills: 0,
   };
   // Unit tests without an explicit root must never inspect operator state.
-  if (!process.env.VITEST || rawEnv.MEMPHIS_DATA_DIR) {
+  if (allowStatusRead(rawEnv)) {
     try {
       const saved = JSON.parse(readFileSync(path, 'utf8'));
       if (saved.schemaVersion === 1 && typeof saved.state === 'object' && saved.state) {
@@ -130,9 +135,23 @@ function stateFor(rawEnv: NodeJS.ProcessEnv): ScheduledBackupState {
           'lastError',
           'lastErrorAt',
           'lastDrillAt',
+          'lastVerifiedFile',
           'lastDrillError',
         ] as const) {
           if (typeof saved.state[key] === 'string') state[key] = saved.state[key];
+        }
+        const counts = saved.state.lastCoverage;
+        if (
+          counts &&
+          [counts.blocksChecked, counts.chainsChecked, counts.databasesChecked].every(
+            (v) => Number.isSafeInteger(v) && v >= 0,
+          )
+        ) {
+          state.lastCoverage = {
+            blocksChecked: counts.blocksChecked,
+            chainsChecked: counts.chainsChecked,
+            databasesChecked: counts.databasesChecked,
+          };
         }
         if (typeof saved.state.lastDrillOk === 'boolean')
           state.lastDrillOk = saved.state.lastDrillOk;
@@ -147,7 +166,7 @@ function stateFor(rawEnv: NodeJS.ProcessEnv): ScheduledBackupState {
   return state;
 }
 function cronBackupEnabled(rawEnv: NodeJS.ProcessEnv): boolean {
-  if (process.env.VITEST && !rawEnv.MEMPHIS_DATA_DIR) return false;
+  if (!allowStatusRead(rawEnv)) return false;
   const path = join(getDataDir(rawEnv), 'config', 'scheduler', 'tasks.json');
   if (!existsSync(path)) return false;
   try {
@@ -235,6 +254,7 @@ export function startScheduledBackupLoop(
       await cleanBackups({
         keep: cleanOptions?.keep ?? readKeep(rawEnv),
         tag: 'scheduled',
+        retainFile: state.lastVerifiedFile,
       });
     });
 
@@ -290,6 +310,14 @@ export function startScheduledBackupLoop(
           const drillResult = await drillFn(result.backupPath);
           state.lastDrillAt = new Date().toISOString();
           state.lastDrillOk = true;
+          if (drillResult) {
+            state.lastVerifiedFile = result.file;
+            state.lastCoverage = {
+              blocksChecked: drillResult.blocksChecked,
+              chainsChecked: drillResult.chainsChecked,
+              databasesChecked: drillResult.databasesChecked,
+            };
+          }
           state.lastDrillError = undefined;
           state.totalDrills += 1;
           log.info(
@@ -371,7 +399,21 @@ export function startScheduledBackupLoop(
         try {
           const path = statePath(rawEnv);
           mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
-          writePrivateAtomicFile(path, JSON.stringify({ schemaVersion: 1, state }));
+          const lastMs = Date.parse(state.lastSuccessAt ?? '');
+          const ageMs =
+            Number.isFinite(lastMs) && lastMs <= Date.now() ? Date.now() - lastMs : null;
+          const threshold = readStaleThresholdMs(rawEnv, interval ?? DEFAULT_BACKUP_INTERVAL_MS);
+          const observation = {
+            state: backupObservation(
+              state,
+              ageMs,
+              ageMs !== null && threshold !== null && ageMs > threshold,
+            ),
+            source: 'scheduled-backup',
+            checkedAt: Date.now(),
+            validUntil: ageMs !== null && threshold !== null ? lastMs + threshold : null,
+          };
+          writePrivateAtomicFile(path, JSON.stringify({ schemaVersion: 1, state, observation }));
         } catch {
           state.lastError = 'Backup status could not be persisted';
           state.lastErrorAt = new Date().toISOString();
@@ -435,6 +477,24 @@ export function startScheduledBackupLoop(
   };
 }
 
+export function backupObservation(
+  backup: ScheduledBackupState,
+  ageMs: number | null,
+  stale: boolean,
+) {
+  if (backup.lastError) return 'failed';
+  if (!backup.enabled) return 'not-configured';
+  if (backup.lastDrillOk === false || stale) return 'degraded';
+  if (
+    ageMs === null ||
+    backup.lastDrillOk !== true ||
+    !backup.lastVerifiedFile ||
+    backup.lastVerifiedFile !== backup.lastSuccessFile
+  )
+    return 'unknown';
+  return 'healthy';
+}
+
 /** Snapshot for /status payloads. */
 export function getScheduledBackupState(rawEnv: NodeJS.ProcessEnv = process.env): {
   state: ScheduledBackupState;
@@ -442,16 +502,15 @@ export function getScheduledBackupState(rawEnv: NodeJS.ProcessEnv = process.env)
   isStale: boolean;
 } {
   const state = stateFor(rawEnv);
-  if (cronBackupEnabled(rawEnv)) state.enabled = true;
-  const ageMs = state.lastSuccessAt ? Date.now() - new Date(state.lastSuccessAt).getTime() : null;
+  const cron = cronBackupEnabled(rawEnv);
+  const last = Date.parse(state.lastSuccessAt ?? '');
+  const ageMs = Number.isFinite(last) && last <= Date.now() ? Date.now() - last : null;
+  const enabled = state.enabled || cron || readIntervalFromEnv(rawEnv) !== null;
   const intervalMs =
-    state.intervalMs ??
-    readIntervalFromEnv(rawEnv) ??
-    (cronBackupEnabled(rawEnv) ? DEFAULT_BACKUP_INTERVAL_MS : null);
+    state.intervalMs ?? readIntervalFromEnv(rawEnv) ?? (cron ? DEFAULT_BACKUP_INTERVAL_MS : null);
   const staleThreshold = readStaleThresholdMs(rawEnv, intervalMs);
-  const isStale =
-    state.enabled && ageMs !== null && staleThreshold !== null && ageMs > staleThreshold;
-  return { state: { ...state }, ageMs, isStale };
+  const isStale = enabled && ageMs !== null && staleThreshold !== null && ageMs > staleThreshold;
+  return { state: { ...state, enabled }, ageMs, isStale };
 }
 
 function readStaleThresholdMs(rawEnv: NodeJS.ProcessEnv, intervalMs: number | null): number | null {

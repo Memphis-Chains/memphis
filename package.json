@@ -23,6 +23,8 @@
     "scripts/backup-db-snapshot.mjs",
     "scripts/backup-manifest.mjs",
     "scripts/backup-tar.mjs",
+    "scripts/recovery-format.mjs",
+    "scripts/recovery-network.mjs",
     "scripts/public-chat-gateway.mjs",
     "sites/memphis-v5/chat/index.html",
     "sites/memphis-v5/chat/style.css",

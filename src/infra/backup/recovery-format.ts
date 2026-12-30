@@ -1,0 +1,31 @@
+// Single shared implementation for the CLI and the plain-Node backup runner.
+// Re-export every runtime export so drift fails the contract test instead of
+// silently producing two archive manifest shapes.
+export {
+  CREDENTIAL_PACKAGE_FORMAT,
+  LEGACY_CREDENTIAL_PACKAGE_FORMAT,
+  RECOVERY_COVERAGE,
+  RECOVERY_MANIFEST_FILENAME,
+  RECOVERY_SET_FORMAT,
+  STANDARD_ARCHIVE_FORMAT,
+  STANDARD_SOUL_POLICY_ARCHIVE_FORMAT,
+  buildCredentialPackageManifest,
+  buildStandardRecoveryManifest,
+  captureRecoveryWatermark,
+  compareRecoveryWatermarks,
+  isCredentialArchivePath,
+  parseCredentialPackageManifest,
+  parseRecoverySetManifest,
+  parseStandardRecoveryManifest,
+  type AuthenticatedCredentialPackageManifest,
+  type CredentialPackageAuthentication,
+  type LegacyCredentialPackageManifest,
+  type CredentialPackageFileEntry,
+  type CredentialPackageManifest,
+  type RecoveryCoverageItem,
+  type RecoveryDatabaseSummary,
+  type RecoveryIdentity,
+  type RecoverySetManifest,
+  type RecoveryWatermark,
+  type StandardRecoveryManifest,
+} from '../../../scripts/recovery-format.mjs';
