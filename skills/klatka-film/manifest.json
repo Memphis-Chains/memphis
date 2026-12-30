@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "klatka-film",
+  "name": "Klatka Film",
+  "description": "Make a 1080p24 film from code: every frame is a moderngl/EGL shader scene on the GPU, the sound design is synthesized in numpy/scipy (no samples), one `book` table drives subtitles, on-screen text and the SRT, ffmpeg masters it and a two-pass x264 variant goes under 100 MB for Google Drive.",
+  "tags": [
+    "video",
+    "film",
+    "moderngl",
+    "glsl",
+    "scipy",
+    "ffmpeg",
+    "subtitles"
+  ],
+  "tools": [
+    "memphis_exec",
+    "memphis_code_read",
+    "memphis_decide"
+  ],
+  "workflow": [
+    "WORKDIR: mktemp -d ~/Videos/Memphis/Klatka.XXXXXXXX; project/, render/, sound/, review/; venv with --system-site-packages + pip install moderngl scipy.",
+    "VISUAL: project/visual.py — EGL standalone context, quad shaders (sky, blur, finish), meshes/lines/dots, PIL ink layers, book=[(t_in,t_out,ink,srt)]; `visual.py all` writes the SRT and streams raw RGB frames to stdout.",
+    "RENDER: visual.py all | ffmpeg rawvideo 1920x1080 24fps rgb24 -> libx264 crf 16.4 veryfast; 720p from film.mp4 via scale=1280:720 crf 20 maxrate 6200k.",
+    "SOUND: project/sonic.py — rod/hum/swish/beam/push/keypress/bed synthesis + oaconvolve reverb, writes sound/architecture.wav 48k stereo.",
+    "MASTER: master.sh muxes video+audio+srt (mov_text, -af volume=-1.6dB, -t 84); cover.py renders the poster via render(t).",
+    "DRIVE: two-pass libx264 -preset fast -b:v 9150k, audio and subs copied -> Memphis-<Tytuł>-1080p-Drive.mp4 < 100 MB.",
+    "GATES: ffprobe streams; ffmpeg -v error -xerror -i file -f null - must print 0 lines; streamhash audio+subs equal between sources; loudness volumedetect; review frames via visual.py <times>."
+  ],
+  "promptHints": [
+    "One table `book` owns time: if you change the timings, change the `t < …` blocks in render(t) to match.",
+    "Text never moves: ink layers enter with eased alpha and a short shift in the finish shader; camera motion lives in the shader.",
+    "System python3 has numpy+PIL but no scipy and no moderngl — use the tools/ venv.",
+    "EGL works without X on the GTX 960; libEGL DRI3 warnings in the log are harmless.",
+    "ffprobe and a preview will happily play a broken H.264 file — always run the full decode gate (`-v error -xerror -f null -`).",
+    "-t 84 in master.sh — keep it equal to the film length or the subtitles outlive the video.",
+    "counts frozen into the film (blocks, version) are measured on render day — do not reuse yesterday's numbers."
+  ],
+  "examples": [
+    {
+      "prompt": "z filmu jaki zrobil, chce zebys sobie napisal skill. zobacz jak go zrobil i przekuj to w skilla",
+      "outcome": "klatka-film: the Dalej. pipeline (moderngl EGL, sonic.py, book, master, Drive 2-pass) turned into a skill; a sequel film Jutro. rendered with it."
+    }
+  ],
+  "notes": [
+    "v1.0 2026-12-30: created from the making of 'Dalej.' (84 s, 1920x1080, 24 fps, 2016 frames, ~140 s render on GTX 960)."
+  ]
+}
