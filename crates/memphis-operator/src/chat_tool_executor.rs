@@ -1306,14 +1306,19 @@ fn execute_native_tool_inner(
             // writes happen later in the local Node CLI, never in the model.
             let digest = sha256_hex(canonical.payload.as_bytes());
             let db = crate::chat_session::open_sqlite_rw(&runtime.config.database_path)?;
-            db.execute_batch("CREATE TABLE IF NOT EXISTS evolve_requests (id TEXT PRIMARY KEY, root TEXT NOT NULL, payload TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','preparing','prepared','failed')), created_at TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, session_id TEXT)")
+            // The status vocabulary mirrors `EVOLVE_REQUEST_SCHEMA`
+            // (src/infra/runtime/evolve-request.ts): the two closing states
+            // exist so a handled request leaves the queue by itself.
+            db.execute_batch("CREATE TABLE IF NOT EXISTS evolve_requests (id TEXT PRIMARY KEY, root TEXT NOT NULL, payload TEXT NOT NULL, digest TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','preparing','prepared','failed','expired','superseded')), created_at TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, session_id TEXT, note TEXT)")
                 .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
             let id: String = db
                 .query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))
                 .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
             let now = Utc::now();
+            // Column list, not bare VALUES: the ledger gains closing columns
+            // (note) the native arm never writes.
             db.execute(
-                "INSERT INTO evolve_requests VALUES (?,?,?,?,?,?,?,?)",
+                "INSERT INTO evolve_requests (id, root, payload, digest, status, created_at, expires_at_ms, session_id) VALUES (?,?,?,?,?,?,?,?)",
                 rusqlite::params![
                     id,
                     root.to_string_lossy().as_ref(),
