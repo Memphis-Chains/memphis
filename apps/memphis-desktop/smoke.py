@@ -82,6 +82,99 @@ def run_window():
             proc.wait(timeout=8)
 
 
+def mission_window():
+    """Two Tauri launches, a persisted draft and a single operator turn in Xvfb."""
+    if os.environ.get("MEMPHIS_DESKTOP_XVFB_TEST") != "1":
+        raise RuntimeError("Run through smoke.py with Xvfb")
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, Gtk
+
+    db = Path.home() / ".local/share/memphis-desktop/workspace-v1.sqlite3"
+    transcript = Path(os.environ["MEMPHIS_DATA_DIR"]) / "memphis.db"
+
+    def cmd(*args):
+        return sp.check_output(["xdotool", *args], text=True, timeout=20).strip()
+
+    def key(name):
+        cmd("key", "--clearmodifiers", name)
+        time.sleep(0.35)
+
+    def text(value):
+        cmd("type", "--delay", "28", value)
+
+    def wait(check, why):
+        for _ in range(75):
+            try:
+                if check():
+                    return
+            except (sqlite3.Error, IndexError, TypeError):
+                pass
+            time.sleep(0.2)
+        raise RuntimeError(why)
+
+    def query(file, sql):
+        with sqlite3.connect(file.as_uri() + "?mode=ro", uri=True) as conn:
+            return conn.execute(sql).fetchone()[0]
+
+    def board():
+        return json.loads(query(db, "SELECT content FROM boards"))
+
+    def start():
+        proc = sp.Popen(LAUNCH)
+        try:
+            window = cmd("search", "--sync", "--onlyvisible", "--name", "^Memphis$").splitlines()[0]
+            cmd("windowfocus", "--sync", window)
+            wait(db.exists, "Missing desktop database")
+            time.sleep(2)
+            return proc
+        except BaseException:
+            stop(proc)
+            raise
+
+    def stop(proc):
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=8)
+
+    draft = "Local draft 789"
+    proc = start()
+    try:
+        text(draft)
+        wait(lambda: query(db, "SELECT draft FROM notes WHERE session=''") == draft,
+             "Draft not saved")
+    finally:
+        stop(proc)
+    proc = start()
+    try:
+        key("ctrl+a")
+        assert Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY).wait_for_text() == draft, "Draft not restored"
+        key("alt+d")
+        time.sleep(1.5)
+        key("ctrl+shift+p")
+        text("Memphis fixture")
+        key("ctrl+Return")
+        wait(lambda: len(board()["projects"]) == 1, "Project missing")
+        key("ctrl+shift+n")
+        text("Check this synthetic assignment")
+        key("ctrl+Return")
+        wait(lambda: board()["tasks"][0]["status"] == "queued", "Task missing")
+        key("ctrl+Return")
+        time.sleep(0.6)
+        assert board()["tasks"][0]["status"] == "queued", "Preview ran the task"
+        key("Tab")
+        key("Return")
+        wait(lambda: board()["tasks"][0]["status"] == "review", "No result for review")
+        assert query(transcript, "SELECT count(*) FROM operator_chat_messages WHERE role='user'") == 1
+        assert query(transcript, "SELECT count(*) FROM operator_chat_messages WHERE role='assistant' AND provider='local-fallback'") == 1
+        assert query(transcript, "SELECT session_id FROM operator_chat_messages WHERE role='assistant'") == board()["tasks"][0]["session"]
+        assert query(db, "SELECT draft FROM notes WHERE session=''") == draft
+        print("OK — Mission Control, restored draft, explicit dispatch, one answer for review")
+    finally:
+        stop(proc)
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="memphis-desktop-") as directory:
         root = Path(directory)
@@ -129,8 +222,9 @@ def main():
         try:
             sp.run(["xvfb-run", "-a", "-s", "-screen 0 1366x920x24", "dbus-run-session", "--",
                     sys.executable, str(Path(__file__).resolve()), "--window",
-                    *(["--installed"] if INSTALLED else [])],
-                   env={**env, "MEMPHIS_DESKTOP_XVFB_TEST": "1"}, cwd=root, check=True, timeout=85)
+                    *(["--installed"] if INSTALLED else []),
+                    *(["--mission"] if "--mission" in sys.argv else [])],
+                   env={**env, "MEMPHIS_DESKTOP_XVFB_TEST": "1"}, cwd=root, check=True, timeout=150 if "--mission" in sys.argv else 85)
         finally:
             # D-Bus may exit slightly before its GVFS and document portal mounts.
             # Do not let TemporaryDirectory traverse them while they disconnect.
@@ -145,6 +239,9 @@ def main():
 
 if __name__ == "__main__":
     if "--window" in sys.argv:
-        run_window()
+        if "--mission" in sys.argv:
+            mission_window()
+        else:
+            run_window()
     else:
         main()

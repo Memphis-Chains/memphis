@@ -12,22 +12,43 @@ Po instalacji wybierz **Memphis** w menu aplikacji lub wpisz `memphis-desktop`. 
 2. Jeśli silnik udostępnia poziomy rozumowania dla wybranego modelu, drugi przycisk zmienia poziom dla kolejnych wiadomości w tym oknie. Dla DeepSeek V4.1 Flash przez MiniMax są to `none`, `low`, `medium`, `high`, `xhigh` i `max`.
 3. Naciśnij Enter, żeby wysłać wiadomość. Shift+Enter wstawia nową linię. Esc lub kwadrat w polu wiadomości zgłasza żądanie zatrzymania. Zależnie od dostawcy silnik może poczekać na kolejny fragment odpowiedzi. Przed zamknięciem okna trzeba zakończyć aktywną turę.
 
-| Skrót                      | Działanie                                                                 |
-| -------------------------- | ------------------------------------------------------------------------- |
-| Ctrl+N                     | Nowa rozmowa                                                              |
-| Ctrl+K                     | Wszystkie sesje i filtr według identyfikatora lub tytułu z tego okna      |
-| Ctrl+M                     | Pamięć, wyszukiwanie dokładne i semantyczne                               |
-| Ctrl+P                     | Centrum funkcji i wyszukiwanie we wszystkich interfejsach                 |
-| Alt+S                      | Stan i zadania                                                            |
-| Alt+R                      | Odzyskiwanie rozmów                                                       |
-| Alt+T, Alt+E, Alt+F        | Narzędzia, terminal, pliki i media                                        |
-| Alt+P, Alt+V, Alt+O, Alt+U | Dostawcy, Vault, propozycje zmian i ustawienia                            |
-| Alt+A, Alt+W               | Agora i Agora Worker, oba moduły w planie                                 |
-| Esc                        | Powrót do rozmowy, zamknięcie okna dialogowego lub zatrzymanie odpowiedzi |
-| Ctrl+B                     | Panel boczny                                                              |
-| Ctrl+/                     | Lista skrótów                                                             |
+| Skrót                      | Działanie                                                                           |
+| -------------------------- | ----------------------------------------------------------------------------------- |
+| Ctrl+N                     | Nowa rozmowa                                                                        |
+| Ctrl+K                     | Wszystkie sesje i filtr według identyfikatora lub zapamiętanego tytułu              |
+| Ctrl+M                     | Pamięć, wyszukiwanie dokładne i semantyczne                                         |
+| Ctrl+P                     | Centrum funkcji i wyszukiwanie we wszystkich interfejsach                           |
+| Alt+D                      | Mission Control                                                                     |
+| Ctrl+Shift+P, Ctrl+Shift+N | W Mission Control otwórz formularz projektu lub zadania                             |
+| Ctrl+Enter                 | W formularzu zapisz lokalnie. Na tablicy otwórz podgląd pierwszego gotowego zadania |
+| Alt+S                      | Stan i zadania                                                                      |
+| Alt+R                      | Odzyskiwanie rozmów                                                                 |
+| Alt+T, Alt+E, Alt+F        | Narzędzia, terminal, pliki i media                                                  |
+| Alt+P, Alt+V, Alt+O, Alt+U | Dostawcy, Vault, propozycje zmian i ustawienia                                      |
+| Alt+A, Alt+W               | Agora i Agora Worker, oba moduły w planie                                           |
+| Esc                        | Powrót do rozmowy, zamknięcie okna dialogowego lub zatrzymanie odpowiedzi           |
+| Ctrl+B                     | Panel boczny                                                                        |
+| Ctrl+/                     | Lista skrótów                                                                       |
 
-Panel boczny pokazuje 20 ostatnich sesji. **Ctrl+K** przeszukuje identyfikatory całej historii i tytuły poznane w tym oknie. Przycisk **Pokaż kolejne rozmowy** pobiera następną stronę po 40 sesji. Po otwarciu rozmowy widać do 100 ostatnich wiadomości użytkownika i asystenta. U góry dłuższej rozmowy wybierz **Wczytaj wcześniejsze wiadomości**. Dodatkowe wpisy pojawiają się nad bieżącym miejscem czytania. Historia korzysta wyłącznie z treści przeznaczonej do wyświetlenia. Nazwy na podstawie treści i niewysłane szkice pozostają w pamięci otwartego okna. Po ponownym uruchomieniu sesje desktopowe mają oznaczenie czasowe do chwili wczytania rozmowy.
+Panel boczny pokazuje 20 ostatnich sesji. **Ctrl+K** przeszukuje identyfikatory całej historii i lokalne tytuły. Przycisk **Pokaż kolejne rozmowy** pobiera następną stronę po 40 sesji. Po otwarciu rozmowy widać do 100 ostatnich wiadomości użytkownika i asystenta. U góry dłuższej rozmowy wybierz **Wczytaj wcześniejsze wiadomości**. Dodatkowe wpisy pojawiają się nad bieżącym miejscem czytania. Historia korzysta wyłącznie z treści przeznaczonej do wyświetlenia. Po pierwszym wysłaniu aplikacja zapamiętuje tytuł na podstawie początku wiadomości. Użyj przycisku **Zmień tytuł**, aby nadać własną nazwę lub przypiąć rozmowę do projektu.
+
+## Mission Control
+
+![Tablica projektu z przykładowymi danymi w WebKicie](./mission-control.png)
+
+**Alt+D** otwiera widok projektów. U góry znajdziesz ostatnią ocenę kopii, liczbę tur do przejrzenia, propozycje zmian i poziom narzędzi. Kliknij kartę, żeby przejść do odpowiedniego panelu. Odświeżenie ponownie odczytuje dane. Brak wyniku kontroli kopii nie pozwala ocenić stanu archiwum.
+
+1. Wybierz **Utwórz projekt**. Podaj nazwę, cel i opcjonalnie plan tokenów. Licznik sumuje znane, zmierzone wartości. Plan pomaga śledzić wykorzystanie i nie wstrzymuje wywołań.
+2. Dodaj zadanie, wpisz polecenie i wybierz wykonawcę. Możesz określić poziom rozumowania, priorytet oraz jedno poprzedzające zadanie tego projektu. **Dodaj do kolejki** zapisuje dane lokalnie. Użyj **Sprawdź dostępne modele**, aby wykryć dodatkowych dostawców.
+3. Na tablicy wybierz **Uruchom**. Sprawdź treść, model i poziom narzędzi. Dopiero **Uruchom w Memphis** przekazuje polecenie do silnika. Każde zadanie otrzymuje własną sesję. Silnik stosuje zwykłą konfigurację, politykę narzędzi i kontekst rozmowy. Projekt sam nie dodaje do polecenia żadnych załączników ani wyników wcześniejszych zadań.
+4. Wybierz **Rozmowa**, żeby zobaczyć odpowiedź. **Przyjmij** pozwala osobno uruchomić zadania zależne. Przerwanie lub niepewny wynik wymaga przeglądu. Zamknięcie wpisu w tablicy nie odwraca operacji. Po awarii sprawdź sesję i panel odzyskiwania. Aplikacja nie powtarza zadania automatycznie.
+5. **Wykonawcy** grupują zlecenia według modelu i poziomu rozumowania. **Wyniki** pokazują rozmowy i odnośniki przypięte z podglądu pliku lub menu tytułu rozmowy. Dostęp do plików wymaga Tier 2. **Źródła** zawierają identyfikatory z wyszukiwarki pamięci. Przypięcie wpisu nie dowodzi jego poprawności. **Historia** filtruje ostatnich 250 zdarzeń tablicy według projektu.
+
+### Dane lokalne i szkice
+
+Polecenia zadań, odnośniki, tytuły i szkice są zapisywane lokalnie w `$XDG_DATA_HOME/memphis-desktop/workspace-v1.sqlite3` (domyślnie `~/.local/share/memphis-desktop/`). Plik ma tryb `0600` i nie ma osobnego szyfrowania. Nie wpisuj do niego sekretów. Widok jest rozdzielony według ścieżki bazy silnika. Projekty organizują pracę w obrębie tego samego profilu i nie są granicą uprawnień. Odpowiedzi przechowuje silnik w swojej historii. Kopia samego katalogu danych silnika może nie obejmować pliku obszaru pracy.
+
+Otwórz **Szkice profilu**, aby wrócić do przerwanej wiadomości. Nowa rozmowa ma jeden wspólny szkic do chwili pierwszego wysłania. Aby usunąć szkic, wyczyść pole i poczekaj na zapis. Po komunikacie o konflikcie skopiuj swój tekst przed zamknięciem okna. Starsza rewizja nie nadpisze nowszej. Jeśli inne okno zmieniło listę zadań, użyj odświeżania przed kolejną zmianą.
 
 ## Centrum funkcji i praca operatora
 
@@ -36,7 +57,7 @@ Panel boczny pokazuje 20 ostatnich sesji. **Ctrl+K** przeszukuje identyfikatory 
 - **Ctrl+P** otwiera widoki. Wpisz np. `kopie`, `backup`, `/status` albo `memphis_chain_verify`. Wybierz zakładkę, aby zawęzić wyniki. Enter otwiera pierwszą pozycję. Wyszukiwanie działa także bez polskich znaków.
 - **Narzędzia** udostępniają formularze z opisów silnika oraz edycję JSON. Do wykonania potrzebne jest jawne kliknięcie **Uruchom** i zgoda silnika. Katalog zawiera również pozycje dostępne przez MCP, bramę, CLI i TUI. Opisy pokazują właściwy interfejs i dostępną składnię. Część nazw z rejestru CLI nie ma osobnego opisu w pomocy.
 - **Stan i zadania** pokazuje ostatnią kontrolę kopii, liczbę zadań, indeksy pamięci, aktywność i konfigurację Matrix oraz Telegrama. Odświeżenie czyta lokalne dane. Konfiguracja kanału nie dowodzi dostępności sieci.
-- **Odzyskiwanie rozmów** czyta rejestr tur tylko do odczytu. Pokazuje do 100 pozycji, zaczynając od tych wymagających oceny, oraz oddzielny licznik niepowiązanych operacji. Pozycja oznaczona jako trwająca wymaga sprawdzenia, czy proces zakończył pracę. Nie ponawiaj działania w ciemno. Do oceny użyj `memphis recovery list` lub `/recovery` w TUI. Aplikacja nie zatwierdza wpisów i nie odtwarza wywołań.
+- **Odzyskiwanie rozmów** czyta rejestr tur tylko do odczytu. Pokazuje do 100 pozycji, zaczynając od tych wymagających oceny, oraz oddzielny licznik niepowiązanych operacji. Pozycja oznaczona jako trwająca wymaga sprawdzenia, czy proces zakończył pracę. Nie ponawiaj działania w ciemno. Wybierz **Oceń turę**, aby zobaczyć nazwy narzędzi i identyfikatory nierozstrzygniętych wywołań. **Przejdź do terminala** wymaga Tier 2, ponownie sprawdza widoczną turę i uruchamia lokalny terminal XFCE z poleceniem potwierdzenia tylko tej tury. Ostateczne uwierzytelnienie odbywa się w CLI. Odśwież widok po zakończeniu. W razie braku XFCE lub dla starszych wpisów użyj `memphis recovery list` albo `/recovery` w TUI. Nie ma zbiorczego potwierdzenia wszystkich tur ani wymuszenia operacji w toku.
 - **Pamięć** zawiera skróty do dziennika, decyzji, zdarzeń i profilu. Przycisk **Kontekst** pod nową odpowiedzią pozwala sprawdzić dostępne statystyki tokenów i szacunki dla ostatniego żądania.
 - **Agora** i **Agora Worker** mają osobne ekrany dostępne też z centrum. Nie łączą się z repozytoriami, procesami ani bazami tych modułów. Polecenia `memphis worker` dotyczą istniejącej kolejki Memphis.
 
@@ -73,6 +94,7 @@ python3 -I -B apps/memphis-desktop/test-writer-admission.py -v
 npm run desktop:smoke
 npm run desktop:install
 npm run desktop:smoke -- --installed
+python3 -B apps/memphis-desktop/smoke.py --installed --mission
 memphis-desktop --check-only
 ```
 
@@ -98,7 +120,7 @@ Do testów program tworzy oddzielny profil tymczasowy.
 
 ## Granice działania
 
-- W **Ustawieniach** wybierasz maksymalny poziom od Tier 0 do Tier 2. Domyślna wartość to Tier 2. Wybór trafia do `~/.local/share/memphis-desktop/policy-tier`. Ostateczną decyzję dla każdego wywołania podejmuje silnik. Zmiana poziomu i uruchamianie narzędzi z formularza są blokowane podczas generowania odpowiedzi.
+- W **Ustawieniach** wybierasz maksymalny poziom od Tier 0 do Tier 2. Nowy profil bez pliku ustawień zaczyna od Tier 2. Uszkodzone lub niedostępne ustawienie przy starcie oznacza Tier 0 i ostrzeżenie. Błąd zapisu blokuje podniesienie poziomu. Obniżenie działa wtedy tylko w bieżącym procesie. Wybór trafia do `~/.local/share/memphis-desktop/policy-tier`. Ostateczną decyzję dla każdego wywołania podejmuje silnik. Zmiana poziomu i uruchamianie narzędzi z formularza są blokowane podczas generowania odpowiedzi.
 - Obniżenie poziomu unieważnia oczekujące w tym procesie wywołania z formularzy i żądania wyświetlenia zawartości katalogu. Ponowne podniesienie poziomu nie przywróci im zgody. Już rozpoczęta operacja może się zakończyć. Podwyższenie poziomu nie rozszerza uprawnień wcześniejszego żądania.
 - Natywne formularze korzystają z `memphis_operator::run_native_tool`. Dostępność może zależeć od konfiguracji i bieżącej polityki. Katalog funkcji nie przyznaje uprawnień.
 - **Pliki i media** przeglądają dysk i pokazują obrazy, wideo, dźwięk i tekst przez protokół `memphis-media://localhost/…` z obsługą `Range` (przewijanie wideo). Ścieżki przechodzą przez te same reguły co `memphis_code_read`: Tier 2, materiał vaulta zablokowany.

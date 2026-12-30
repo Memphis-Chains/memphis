@@ -1,0 +1,323 @@
+#missionView {
+  max-width: 1220px;
+  margin: 0 auto;
+  width: 100%;
+  padding: clamp(20px, 3vw, 42px);
+}
+#missionView h1 {
+  font-size: clamp(26px, 3vw, 35px);
+  letter-spacing: -0.03em;
+}
+#missionView small,
+#mc-fresh,
+.mc-form small {
+  color: var(--dim);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.mc-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.mc-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 22px 0 30px;
+}
+.mc-stat {
+  position: relative;
+  display: grid;
+  justify-content: stretch;
+  gap: 10px;
+  padding: 17px;
+  text-align: left;
+  border: 1px solid var(--border);
+  background: linear-gradient(125deg, #202331, #191b26);
+  border-radius: 16px;
+}
+.mc-stat > span {
+  font-size: 13px;
+  color: var(--dim);
+}
+.mc-stat strong {
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.mc-stat i {
+  position: absolute;
+  top: 15px;
+  right: 10px;
+  color: var(--accent);
+  opacity: 0.8;
+}
+.mc-stat:first-child {
+  background: linear-gradient(130deg, #23243c, #1c1e30);
+  border-color: #39365b;
+}
+.mc-stat:hover {
+  border-color: var(--accent);
+}
+.mc-projects {
+  border-top: 1px solid var(--border);
+  padding-top: 20px;
+}
+.mc-projects select {
+  margin-right: auto;
+  max-width: min(100%, 360px);
+  flex: 1;
+  min-width: 120px;
+  font-size: 18px;
+  font-weight: 650;
+}
+#mc-goal {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 12px 0 4px;
+}
+#mc-goal:empty,
+#mc-budget:empty {
+  display: none;
+}
+.mc-tabs {
+  gap: 4px;
+  padding: 18px 0 15px;
+}
+.mc-tabs button {
+  font-size: 14px;
+  color: var(--dim);
+  padding: 8px 11px;
+}
+.mc-tabs .mc-selected,
+#missionView .mc-go {
+  color: #c3b9ff;
+  background: var(--accent-bg);
+}
+.mc-content {
+  display: grid;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.mc-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.mc-col {
+  background: #151720;
+  border-radius: 16px;
+  min-width: 0;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+.mc-col h3 {
+  margin: 4px;
+  color: #d9dbef;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.mc-col h3:before {
+  content: '';
+  background: #8aa8ff;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.mc-col.active h3:before {
+  background: #c09efa;
+}
+.mc-col.done h3:before {
+  background: var(--green);
+}
+.mc-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--card);
+  border-radius: 11px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.mc-card > * {
+  max-width: 100%;
+  line-height: 1.5;
+}
+.mc-card .mc-row {
+  gap: 4px;
+}
+.mc-card button,
+.mc-pin {
+  font-size: 13px;
+  color: var(--dim);
+  padding: 6px 8px;
+  gap: 5px;
+}
+.mc-card button svg {
+  height: 14px;
+  width: 14px;
+}
+.mc-prompt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: pre-wrap;
+}
+.mc-tag {
+  font-size: 12px;
+  border-radius: 6px;
+  padding: 3px 6px;
+  background: #282c43;
+  color: #b6c6ff;
+}
+.mc-tag.done {
+  background: #17332f;
+  color: var(--green);
+}
+.mc-tag.review,
+.mc-tag.running {
+  color: #d5c6ff;
+  background: #382e54;
+}
+.mc-tag.check,
+.mc-warning,
+#missionView .mc-priority {
+  color: #ffd096;
+}
+.mc-empty {
+  font-size: 14px;
+  padding: 12px;
+  border: 1px dashed #383b50;
+  border-radius: 10px;
+  margin: 0 !important;
+}
+.mc-event {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.mc-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--dim);
+  font-size: 14px;
+  margin: 10px 0;
+}
+.mc-field:has(input[type='checkbox']) {
+  flex-direction: row;
+  align-items: center;
+}
+.mc-field input:not([type='checkbox']),
+.mc-field select,
+.mc-field textarea,
+.mc-projects select {
+  border-radius: 9px;
+  border: 1px solid #41435b;
+  background: var(--bg);
+  color: var(--text);
+  padding: 11px;
+  min-width: 0;
+}
+#options .mc-field input {
+  margin: 0;
+}
+.mc-field textarea {
+  resize: vertical;
+  min-height: 84px;
+  font: inherit;
+}
+.mc-form {
+  margin: 0 6px 15px;
+}
+.mc-detail {
+  margin: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-size: 14px;
+}
+.mc-field :focus-visible,
+.mc-projects select:focus-visible {
+  outline: 2px solid var(--accent);
+}
+#draft-state {
+  color: var(--dim);
+  font-size: 12px;
+}
+#draft-state.mc-warning {
+  color: #ffc984;
+}
+#title-edit {
+  font-size: 13px;
+  color: var(--dim);
+  padding: 6px;
+}
+#nav-mission {
+  color: #b6aaff;
+}
+#missionView .mc-link {
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1070px) {
+  .mc-columns {
+    grid-template-columns: 1fr;
+  }
+  .mc-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 830px) {
+  #missionView {
+    padding: 18px;
+  }
+  .mc-projects select {
+    flex-basis: 100%;
+  }
+  .mc-stat {
+    padding: 12px;
+  }
+  .mc-stat i {
+    display: none;
+  }
+  #title-edit {
+    font-size: 12px;
+  }
+}
+#options .mc-field input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+#options .mc-field select {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+}
+#options .mc-field:has(input[type='checkbox']) {
+  gap: 12px;
+}
+#options .mc-form {
+  min-width: 0;
+  max-width: 100%;
+}
+#options .mc-form small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.mc-stat > span {
+  padding-right: 13px;
+}

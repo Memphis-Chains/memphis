@@ -1,10 +1,11 @@
-/* global button, dialog, icon, invoke, node, state, areas, displayArea */
+/* global button, dialog, icon, invoke, node, state, areas, displayArea, mission */
 /* exported showUsage, createWorkspace, desktopViews, toolTitles */
 'use strict';
 
 // The catalog describes where a feature lives. Only tools returned by
 // native_tool_catalog can open a form in this window.
 const desktopViews = {
+  mission: ['Mission Control', 'grid', 'Projekty, agenci, zadania, wyniki, historia i szkice'],
   chat: ['Rozmowa', 'chat', 'Sesje, modele i poziomy rozumowania'],
   memory: ['Pamięć', 'layers', 'Szukaj w indeksach i łańcuchach'],
   tools: ['Narzędzia', 'plan', 'Dziennik, decyzje, kod i działania'],
@@ -358,6 +359,7 @@ function createWorkspace(page, backButton, openTool) {
   const help = node('div', 'quick-actions');
   help.append(
     button('Stan i zadania', 'activity', () => show('operations')),
+    button('Odśwież listę', 'refresh', () => loadRecovery()),
     button('Polecenia CLI', 'terminal', () => find('memphis recovery', 'cli')),
     button('Polecenia TUI', 'keyboard', () => find('/recovery', 'tui')),
   );
@@ -418,6 +420,8 @@ function createWorkspace(page, backButton, openTool) {
         row.append(node('strong', '', states[turn.status]), node('span', '', detail));
         if (needsReview) row.append(node('small', 'badge', 'Do sprawdzenia'));
         if (turn.id) row.append(node('code', '', turn.id));
+        if (needsReview && turn.id)
+          row.append(button('Oceń turę', 'right', () => mission.review(turn.id)));
         pending.append(row);
       }
     } catch {

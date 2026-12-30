@@ -16,7 +16,7 @@ Durable runtime actions are written to operator-owned chains. Secrets are encryp
 
 **Current version: `v1.15.0`** (matches `package.json`) | **Status: operator-supervised runtime** — native Rust cockpit, chain-backed memory, encrypted vault, local and cloud provider routing, MCP/HTTP/Telegram surfaces, Kartograf ONNX inference, and composable skills. See [`CHANGELOG.md`](./CHANGELOG.md) for release details and [`docs/dev/v1.10.0-deferred-work.md`](./docs/dev/v1.10.0-deferred-work.md) for the previous release's explicit deferrals.
 
-[Memphis Desktop for Linux](./apps/memphis-desktop/README.md) uses the native operator for chat, conversation history and local memory search. Build it from this checkout with `npm run desktop:build` and install the launcher with `npm run desktop:install`.
+[Memphis Desktop for Linux](./apps/memphis-desktop/README.md) uses the native operator for chat, conversation history, memory search and tool forms. Press **Ctrl+P** to find features across Desktop, CLI, TUI and the gateway. **Alt+S** shows local status and **Alt+R** opens a read-only review of interrupted turns. Build it from this checkout with `npm run desktop:build` and install the launcher with `npm run desktop:install`.
 
 **Public surface:** [memphis-v5.pl](https://memphis-v5.pl) · [start](https://memphis-v5.pl/start/) · [docs](https://memphis-v5.pl/docs/) · [roadmap](https://memphis-v5.pl/roadmap/) · [llms.txt](https://memphis-v5.pl/llms.txt) · [agents.json](https://memphis-v5.pl/agents.json)
 

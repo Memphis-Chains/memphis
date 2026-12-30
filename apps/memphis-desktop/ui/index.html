@@ -10,6 +10,8 @@
     <link rel="stylesheet" href="workspace.css" />
     <script defer src="management.js"></script>
     <script defer src="workspace.js"></script>
+    <link rel="stylesheet" href="mission.css" />
+    <script defer src="mission.js"></script>
     <script defer src="panel.js"></script>
   </head>
   <body>
@@ -38,6 +40,9 @@
         </button>
         <span class="bar"></span>
         <h2 id="heading">Nowa rozmowa</h2>
+        <button id="title-edit" type="button" title="Zmień tytuł rozmowy" hidden>
+          Zmień tytuł
+        </button>
         <span id="status" role="status">Łączenie</span>
         <button id="refresh" class="icon" aria-label="Odśwież" title="Odśwież dane">
           <i data-icon="refresh"></i>
@@ -71,6 +76,7 @@
               <button data-prompt="Przejrzyj ten kod i zaproponuj poprawki.&#10;&#10;">
                 <i data-icon="code"></i>Przejrzyj kod
               </button>
+              <button id="mission-quick"><i data-icon="plan"></i>Moje projekty</button>
               <button id="recall"><i data-icon="layers"></i>Przeszukaj pamięć</button>
             </div>
           </div>
@@ -104,7 +110,8 @@
             </div>
           </form>
           <footer>
-            <span id="route"></span><span>Enter — wyślij <b>·</b> Shift + Enter — nowa linia</span>
+            <span id="route"></span><span id="draft-state" aria-live="polite"></span
+            ><span>Enter — wyślij <b>·</b> Shift + Enter — nowa linia</span>
           </footer>
         </div>
       </section>

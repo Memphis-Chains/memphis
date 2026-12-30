@@ -1,4 +1,4 @@
-/* global showUsage */
+/* global mission, showUsage */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const { invoke, Channel } = window.__TAURI__.core;
@@ -362,11 +362,11 @@ async function openSession(id = null) {
   if (busy()) return;
   $('modal').close();
   const gen = ++state.read;
-  if ($('prompt').value) drafts.set(state.session, $('prompt').value);
-  else drafts.delete(state.session);
+  mission.remember();
   state.loading = true;
   controls();
   try {
+    await mission.ready;
     const { rows, next } = id
       ? await invoke('history', { session: id, before: null })
       : { rows: [], next: null };
@@ -418,7 +418,7 @@ async function send(event) {
     m = model();
   if (!m || !text || state.loading) return;
   state.busy = true;
-  drafts.delete(state.session);
+  const original = state.session;
   if (!state.session) {
     state.session =
       'desktop-' +
@@ -430,6 +430,7 @@ async function send(event) {
   const session = state.session;
   const turn = { session, prompt: text, provider: m.provider, model: m.model, effort: state.level };
   $('heading').textContent = title(session);
+  mission.current();
   $('prompt').value = '';
   resize();
   controls();
@@ -457,6 +458,8 @@ async function send(event) {
   };
   try {
     const result = await invoke('chat', { turn, updates });
+    if (!original && drafts.has(null)) mission.note(null, '');
+    mission.note(session, '');
     done = true;
     const stick = nearEnd();
     const meta = [
@@ -476,7 +479,14 @@ async function send(event) {
     reply.block.previousElementSibling?.remove();
     reply.block.remove();
     if (!$('thread').childElementCount) $('welcome').hidden = false;
+    if (!original) {
+      state.titles.delete(session);
+      state.session = null;
+      $('heading').textContent = title(null);
+      mission.current();
+    }
     $('prompt').value = text;
+    mission.note(original, text);
     resize();
     notify(error);
   } finally {
@@ -635,6 +645,7 @@ function findSession() {
 }
 $('composer').onsubmit = send;
 $('prompt').oninput = () => {
+  mission.remember();
   resize();
   controls();
 };
@@ -666,6 +677,7 @@ for (const b of document.querySelectorAll('[data-prompt]'))
   b.onclick = () => {
     const text = $('prompt');
     text.value = b.dataset.prompt + text.value;
+    mission.remember();
     text.focus();
     resize();
     controls();

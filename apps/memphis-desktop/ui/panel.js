@@ -1,4 +1,4 @@
-/* global $, button, dialog, icon, invoke, node, notify, paths, recent, state, title, busy, createWorkspace, desktopViews, refresh, toolTitles */
+/* global $, button, dialog, icon, invoke, node, notify, paths, recent, state, title, busy, createWorkspace, desktopViews, mission, refresh, toolTitles */
 'use strict';
 // Kokpit okna Memphis: Narzędzia, Terminal, Pliki i media, Dostawcy,
 // Vault, Propozycje, Ustawienia oraz tryby wyszukiwania pamięci.
@@ -40,13 +40,14 @@
   paths.grid = 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z';
   paths.store =
     'M4 10v11h16V10M2 9l2-6h16l2 6a3 3 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3 3 0 0 1-5-2zM9 21v-6h6v6';
-  for (const key of ['center', 'tools', 'files', 'operations', 'agora', 'settings']) {
+  for (const key of ['mission', 'center', 'tools', 'files', 'operations', 'agora', 'settings']) {
     const [label, symbol] = desktopViews[key];
     const b = node('button');
     b.id = 'nav-' + key;
     b.type = 'button';
     b.append(icon(symbol), node('span', '', label));
     b.onclick = () => show(key);
+    if (key === 'mission') b.append(node('kbd', '', 'Alt D'));
     if (key === 'center') b.append(node('kbd', '', 'Ctrl P'));
     if (key === 'agora') b.append(node('small', 'module-tag', 'Plan'));
     if (key === 'settings') $('rail').insertBefore(b, $('engine'));
@@ -464,6 +465,9 @@
 
   async function openFile(entry) {
     preview.replaceChildren(node('small', 'name', entry.path));
+    preview.append(
+      button('Przypnij do projektu', 'plan', () => mission.attach('file', entry.path)),
+    );
     const url = mediaUrl(entry.path);
     if (/^image\//.test(entry.kind)) {
       const img = node('img');
@@ -709,7 +713,19 @@
 
   // --- Ustawienia ---
   const settingsView = page('settingsView', 'Ustawienia');
+  settingsView.append(
+    node(
+      'p',
+      'info',
+      'Tytuły i niewysłane szkice zapisują się w lokalnym profilu aplikacji. Aby usunąć szkic, otwórz go i wyczyść pole rozmowy. Nie wpisuj tu haseł ani kluczy.',
+    ),
+  );
   const tierNote = node('p', '');
+  void invoke('permissions')
+    .then((p) => {
+      if (p.warning) notify('Nie odczytano uprawnień. Obowiązuje Tier 0. Sprawdź ustawienia.');
+    })
+    .catch(() => {});
   const tierPick = node('div', 'tier-pick');
   const tierBtns = {};
   for (const [tier, label, hint] of [
@@ -739,6 +755,8 @@
     const tier = out.perms?.tier ?? 0;
     tierNote.textContent =
       'Poziom uprawnień okna: Tier ' + tier + ' (maksymalny: ' + (out.perms?.ceiling ?? 2) + ').';
+    if (out.perms?.warning)
+      tierNote.textContent += ' Sprawdź zapis ustawień przed ponownym uruchomieniem.';
     for (const [key, b] of Object.entries(tierBtns)) {
       b.classList.toggle('chosen', Number(key) === tier);
     }
@@ -759,6 +777,7 @@
       paintPermissions();
       notify('Poziom uprawnień: Tier ' + tier);
     } catch (error) {
+      await loadPermissions();
       notify(String(error));
     }
   }
@@ -815,6 +834,7 @@
           );
           if (hit.snippet && hit.snippet !== hit.summary) card.append(node('p', '', hit.snippet));
         }
+        mission.pin(card, hit);
         list.append(card);
       }
     } catch (error) {
@@ -855,9 +875,22 @@
 
   // Single router for the chat, panels and feature directory.
   const workspace = createWorkspace(page, backButton, openTool);
+  mission.mount(page, backButton, async (path) => {
+    const dir = path.slice(0, path.lastIndexOf('/')) || '/';
+    const listing = await invoke('list_dir', { path: dir });
+    const entry = listing.entries.find((e) => e.path === path && !e.dir && !e.hidden);
+    if (!entry) throw Error('Plik jest niedostępny. Sprawdź jego lokalizację.');
+    out.listing = listing;
+    out.dir = listing.path;
+    pathInput.value = listing.path;
+    renderList();
+    show('files');
+    await openFile(entry);
+  });
   sidebar.center.onclick = () => workspace.find('', 'views');
   const views = Object.keys(desktopViews);
   const loadView = {
+    mission: mission.load,
     tools: loadTools,
     providers: () => loadProviders(false),
     vault: loadVault,
@@ -875,6 +908,7 @@
     if (!views.includes(target)) return;
     if (target !== 'chat' && target !== state.view) $(target + 'View').scrollTop = 0;
     state.view = target;
+    mission.current();
     for (const key of views) {
       const el = key === 'chat' ? $('chat') : $(key + 'View');
       el.hidden = key !== target;
@@ -935,6 +969,7 @@
     }
     if (!event.altKey || event.ctrlKey || event.shiftKey) return;
     const map = {
+      d: 'mission',
       a: 'agora',
       w: 'worker',
       s: 'operations',

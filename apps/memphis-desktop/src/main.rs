@@ -4,6 +4,7 @@ mod conversations;
 mod engine;
 mod management;
 mod media;
+mod mission;
 mod policy;
 mod recovery;
 mod workspace;
@@ -165,7 +166,7 @@ async fn recovery(state: State<'_, Desktop>) -> Result<Value> {
 
 #[tauri::command]
 fn permissions(state: State<'_, Policy>) -> Value {
-    json!({ "tier": state.max(), "ceiling": policy::MAX_ALLOWED })
+    json!({ "tier": state.max(), "ceiling": policy::MAX_ALLOWED,"warning":state.warning() })
 }
 
 #[tauri::command]
@@ -174,16 +175,15 @@ fn set_permissions(
     desktop: State<'_, Desktop>,
     tier: u8,
 ) -> std::result::Result<Value, String> {
-    let busy = desktop
+    let active = desktop
         .active
         .lock()
-        .map(|active| active.is_some())
-        .unwrap_or(false);
-    if busy {
+        .map_err(|_| "Sprawdź stan aplikacji.")?;
+    if active.is_some() {
         return Err("Poczekaj na zakończenie odpowiedzi.".to_string());
     }
     let tier = state.set(tier).map_err(str::to_string)?;
-    Ok(json!({ "tier": tier, "ceiling": policy::MAX_ALLOWED }))
+    Ok(json!({ "tier": tier, "ceiling": policy::MAX_ALLOWED,"warning":state.warning() }))
 }
 
 #[tauri::command]
@@ -221,6 +221,171 @@ async fn run_tool(
 async fn list_dir(policy: State<'_, Policy>, path: String) -> Result<Value> {
     let request = policy.request()?;
     work(move || request.dispatch_file_read(|| media::listing(&path))).await
+}
+
+#[tauri::command]
+async fn desk(state: State<'_, Desktop>) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        mission::Desk::open(&runtime.config().database_path)?.load()
+    })
+    .await
+}
+
+#[tauri::command]
+async fn desk_note(
+    state: State<'_, Desktop>,
+    session: String,
+    revision: i64,
+    title: String,
+    draft: String,
+) -> Result<i64> {
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        mission::Desk::open(&runtime.config().database_path)?
+            .note(&session, revision, &title, &draft)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn desk_edit(
+    state: State<'_, Desktop>,
+    revision: i64,
+    change: mission::Change,
+) -> Result<Value> {
+    if state
+        .active
+        .lock()
+        .map_err(|_| "Brak dostępu do stanu okna.")?
+        .is_some()
+    {
+        return Err("Poczekaj na zakończenie odpowiedzi.");
+    }
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        mission::Desk::open(&runtime.config().database_path)?.change(revision, change)
+    })
+    .await
+}
+
+// The renderer cannot substitute a prompt during dispatch. The task is claimed
+// transactionally and the regular operator handles the model, tools and stop.
+#[tauri::command]
+async fn desk_run(
+    state: State<'_, Desktop>,
+    policy: State<'_, Policy>,
+    tier: u8,
+    revision: i64,
+    id: String,
+    updates: Channel<Value>,
+) -> Result<()> {
+    let runtime = state.runtime.clone();
+    let flag = state.start()?;
+    let result = async {
+        if policy.max() != tier {
+            return Err("Poziom uprawnień zmienił się. Sprawdź zadanie ponownie.");
+        }
+        let path = runtime.config().database_path.clone();
+        let key = id.clone();
+        let source = runtime.clone();
+        let turn = work(move || {
+            engine::admitted(&source)?;
+            mission::Desk::open(&path)?.start(revision, &key)
+        })
+        .await?;
+        let model = state.selected(&turn);
+        work(move || {
+            let outcome = model.and_then(|m| {
+                engine::generate(runtime.clone(), turn, m, &flag, |event| {
+                    if updates.send(event).is_err() {
+                        flag.store(true, std::sync::atomic::Ordering::Release);
+                    }
+                })
+            });
+            engine::admitted(&runtime)?;
+            let delivered = if flag.load(std::sync::atomic::Ordering::Acquire) {
+                None
+            } else {
+                outcome.as_ref().ok()
+            };
+            mission::Desk::open(&runtime.config().database_path)?.finish(&id, delivered)?;
+            outcome.map(|_| ())
+        })
+        .await
+    }
+    .await;
+    *state
+        .active
+        .lock()
+        .map_err(|_| "Uruchom aplikację ponownie.")? = None;
+    result
+}
+
+#[tauri::command]
+async fn review_details(state: State<'_, Desktop>, id: String) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        recovery::details(&runtime.config().database_path, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn review_terminal(
+    state: State<'_, Desktop>,
+    policy: State<'_, Policy>,
+    id: String,
+    preview: Value,
+) -> Result<()> {
+    if state
+        .active
+        .lock()
+        .map_err(|_| "Brak dostępu do stanu okna.")?
+        .is_some()
+    {
+        return Err("Zaczekaj na zakończenie tury.");
+    }
+    let runtime = state.runtime.clone();
+    let request = policy.request()?;
+    work(move || {
+        engine::admitted(&runtime)?;
+        let current = recovery::details(&runtime.config().database_path, &id)?;
+        if current != preview {
+            return Err("Stan tury zmienił się. Sprawdź ją ponownie.");
+        }
+        request.dispatch(|tier| {
+            if tier < 2 {
+                return Err("Potwierdzenie w terminalu wymaga Tier 2.");
+            }
+            recovery::terminal(&runtime, &id)
+        })?
+    })
+    .await
+}
+
+#[tauri::command]
+fn close_ready(window: tauri::Window, state: State<'_, Desktop>) -> Result<()> {
+    if state
+        .active
+        .lock()
+        .map_err(|_| "Sprawdź stan okna.")?
+        .is_some()
+    {
+        return Err("Zatrzymaj odpowiedź przed zamknięciem okna.");
+    }
+    window.destroy().map_err(|_| "Nie udało się zamknąć okna.")
+}
+
+struct FlushOnClose(std::sync::atomic::AtomicBool);
+
+#[tauri::command]
+fn listen_close(ready: State<'_, FlushOnClose>) {
+    ready.0.store(true, std::sync::atomic::Ordering::Release);
 }
 
 fn run() -> Result<()> {
@@ -396,11 +561,20 @@ fn run() -> Result<()> {
     tauri::Builder::default()
         .manage(desktop)
         .manage(policy)
+        .manage(FlushOnClose(std::sync::atomic::AtomicBool::new(false)))
         .register_uri_scheme_protocol("memphis-media", |ctx, request| {
             let policy = ctx.app_handle().state::<Policy>();
             media::serve(&policy, &request)
         })
         .invoke_handler(tauri::generate_handler![
+            desk,
+            desk_note,
+            desk_edit,
+            desk_run,
+            review_details,
+            review_terminal,
+            listen_close,
+            close_ready,
             overview,
             models,
             history,
@@ -431,6 +605,13 @@ fn run() -> Result<()> {
                 {
                     api.prevent_close();
                     let _ = window.emit("turn-active", ());
+                } else if window
+                    .state::<FlushOnClose>()
+                    .0
+                    .load(std::sync::atomic::Ordering::Acquire)
+                {
+                    api.prevent_close();
+                    let _ = window.emit("flush-before-close", ());
                 }
             }
         })

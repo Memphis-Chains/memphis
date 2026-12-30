@@ -23,11 +23,29 @@ for tool in tools:
 transport = """
 window.calls = [];
 window.testTier = 0;
+const fixture={revision:0,board:{projects:[],tasks:[],timeline:[],sources:[]},notes:[]};
 window.__TAURI__ = {event:{listen: async()=>{}},core:{Channel:class {},invoke:async(name,args)=>{
     window.calls.push({name,args});
     switch(name){
+    case 'desk':return JSON.parse(JSON.stringify(fixture));
+    case 'requests':return [];
+    case 'listen_close':return;
+    case 'desk_note':return args.revision+1;
+    case 'desk_edit':{
+      const c=args.change;
+      if(args.revision!==fixture.revision)throw Error('wrong board revision');
+      if(c.kind==='project')fixture.board.projects.push({...c,id:'project-1'});
+      if(c.kind==='task')fixture.board.tasks.push({...c,id:'b'.repeat(32),status:'queued',session:'desktop-b'});
+      if(c.kind==='pin')fixture.board.sources.push({project:c.project,category:c.category,reference:c.reference});
+      if(c.kind==='resolve')fixture.board.tasks[0].status=c.accept?'done':'cancelled';
+      fixture.revision++;
+      return JSON.parse(JSON.stringify(fixture));
+    }
+    case 'desk_run':
+      fixture.board.tasks[0].status='review';fixture.revision++;return;
+    case 'review_details':return {id:args.id,operations:[{tool:'memphis_exec',status:'unknown',operation:'mock-op'}]};
     case 'feature_catalog': return CATALOG_FIXTURE;
-    case 'overview': return {sessions:[],database:true,models:[
+    case 'overview': return {version:'1.15.0',sessions:[],database:true,models:[
       {provider:'local-fallback',levels:[]},
       {provider:'minimax',model:'DeepSeek-Flash',levels:['none','low','medium','high','xhigh','max'],effort:'high'},
       {provider:'ollama',model:'synthetic:1',levels:[]}
@@ -98,7 +116,10 @@ checks = """
   assert(!$('operationsView').hidden && document.querySelector('.operations-grid').textContent.includes('Żółw'),'search shortcut');
   shortcut('r'); await tick();
   assert(!$('recoveryView').hidden && document.querySelectorAll('.turn-list .badge').length===1,'review pending only');
-  assert($('recoveryView').textContent.includes('Brak zarejestrowanych')&&!document.querySelector('.turn-list button'),'read-only');
+  assert($('recoveryView').textContent.includes('Brak zarejestrowanych')&&document.querySelectorAll('.turn-list button').length===1,'only pending can be reviewed');
+  click('.turn-list button');await tick();
+  assert($('modal').open&&$('options').textContent.includes('mock-op')&&!calls.some(v=>v.name==='review_terminal'),'review needs confirmation');
+  $('modal').close();
   shortcut('t');await tick();
   const cards=[...document.querySelectorAll('#toolsView article')];
   assert(cards.length===NATIVE_COUNT,'native count');
@@ -149,6 +170,27 @@ checks = """
   assert($('prompt').value==='drugi szkic','draft lost on reopen');
   assert(writes().length===1,'pagination executed a tool');
   assert([...document.querySelectorAll('main>section')].filter(s=>!s.hidden).length===1,'multiple routes');
+  shortcut('d');await tick();
+  assert(!$('missionView').hidden && $('missionView').textContent.includes('Sprawdzona'),'mission status');
+  click('.mc-content button.primary');$('project-name').value='Projekt testowy';click('#options button.primary');await tick();
+  assert($('mc-project').value==='project-1','new project');
+  click('#mc-new-task');$('task-text').value='Pokaż <img> i Łódź';click('#options button.primary');await tick();
+  assert(document.querySelector('.mc-prompt').textContent.includes('<img>')&&!document.querySelector('.mc-card img'),'plain task');
+  assert(!calls.some(v=>v.name==='desk_run'),'creating a task must not run it');
+  click('.mc-card .mc-go');await tick();
+  assert($('modal').open && !calls.some(v=>v.name==='desk_run'),'separate confirmation');
+  click('#options button.primary');await tick();
+  assert(calls.filter(v=>v.name==='desk_run').length===1 && document.querySelector('.mc-tag.review'),'one assignment');
+  click('.mc-card .mc-go');click('#options button.primary');await tick();
+  assert(document.querySelector('.mc-tag.done'),'explicit review');
+  click('[data-section="agents"]');assert(document.querySelector('.mc-content').textContent.includes('Przyjęte'),'agent');
+  click('[data-section="drafts"]');assert(document.querySelectorAll('.mc-link').length>=2,'drafts');
+  mission.attach('file','/tmp/sample.txt');click('#options button');await tick();
+  assert(document.querySelector('.mc-content').textContent.includes('sample.txt'),'pinned file');
+  assert(!calls.some(v=>v.name==='list_dir'),'no automatic file read');
+  click('[data-section="tasks"]');
+  assert(document.querySelector('#missionView').scrollWidth<=document.querySelector('#missionView').clientWidth+1,'compact width');
+  assert(!calls.some(v=>v.name==='review_terminal'),'no automatic acknowledgement');
   document.title='PASS';
 })().catch(err=>{document.title='FAIL '+err.message});
 """.replace("NATIVE_COUNT", str(len(tools)))

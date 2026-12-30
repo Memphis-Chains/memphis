@@ -1,4 +1,4 @@
-//! Read-only projection of turn-recovery.ts. No migration, resume or acknowledgement.
+//! Read-only projection and authenticated CLI handoff. No direct writes to the engine.
 use rusqlite::{Connection, OpenFlags, Result};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -59,6 +59,127 @@ pub fn summary(path: &Path) -> Result<Value> {
     Ok(json!({"total":total,"review":review,"running":running,"detached":detached,"turns":entries}))
 }
 
+// Review only linked, stopped turns. The existing CLI remains the sole
+// authenticator and writer. No partial messages, tool arguments or output.
+pub fn details(path: &Path, id: &str) -> crate::engine::Result<Value> {
+    const REFUSED: &str = "Sprawdź turę w terminalu. Nie można jej teraz rozstrzygnąć w oknie.";
+    if id.len() != 32
+        || !id
+            .bytes()
+            .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+    {
+        return Err(REFUSED);
+    }
+    let db =
+        Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|_| REFUSED)?;
+    let mut q=db.prepare(
+        "SELECT t.status,t.updated_at,o.tool_name,o.status,o.id FROM operator_turn_checkpoints t
+        JOIN operator_tool_operations o ON o.turn_id=t.id AND o.session_id=t.session_id
+        WHERE t.id=? AND t.status IN ('interrupted','blocked','abandoned')
+        AND o.status IN ('started','unknown') AND o.reviewed_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM operator_tool_operations other WHERE other.turn_id=t.id AND other.session_id IS NOT t.session_id)
+        ORDER BY o.id LIMIT 101").map_err(|_|REFUSED)?;
+    let rows = q
+        .query_map([id], |r| {
+            let name: String = r.get(2)?;
+            let tool = if name.len() <= 100
+                && name
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || b"_-.".contains(&c))
+            {
+                name.as_str()
+            } else {
+                "nieznane narzędzie"
+            };
+            Ok(
+                json!({"state":r.get::<_,String>(0)?,"updated":r.get::<_,String>(1)?,
+                 "tool":tool,"status":r.get::<_,String>(3)?,"operation":r.get::<_,String>(4)?}),
+            )
+        })
+        .map_err(|_| REFUSED)?
+        .collect::<Result<Vec<_>>>()
+        .map_err(|_| REFUSED)?;
+    if rows.is_empty() || rows.len() > 100 {
+        return Err(REFUSED);
+    }
+    Ok(json!({"id":id,"operations":rows}))
+}
+
+pub fn terminal(
+    runtime: &memphis_operator::OperatorRuntime,
+    id: &str,
+) -> crate::engine::Result<()> {
+    let config = runtime.config();
+    let root = &config.runtime_root;
+    let cli = root.join("bin/memphis.js");
+    if !cli.is_file() || !root.is_absolute() || !config.database_path.is_absolute() {
+        return Err("Otwórz memphis recovery list w terminalu tego profilu.");
+    }
+    let mut command = std::process::Command::new("/usr/bin/xfce4-terminal");
+    command
+        .env_clear()
+        .current_dir(root)
+        .env("PATH", "/usr/bin:/bin")
+        .env("LANG", "C.UTF-8");
+    for key in [
+        "DISPLAY",
+        "HOME",
+        "USER",
+        "WAYLAND_DISPLAY",
+        "XDG_RUNTIME_DIR",
+        "XAUTHORITY",
+        "DBUS_SESSION_BUS_ADDRESS",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    command
+        .env("MEMPHIS_RUNTIME_ROOT", root)
+        .env("MEMPHIS_DATA_DIR", &config.data_dir)
+        .env(
+            "DATABASE_URL",
+            format!("file:{}", config.database_path.display()),
+        );
+    if let Some(path) = &config.env_file_path {
+        command.env("MEMPHIS_ENV_FILE", path);
+    }
+    command.args([
+        "--disable-server",
+        "--hold",
+        "--title=Memphis · Potwierdzenie tury",
+        "--execute",
+    ]);
+    if config
+        .data_dir
+        .join("state/writer-admission.json")
+        .try_exists()
+        .map_err(|_| "Sprawdź nadzór zapisu.")?
+    {
+        command
+            .args(["/usr/bin/python3", "-I", "-B"])
+            .arg(root.join("scripts/writer-supervisor.py"))
+            .arg("--data-dir")
+            .arg(&config.data_dir)
+            .args(["run", "ts-cli", "--"]);
+    }
+    let mut child = command
+        .arg("/usr/bin/node")
+        .arg(cli)
+        .args(["recovery", "acknowledge", id])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|_| "Brak terminala XFCE. Użyj memphis recovery w lokalnym terminalu.")?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,4 +217,33 @@ mod tests {
         drop(db);
         std::fs::remove_file(path).unwrap();
     }
+}
+
+#[test]
+fn preview_excludes_running_mismatched_reviewed_and_private_fields() {
+    let path = std::env::temp_dir().join(format!("memphis-detail-{}", std::process::id()));
+    let db = Connection::open(&path).unwrap();
+    let id = "a".repeat(32);
+    db.execute_batch("CREATE TABLE operator_turn_checkpoints(id,session_id,status,updated_at,partial_text);
+    CREATE TABLE operator_tool_operations(id,turn_id,session_id,status,reviewed_at,tool_name,arguments_json);").unwrap();
+    db.execute(
+        "INSERT INTO operator_turn_checkpoints VALUES(?,'s','blocked','now','private')",
+        [&id],
+    )
+    .unwrap();
+    db.execute("INSERT INTO operator_tool_operations VALUES('o',?,'s','unknown',NULL,'memphis_exec','private')",[&id]).unwrap();
+    let v = details(&path, &id).unwrap();
+    assert_eq!(v["operations"][0]["tool"], "memphis_exec");
+    assert!(!v.to_string().contains("private"));
+    assert!(details(&path, "--force-running").is_err());
+    db.execute_batch("UPDATE operator_turn_checkpoints SET status='running'")
+        .unwrap();
+    assert!(details(&path, &id).is_err());
+    db.execute_batch("UPDATE operator_turn_checkpoints SET status='blocked';UPDATE operator_tool_operations SET session_id='other'").unwrap();
+    assert!(details(&path, &id).is_err());
+    db.execute_batch("UPDATE operator_tool_operations SET session_id='s',reviewed_at='now'")
+        .unwrap();
+    assert!(details(&path, &id).is_err());
+    drop(db);
+    std::fs::remove_file(path).unwrap();
 }

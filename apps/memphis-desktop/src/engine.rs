@@ -276,6 +276,24 @@ pub struct Turn {
     effort: Option<String>,
 }
 
+impl Turn {
+    pub fn assignment(
+        session: String,
+        prompt: String,
+        provider: String,
+        model: Option<String>,
+        effort: Option<String>,
+    ) -> Self {
+        Self {
+            session,
+            prompt,
+            provider,
+            model,
+            effort,
+        }
+    }
+}
+
 fn turn_error(error: OperatorError) -> &'static str {
     if error.to_string().contains("does not support tools") {
         return "Ten model nie obsługuje narzędzi. Wybierz inny model rozmowy.";
