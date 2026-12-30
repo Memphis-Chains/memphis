@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "klatka-film",
   "name": "Klatka Film",
-  "description": "Make a 1080p24 film from code: every frame is a moderngl/EGL shader scene on the GPU, the sound design is synthesized in numpy/scipy (no samples), one `book` table drives subtitles, on-screen text and the SRT, ffmpeg masters it and a two-pass x264 variant goes under 100 MB for Google Drive.",
+  "description": "Make a short film from code: GPU shader scenes (moderngl/EGL) or PIL ink, a synthesized score, optional Polish narration (pocket-tts + Whisper round-trip), one timing table for subtitles/SRT, ffmpeg master and a two-pass x264 variant under 100 MB for Google Drive. Includes the 57-58 s format template.",
   "tags": [
     "video",
     "film",
@@ -24,7 +24,11 @@
     "SOUND: project/sonic.py — rod/hum/swish/beam/push/keypress/bed synthesis + oaconvolve reverb, writes sound/architecture.wav 48k stereo.",
     "MASTER: master.sh muxes video+audio+srt (mov_text, -af volume=-1.6dB, -t 84); cover.py renders the poster via render(t).",
     "DRIVE: two-pass libx264 -preset fast -b:v 9150k, audio and subs copied -> Memphis-<Tytuł>-1080p-Drive.mp4 < 100 MB.",
-    "GATES: ffprobe streams; ffmpeg -v error -xerror -i file -f null - must print 0 lines; streamhash audio+subs equal between sources; loudness volumedetect; review frames via visual.py <times>."
+    "GATES: ffprobe streams; ffmpeg -v error -xerror -i file -f null - must print 0 lines; streamhash audio+subs equal between sources; loudness volumedetect; review frames via visual.py <times>.",
+    "58s TEMPLATE: hook 0-4 s, what it is 4-14, what it does 14-30, turn 30-44, payoff 44-52, title card 52-58; T=58.0 -> 1392 frames.",
+    "VOICE (pocket-tts): one sentence per job in project/jobs.json; POCKET_TTS_QUANT=0; ~15-90x realtime; trim ~0.5 s silence per wav in timing.py (t0/dur); timing.py scales gaps so speech ends ~53.5 s.",
+    "MIX: mix.py resamples 24k->48k, highpass 70 Hz, tanh 1.6, peak 0.88; music ducked by the voice envelope (1-0.72*env).",
+    "RAYMARCH: fullscreen gl_VertexID triangle; SDF steps with a `cut` uniform (4->0 = revoked tiers); map() -> (dist,id); 110 iterations; rim/wrim shading; bloom + 1-exp tonemap without gamma."
   ],
   "promptHints": [
     "One table `book` owns time: if you change the timings, change the `t < …` blocks in render(t) to match.",
@@ -33,15 +37,26 @@
     "EGL works without X on the GTX 960; libEGL DRI3 warnings in the log are harmless.",
     "ffprobe and a preview will happily play a broken H.264 file — always run the full decode gate (`-v error -xerror -f null -`).",
     "-t 84 in master.sh — keep it equal to the film length or the subtitles outlive the video.",
-    "counts frozen into the film (blocks, version) are measured on render day — do not reuse yesterday's numbers."
+    "counts frozen into the film (blocks, version) are measured on render day — do not reuse yesterday's numbers.",
+    "The timeline comes from timing.py, not hardcoded: S[id]=start, D[id]=dur feed visual.py, sonic.py and mix.py.",
+    "pocket-tts pads ~0.5 s of silence at both ends of every wav - trim it (threshold 0.015) or 22 lines eat 20 s and nothing fits in 58 s.",
+    "In moderngl: set prog['res']=(W,H) or rays become NaN and nothing is hit; an unused uniform disappears (KeyError on prog['t']).",
+    "No gamma after 1-exp tonemap in this pipeline - gamma 2.2 lifts the blacks to grey.",
+    "Front camera hides lower steps; for tier highlight use a side-high view, e.g. (9.5,3.2,2.6) -> (0,0.9,2.8).",
+    "Whisper round-trip (http://127.0.0.1:9000/inference, POST raw wav) checks narration; Piper (:5500/api/tts) is the fast fallback voice."
   ],
   "examples": [
     {
       "prompt": "z filmu jaki zrobil, chce zebys sobie napisal skill. zobacz jak go zrobil i przekuj to w skilla",
       "outcome": "klatka-film: the Dalej. pipeline (moderngl EGL, sonic.py, book, master, Drive 2-pass) turned into a skill; a sequel film Jutro. rendered with it."
+    },
+    {
+      "prompt": "57-58 s film: what Memphis became; how I help and how I remove whoever gets in the way",
+      "outcome": "STOPNIE: raymarched staircase of 4 tiers, pocket-tts narration (22 lines), music with tier bells and cut hits, 58.0 s, 1392 frames, decode 0, Drive 98 MB."
     }
   ],
   "notes": [
-    "v1.0 2026-12-30: created from the making of 'Dalej.' (84 s, 1920x1080, 24 fps, 2016 frames, ~140 s render on GTX 960)."
+    "v1.0 2026-12-30: created from the making of 'Dalej.' (84 s, 1920x1080, 24 fps, 2016 frames, ~140 s render on GTX 960).",
+    "v1.1 2026-12-30: 57-58 s format, pocket-tts narration + timing.py + mix.py, raymarch recipe and pitfalls, toy inventory (ffmpeg 8, moderngl, fluidsynth, piper, whisper, pocket-tts)."
   ]
 }
