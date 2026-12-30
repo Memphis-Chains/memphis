@@ -46,7 +46,7 @@ name such as `moja-sesja` rather than a path.
 - `connections scan|find [--query "A,B"]`
 - `suggest`
 - `explain [--chain <name>] [--case-type <type>] [--entity <name>]`
-- `evolve status|rollback|log`
+- `evolve status|rollback|log|requests|request <id>|prepare <id>|supersede <id> --description "<what landed it>"|review|approve|reject|reconcile`
 
 ## Storage / Vault / Embeddings
 
