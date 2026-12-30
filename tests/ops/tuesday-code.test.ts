@@ -257,6 +257,13 @@ describe('Tuesday priority report', () => {
       'chore(main): advance',
     );
     f.git('push', '-q', f.remote, newer + ':refs/heads/main');
+    // The push targets a path that matches the `origin` URL. git 2.56
+    // (the runners) updates the remote-tracking ref in that case; git 2.53
+    // (the operator host) does not. Measured 2026-12-30 on cross-arch arm64:
+    // line 260 received the newer sha. Re-pin the precondition this test is
+    // about - the local view of origin/main is stale, so the report has to
+    // fetch before it can publish.
+    f.git('update-ref', 'refs/remotes/origin/main', f.main);
     expect(f.git('rev-parse', 'origin/main')).toBe(f.main);
     const r = f.run();
     expect(r.status, r.stderr).toBe(0);
