@@ -1,0 +1,842 @@
+{
+  "version": 1,
+  "cli": [
+    { "name": "--help", "usage": [] },
+    {
+      "name": "agents",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    {
+      "name": "apps",
+      "usage": [
+        "apps list|show|plan|run|validate|import|install|start|stop|restart|status|doctor|dashboard"
+      ]
+    },
+    { "name": "ascii", "usage": ["ascii [--size small|medium|large]"] },
+    {
+      "name": "ask",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    {
+      "name": "ask-session",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "attachments", "usage": ["attachments prune"] },
+    {
+      "name": "audit",
+      "usage": [
+        "audit search [--since <iso>] [--until <iso>] [--action <pattern>] [--status <pattern>] [--limit <n>]"
+      ]
+    },
+    { "name": "audit-runtime", "usage": ["audit-runtime [--json]"] },
+    { "name": "auth", "usage": ["auth anthropic|audit"] },
+    {
+      "name": "backup",
+      "usage": [
+        "backup [create|list|verify <file>|drill <file>|restore <file> [--into <fresh-directory>]|export-credentials <directory> [--file <archive>]|verify-credentials <directory> [--file <archive>]|restore-credentials <directory> --into <fresh-directory>|clean [--dry-run]] [--yes] [--pepper-restore <old-pepper>] [--keep <n>] [--tag <name>]"
+      ]
+    },
+    { "name": "brave", "usage": ["brave configure|status"] },
+    { "name": "budget", "usage": ["budget list|reconcile <id> --tokens <n>"] },
+    { "name": "categorize", "usage": ["categorize <text> [--save]"] },
+    { "name": "celebrate", "usage": ["celebrate <milestone>"] },
+    {
+      "name": "chain",
+      "usage": [
+        "chain import_json --file <path> [--write --confirm-write --out <path>]",
+        "chain export --chain <name> [--out <path>]",
+        "chain rebuild [--out <path>]",
+        "chain verify [--chain <name>]",
+        "chain rotate [--chain <name>] [--threshold-bytes <n>] [--keep-blocks <n>]"
+      ]
+    },
+    {
+      "name": "chat",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "classify", "usage": [] },
+    { "name": "completion", "usage": ["completion <bash|zsh|fish>"] },
+    {
+      "name": "config",
+      "usage": [
+        "config tools <list|allow|deny|set|check|reset|pending|approve-call|deny-call>",
+        "config surfaces <list|check|set|reset>"
+      ]
+    },
+    { "name": "connections", "usage": ["connections scan|find --query \"A,B\""] },
+    { "name": "consent", "usage": ["consent mark"] },
+    { "name": "context", "usage": [] },
+    { "name": "debug", "usage": ["debug trace|profile|memory|monitor"] },
+    {
+      "name": "decide",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "demo", "usage": [] },
+    {
+      "name": "deploy",
+      "usage": [
+        "deploy run|health|rollback [--profile local-service|build-only|custom] [--build-command <cmd>] [--deploy-command <cmd>] [--health-url <url>] [--test-suite ts|rust|lint|typecheck|all] [--latest <n>] [--deep] [--dry-run]"
+      ]
+    },
+    { "name": "doctor", "usage": ["doctor [--fix [--apply] --force --deep --post-install]"] },
+    { "name": "dream", "usage": ["dream list|show|propose|rekey|status|apply"] },
+    { "name": "embed", "usage": ["embed store|search [--tuned]|reindex [--chain <name>]|reset"] },
+    { "name": "evolve", "usage": ["evolve status|rollback|log"] },
+    {
+      "name": "explain",
+      "usage": ["explain [--chain <name>] [--case-type <type>] [--entity <name>]"]
+    },
+    { "name": "export", "usage": ["export --format=mv2 --output <file> [--include <chains>]"] },
+    {
+      "name": "git-stats",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "guide", "usage": ["guide"] },
+    { "name": "health", "usage": ["health [--cron]"] },
+    { "name": "help", "usage": [] },
+    { "name": "identity", "usage": ["identity init|recover|show"] },
+    {
+      "name": "import",
+      "usage": [
+        "import --from-mv2 <file> --into <fresh-directory> [--trusted-signer <did>] (--dry-run|--write --confirm-write)"
+      ]
+    },
+    {
+      "name": "infer",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    {
+      "name": "init",
+      "usage": [
+        "init [status] [--state minimal-baseline|guided-conversation] [--non-interactive] [--operator-passphrase <secret>] [--passphrase <secret>] [--recovery-question <q>] [--recovery-answer <a>]"
+      ]
+    },
+    { "name": "insight", "usage": [] },
+    { "name": "insights", "usage": ["insights [--daily|--weekly|--topic <name>]"] },
+    { "name": "kartograf", "usage": ["kartograf sign|verify|install|activate|status|query"] },
+    { "name": "kill-zombies", "usage": ["kill-zombies [--dry-run] [--port <n>]"] },
+    {
+      "name": "knowledge",
+      "usage": ["knowledge status|sources|query --topic <text> [--source <id>] [--limit <n>]"]
+    },
+    { "name": "learn", "usage": ["learn [--reset]"] },
+    {
+      "name": "mcp",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "models", "usage": ["models list"] },
+    { "name": "network", "usage": [] },
+    { "name": "onboarding", "usage": [] },
+    { "name": "operator", "usage": ["operator status|set-passphrase|recover"] },
+    {
+      "name": "predict",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "progress", "usage": ["progress"] },
+    { "name": "provider", "usage": ["provider list|add <provider> --api-key <key>"] },
+    { "name": "providers", "usage": ["providers health|list|inspect|credential-check|probe"] },
+    { "name": "providers:health", "usage": [] },
+    { "name": "readiness", "usage": ["readiness [--json]"] },
+    {
+      "name": "recovery",
+      "usage": ["recovery list|show <id>|acknowledge <id>|acknowledge-legacy <id>"]
+    },
+    { "name": "reflect", "usage": ["reflect [--save]"] },
+    {
+      "name": "relationships",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    {
+      "name": "repair",
+      "usage": ["repair runtime [--force] [--dry-run] [--operator-passphrase <secret>]"]
+    },
+    { "name": "reset", "usage": ["reset --runtime --yes"] },
+    { "name": "restart", "usage": [] },
+    {
+      "name": "route",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    { "name": "schedule", "usage": ["schedule list|add|remove|enable|disable|run|reconcile"] },
+    {
+      "name": "search",
+      "usage": [
+        "search --query <phrase> [--top-k <n>] [--chain <name>]",
+        "search rebuild [--chain <name>]"
+      ]
+    },
+    { "name": "secret", "usage": ["secret add|get|list"] },
+    { "name": "self-governance", "usage": ["self-governance status [--json]"] },
+    { "name": "self-update", "usage": ["self-update [check]"] },
+    { "name": "self_governance", "usage": [] },
+    { "name": "serve", "usage": [] },
+    {
+      "name": "service",
+      "usage": ["service status|install|logs|restart|uninstall [--latest <n>]"]
+    },
+    { "name": "setup", "usage": ["setup telegram --bot-token <token> [--allowed-user-ids <csv>]"] },
+    { "name": "skill", "usage": [] },
+    { "name": "skills", "usage": ["skills list|show|install|create|validate|import"] },
+    { "name": "slo", "usage": ["slo status [--days <n>] [--json]"] },
+    { "name": "soul", "usage": [] },
+    { "name": "status", "usage": ["status [--json]"] },
+    { "name": "stop", "usage": [] },
+    { "name": "suggest", "usage": ["suggest"] },
+    {
+      "name": "sync",
+      "usage": ["sync status [--chain <name>]|push --chain <name>|pull --agent <did>|network"]
+    },
+    { "name": "telegram", "usage": ["telegram send|status"] },
+    { "name": "tensor", "usage": ["tensor status"] },
+    { "name": "tensors", "usage": [] },
+    { "name": "tier", "usage": ["tier status|elevate"] },
+    { "name": "tools", "usage": ["tools list|describe"] },
+    {
+      "name": "trade",
+      "usage": [
+        "trade offer --recipient <did> [--blocks 1-100] [--file <path>]",
+        "trade accept --offer-id <id> --file <offer.json>"
+      ]
+    },
+    {
+      "name": "trust",
+      "usage": [
+        "chat|ask|ask-session|route|decide --input \"...\"|history|transition|infer [--days <n>] [--repo-path <path>] [chain-first default]|predict [--repo-path <path>] [chain-first default]|git-stats [--days <n>] [--repo-path <path>] [legacy debug only; git is not runtime memory]|agents list|agents discover|agents show <did>|relationships show <did>|trust list|add <tool>|remove <tool>|mode set <full|quiet|balanced|paranoid>|mcp [serve|serve-once|serve-status|serve-stop] [--input \"...\"] [--session <name>] [--schema] [--transport stdio|http] [--port <n>] [--duration-ms <n>] [--to proposed|accepted|implemented|verified|superseded|rejected] [--provider <provider>] [--model <id>] [--tui|--interactive] [--strategy default|latency-aware]"
+      ]
+    },
+    {
+      "name": "tui",
+      "usage": ["tui [--check-only --json] [--run-command \"/config tools list\" --json]"]
+    },
+    {
+      "name": "vault",
+      "usage": [
+        "vault init|add|get|list|reset|pepper-rotate [--confirm] [--generate]|master-key-rotate|entry-delete|recovery-unlock|sync-env"
+      ]
+    },
+    { "name": "voice", "usage": ["voice status"] },
+    { "name": "worker", "usage": ["worker status|once|run [--duration-ms <n>]"] },
+    { "name": "workspace", "usage": [] }
+  ],
+  "tui": [
+    { "display": "/help", "route": "Native" },
+    { "display": "/overview", "route": "Native" },
+    { "display": "/status", "route": "Native" },
+    { "display": "/memory", "route": "Native" },
+    { "display": "/memory semantic <query>", "route": "Native" },
+    { "display": "/memory exact <query>", "route": "Native" },
+    { "display": "/sessions", "route": "Native" },
+    { "display": "/session <id>", "route": "Native" },
+    { "display": "/vault", "route": "Native" },
+    { "display": "/vault get <key>", "route": "Native" },
+    { "display": "/providers", "route": "Native" },
+    { "display": "/providers inspect|credential-check|probe <provider>", "route": "Host" },
+    { "display": "/models", "route": "Native" },
+    { "display": "/provider <name>", "route": "Native" },
+    {
+      "display": "/effort [none|low|medium|high|xhigh|max|default] (F3 cycles)",
+      "route": "Native"
+    },
+    { "display": "/model <id>", "route": "Native" },
+    { "display": "/system", "route": "Native" },
+    { "display": "/telegram", "route": "Native" },
+    { "display": "/telegram status", "route": "Native" },
+    { "display": "/telegram send <message>", "route": "Host" },
+    { "display": "/telegram send --to <chatId> <message>", "route": "Host" },
+    { "display": "/guide", "route": "Host" },
+    { "display": "/health", "route": "Host" },
+    { "display": "/pulse", "route": "Host" },
+    { "display": "/pulse status", "route": "Host" },
+    { "display": "/init status", "route": "Host" },
+    { "display": "/doctor [--fix] [--force] [--deep]", "route": "Host" },
+    { "display": "/recovery", "route": "Host" },
+    { "display": "/recovery acknowledge <turn-id>", "route": "Host" },
+    { "display": "/agents list", "route": "Host" },
+    { "display": "/agents discover", "route": "Host" },
+    { "display": "/agents show <did>", "route": "Host" },
+    { "display": "/sync status [--chain <name>]", "route": "Host" },
+    { "display": "/apps list", "route": "Host" },
+    { "display": "/apps show <id>", "route": "Host" },
+    { "display": "/apps show --file <manifest.json>", "route": "Host" },
+    { "display": "/apps plan <id> [--file <manifest.json>] [--action <name>]", "route": "Host" },
+    { "display": "/reflect [--save]", "route": "Host" },
+    { "display": "/insights [--daily|--weekly|--topic <topic>] [--save]", "route": "Host" },
+    { "display": "/knowledge <topic>", "route": "Host" },
+    { "display": "/knowledge status", "route": "Host" },
+    { "display": "/mode", "route": "Host" },
+    { "display": "/mode <A|B|C|D|E>", "route": "Host" },
+    { "display": "/config tools list", "route": "Host" },
+    { "display": "/config tools check <tool>", "route": "Host" },
+    { "display": "/config tools pending", "route": "Host" },
+    { "display": "/config surfaces list", "route": "Host" },
+    { "display": "/config surfaces check <surface>", "route": "Host" },
+    { "display": "/config surfaces set <surface> <setting> <value>", "route": "Host" },
+    { "display": "/config surfaces reset <surface> [setting]", "route": "Host" },
+    { "display": "/tier", "route": "Host" },
+    { "display": "/tier 3 <passphrase>", "route": "Host" },
+    { "display": "/tier revoke", "route": "Host" },
+    { "display": "/legacy <memphis cli args...>", "route": "Legacy" },
+    { "display": "/clear", "route": "Native" },
+    { "display": "/refresh", "route": "Native" },
+    { "display": "/reload", "route": "Native" }
+  ],
+  "tools": [
+    {
+      "name": "memphis_brave_search",
+      "tier": 2,
+      "effect": "network",
+      "description": "Search the web via Brave Search API (requires BRAVE_API_KEY)",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_build",
+      "tier": 2,
+      "effect": "process",
+      "description": "Auto-detect project type and run build (npm, cargo, python)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_case_append",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Append case entry",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_case_query",
+      "tier": 0,
+      "effect": "read",
+      "description": "Query case graph",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_chain_query",
+      "tier": 0,
+      "effect": "read",
+      "description": "Query raw chain blocks with lightweight filters",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": true
+    },
+    {
+      "name": "memphis_chain_verify",
+      "tier": 0,
+      "effect": "read",
+      "description": "Verify chain hashes, indexes, and prev-hash links before diagnosing corruption",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_classify",
+      "tier": 2,
+      "effect": "network",
+      "description": "Advisory typed decision via the local BASAL service: choice, yes/no or score with validated probabilities. Classes are supplied in criteria. auto means the caller's confidence threshold passed and the service did not defer or report unvalidated calibration; it grants no tool permissions and guarantees no domain error rate. Re-evaluate thresholds after changing model or backend. Historical CPU calls took 70-140 seconds; use measured latency rather than assuming an interactive response. Requires the separately running local service.",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_code_read",
+      "tier": 2,
+      "effect": "read",
+      "description": "Read any file on the host (read-only; vault material refused)",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_cognitive_mode_set",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Switch cognitive mode (A–E). Requires operator passphrase.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_config_reload",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Re-read .env and hot-swap mutable fields",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_config_set",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Set a single config key/value. Cold fields refuse; secret fields require operator passphrase.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_config_show",
+      "tier": 0,
+      "effect": "read",
+      "description": "Show current runtime config (redacted)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_credential_inspect",
+      "tier": 0,
+      "effect": "read",
+      "description": "Inspect provider credential configuration and vault metadata without decrypting or contacting the provider",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_credential_probe",
+      "tier": 1,
+      "effect": "read",
+      "description": "Probe the configured provider credential locally (decrypt/authenticate state) without any network request",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_cron",
+      "tier": 2,
+      "effect": "process",
+      "description": "Manage scheduled tasks (list, add, remove, enable, disable)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_cron_script",
+      "tier": 2,
+      "effect": "process",
+      "description": "Manage cron script files (list, add, remove, enable, disable)",
+      "surfaces": ["native"],
+      "optional": false
+    },
+    {
+      "name": "memphis_db",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Query and manage SQLite databases inside ~/memphis/",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_decide",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Record decisions",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_deploy",
+      "tier": 2,
+      "effect": "process",
+      "description": "Run Memphis deploy, health, and rollback workflows with snapshots and post-checks",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_exec",
+      "tier": 2,
+      "effect": "process",
+      "description": "Execute shell command",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_exec_analyze",
+      "tier": 1,
+      "effect": "read",
+      "description": "Pre-exec analysis: parse a command and predict its side-effects without running it",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_fs_ops",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Filesystem operations: copy, move, delete, mkdir, stat (sandboxed to ~/memphis/)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_fs_write",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Write or append to files inside ~/memphis/ (blocks sensitive paths)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_git",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Git operations — all tier 2",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_glob",
+      "tier": 2,
+      "effect": "read",
+      "description": "Find files by glob pattern (fd or find)",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_grep",
+      "tier": 2,
+      "effect": "read",
+      "description": "Search code using regex patterns (ripgrep or grep)",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_health",
+      "tier": 0,
+      "effect": "read",
+      "description": "Check runtime health",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_health_check",
+      "tier": 1,
+      "effect": "network",
+      "description": "HTTP health checks against one or more targets",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_journal",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Save entries to journal chain",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_kartograf",
+      "tier": 1,
+      "effect": "read",
+      "description": "Run Kartograf inference on a text — returns a 256-d embedding plus zone classification across the 12 canonical chain slots. Requires an installed checkpoint (`memphis kartograf install`) and MEMPHIS_KARTOGRAF_ENABLE=1. When the runtime is disabled or no checkpoint is staged, returns a structured error rather than silently degrading to zero vectors.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_loop_step",
+      "tier": 0,
+      "effect": "read",
+      "description": "Loop enforcement",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_lr_dashboard",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Read status or add entries to the local LR Dashboard SQLite store",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_media_ingest",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Ingest a media file (audio/image) — transcribe + describe via local LLM, write to chains",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_minimax_h3",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Generate or query an asynchronous MiniMax-H3 video task",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_package",
+      "tier": 2,
+      "effect": "process",
+      "description": "Package manager operations (npm, cargo, apt, pip)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_presence",
+      "tier": 0,
+      "effect": "read",
+      "description": "Cross-surface presence snapshot (TUI / Telegram / HTTP)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_provider_probe",
+      "tier": 2,
+      "effect": "network",
+      "description": "Run a bounded remote generation probe against the configured provider destination with fixed DTO and persisted quota",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_providers",
+      "tier": 0,
+      "effect": "read",
+      "description": "Inspect configured providers, default models, and discovered model lists",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": true
+    },
+    {
+      "name": "memphis_recall",
+      "tier": 0,
+      "effect": "read",
+      "description": "Semantic search across chains",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_repair",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Repair Memphis runtime state — chain integrity, SQLite, migrations, derived indexes",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_restart",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Request a self-restart (tier-3 session required)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_search",
+      "tier": 0,
+      "effect": "read",
+      "description": "Exact phrase search across indexed memory",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_deploy_verify",
+      "tier": 0,
+      "effect": "process",
+      "description": "C-step: confirm the merged PR is on origin/main and the build is fresh",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_describe",
+      "tier": 0,
+      "effect": "read",
+      "description": "Runtime self-introspection — returns active surface policy, effective tier (with tier-3 session info), cognitive mode, full tool inventory with availability, feature flags, and cross-surface tier-3 sessions. Use this BEFORE answering \"what can you do\" — never hallucinate capabilities from training data.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_governance_status",
+      "tier": 0,
+      "effect": "read",
+      "description": "Read Memphis self-governance capability state — supervised-operational autonomy readiness, recovery blockers, and required operator actions.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_modify",
+      "tier": 2,
+      "effect": "process",
+      "description": "Submit a code-change request for local operator review",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_plan_advance",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Mark a plan step as done/failed/in_progress/skipped",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_plan_cancel",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Cancel a self-coding plan with a reason recorded for audit",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_plan_create",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Create a multi-step self-coding plan (durable across turns)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_plan_get",
+      "tier": 0,
+      "effect": "read",
+      "description": "Read a self-coding plan by id (returns next pending step too)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_pr_open",
+      "tier": 2,
+      "effect": "process",
+      "description": "Push the plan branch and open a PR via gh (operator must merge)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_self_review",
+      "tier": 0,
+      "effect": "read",
+      "description": "Pre-PR review of a self-coding plan: gap/scope-creep/TODO check",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_skill_create",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Scaffold a draft skill manifest with placeholder workflow + hints under ~/.memphis/skills/drafts/<id>/. Returns paths to edit. After editing, run memphis_skill_validate then memphis_skill_install.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_skill_install",
+      "tier": 2,
+      "effect": "mutation",
+      "description": "Validate + promote a draft skill into the catalog + installed dirs and record it in the skills registry. After install, the skill is visible to cognitive frames + cron triggers + memphis_skill_list filter=installed.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_skill_list",
+      "tier": 1,
+      "effect": "read",
+      "description": "List Memphis skills (built-in + local catalog + installed). Filter by installed/draft/all (default all).",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_skill_show",
+      "tier": 1,
+      "effect": "read",
+      "description": "Show full skill manifest (workflow steps, prompt hints, examples, notes, declared tools) for one skill by id or file path.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_skill_validate",
+      "tier": 1,
+      "effect": "read",
+      "description": "Validate a skill manifest BEFORE install: schema shape + every declared tool must exist in TOOL_REGISTRY. Returns {ok, suggestedFix?} so you can iterate without leaving stale entries in the catalog.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_slo_status",
+      "tier": 0,
+      "effect": "read",
+      "description": "Runtime SLO snapshot — reads telemetry spans over a time window (default 7 days) and reports each SLO as pass/fail/unavailable with computed value, threshold, and sample count. Use to answer \"is the runtime healthy\" or to gate alerts.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_soul_read",
+      "tier": 0,
+      "effect": "read",
+      "description": "Read soul memory",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_soul_write",
+      "tier": 0,
+      "effect": "mutation",
+      "description": "Update soul memory — send arrays as bare JSON arrays, never wrapped in an object: {\"self\":{\"learnings\":[\"a\"]}}, NOT {\"self\":{\"learnings\":{\"item\":[\"a\"]}}}",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_system_info",
+      "tier": 0,
+      "effect": "read",
+      "description": "Inspect host and Memphis runtime system details",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": true
+    },
+    {
+      "name": "memphis_tensor_status",
+      "tier": 0,
+      "effect": "read",
+      "description": "Read Memphis tensor/vector runtime truth — memory embedding dim/provider/persistence, Kartograf tensor mode, and public raw-vector exposure policy.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_test",
+      "tier": 2,
+      "effect": "process",
+      "description": "Run project tests (typecheck, lint, vitest, cargo test)",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_vault_list",
+      "tier": 0,
+      "effect": "read",
+      "description": "List encrypted vault entry metadata; never export credentials. Native operator surface only.",
+      "surfaces": ["native"],
+      "optional": false
+    },
+    {
+      "name": "memphis_wallet_sign",
+      "tier": 2,
+      "effect": "process",
+      "description": "Sign a Solana transaction message with an Ed25519 seed held in the vault. The private key is decrypted inside a callback and never returned — only the base58 public key, the 64-byte signature, and a SHA-256 of the signed message.",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_web_fetch",
+      "tier": 2,
+      "effect": "network",
+      "description": "Fetch public URL",
+      "surfaces": ["native", "gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    },
+    {
+      "name": "memphis_web_search",
+      "tier": 2,
+      "effect": "network",
+      "description": "Search the web via DuckDuckGo (no API key needed)",
+      "surfaces": ["gateway-mcp", "gateway-inprocess"],
+      "optional": false
+    }
+  ]
+}

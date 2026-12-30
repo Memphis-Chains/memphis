@@ -1,3 +1,4 @@
+/* global showUsage */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const { invoke, Channel } = window.__TAURI__.core;
@@ -163,10 +164,10 @@ function select(index) {
   state.level = model().effort;
   controls();
 }
-function title(id) {
+function title(id, record) {
   if (!id) return 'Nowa rozmowa';
   if (state.titles.has(id)) return state.titles.get(id);
-  const rec = state.snapshot?.sessions.find((x) => x.id === id);
+  const rec = record || state.snapshot?.sessions.find((x) => x.id === id);
   if (id.startsWith('desktop-') && rec) {
     const t = new Date(rec.updated_at);
     if (!isNaN(t)) {
@@ -201,18 +202,6 @@ function recent() {
           : 'Nie udało się odczytać historii.',
       ),
     );
-}
-function show(view) {
-  state.view = view;
-  $('chat').hidden = view !== 'chat';
-  $('memoryView').hidden = view !== 'memory';
-  $('engineView').hidden = view !== 'engine';
-  $('heading').textContent =
-    view === 'chat' ? title(state.session) : view === 'memory' ? 'Pamięć' : 'Stan silnika';
-  for (const key of ['memory', 'engine']) $(key).classList.toggle('active', view === key);
-  recent();
-  if (view === 'memory') $('query').focus();
-  else if (view === 'chat') $('prompt').focus();
 }
 function stats(data) {
   $('build').textContent = 'Memphis ' + data.version + '  ·  Linux  ·  Tauri 2';
@@ -309,10 +298,10 @@ async function copy(text) {
   }
   notify('Skopiowano odpowiedź.');
 }
-function message(role, text, modelId) {
+function message(role, text, modelId, target = $('thread')) {
   $('welcome').hidden = true;
   const block = node('div', 'message ' + role);
-  $('thread').append(block);
+  target.append(block);
   if (role === 'user') {
     block.textContent = text;
     return;
@@ -345,6 +334,30 @@ function resize() {
   field.style.height = Math.max(56, field.scrollHeight) + 'px';
 }
 const drafts = new Map();
+let before = null;
+const older = $('older');
+older.onclick = async () => {
+  if (!before || state.loading || older.disabled) return;
+  const gen = state.read;
+  older.disabled = true;
+  try {
+    const page = await invoke('history', { session: state.session, before });
+    if (gen !== state.read) return;
+    const thread = $('thread');
+    const anchor = thread.firstElementChild;
+    const top = anchor?.getBoundingClientRect().top;
+    const fragment = document.createDocumentFragment();
+    for (const entry of page.rows) message(entry.role, entry.text, entry.model, fragment);
+    thread.prepend(fragment);
+    before = page.next;
+    older.hidden = !before;
+    if (anchor) $('scroll').scrollTop += anchor.getBoundingClientRect().top - top;
+  } catch (error) {
+    if (gen === state.read) notify(error);
+  } finally {
+    if (gen === state.read) older.disabled = false;
+  }
+};
 async function openSession(id = null) {
   if (busy()) return;
   $('modal').close();
@@ -354,8 +367,13 @@ async function openSession(id = null) {
   state.loading = true;
   controls();
   try {
-    const rows = id ? await invoke('history', { session: id }) : [];
+    const { rows, next } = id
+      ? await invoke('history', { session: id, before: null })
+      : { rows: [], next: null };
     if (gen !== state.read) return;
+    before = next;
+    older.hidden = !before;
+    older.disabled = false;
     state.session = id;
     const first = rows.find((row) => row.role === 'user');
     if (first && id.startsWith('desktop-') && !state.titles.has(id)) {
@@ -371,9 +389,10 @@ async function openSession(id = null) {
     resize();
     jump();
   } catch (error) {
-    notify(error);
+    if (gen === state.read) notify(error);
   } finally {
     if (gen === state.read) {
+      older.disabled = false;
       state.loading = false;
       controls();
       $('prompt').focus();
@@ -442,12 +461,14 @@ async function send(event) {
     const stick = nearEnd();
     const meta = [
       result.model,
-      result.tokens ? result.tokens + ' tok.' : '',
+      result.tokens != null ? (result.usage?.estimated ? '≈ ' : '') + result.tokens + ' tok.' : '',
       result.degraded ? 'tryb awaryjny' : '',
     ]
       .filter(Boolean)
       .join('  ·  ');
     reply.finish(result.text || streamed, meta);
+    if (result.usage || result.estimate)
+      reply.block.append(button('Kontekst', 'layers', () => showUsage(result), 'copy'));
     if (stick) jump();
     void refresh();
   } catch (error) {
@@ -462,7 +483,7 @@ async function send(event) {
     state.busy = false;
     controls();
     $('progress').hidden = true;
-    $('prompt').focus();
+    if (state.view === 'chat') $('prompt').focus();
   }
 }
 
@@ -543,69 +564,74 @@ function reasoning() {
 }
 function findSession() {
   if (busy()) return;
-  const box = dialog('Ostatnie rozmowy'),
+  const box = dialog('Wszystkie rozmowy'),
     q = node('input'),
-    list = node('div');
+    list = node('div', 'session-options'),
+    note = node('p', 'info');
+  note.setAttribute('role', 'status');
   q.type = 'search';
-  q.placeholder = 'Wpisz nazwę lub identyfikator…';
-  box.append(q, list);
-  q.oninput = () => {
-    list.replaceChildren();
-    const text = q.value.toLocaleLowerCase('pl');
-    for (const s of state.snapshot?.sessions || []) {
-      if ((s.id + ' ' + title(s.id)).toLocaleLowerCase('pl').includes(text))
-        list.append(button(title(s.id), 'chat', () => openSession(s.id)));
+  q.placeholder = 'Identyfikator lub tytuł z tego okna…';
+  q.setAttribute('aria-label', 'Szukaj rozmowy');
+  const more = button('Pokaż kolejne rozmowy', 'down', () => load(next), 'discover');
+  more.hidden = true;
+  box.append(q, list, note, more);
+  let next = null,
+    generation = 0,
+    timer;
+  const seen = new Set();
+  async function load(after) {
+    if (!q.isConnected || !$('modal').open) return;
+    const gen = ++generation;
+    const query = q.value.trim().toLocaleLowerCase('pl');
+    const aliases = query
+      ? [...state.titles]
+          .filter(([, label]) => label.toLocaleLowerCase('pl').includes(query))
+          .map(([id]) => id)
+      : [];
+    more.disabled = true;
+    note.textContent = 'Wczytywanie…';
+    try {
+      const page = await invoke('sessions', { query, aliases, after });
+      if (gen !== generation || !q.isConnected) return;
+      next = page.next;
+      for (const item of page.rows) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        const label = title(item.id, item);
+        const b = button(
+          label,
+          'chat',
+          () => openSession(item.id),
+          item.id === state.session ? 'chosen' : '',
+        );
+        b.title = item.id;
+        if (label !== item.id) b.querySelector('span').append(node('code', '', item.id));
+        if (drafts.has(item.id) || (state.session === item.id && $('prompt').value))
+          b.append(node('small', '', 'Szkic'));
+        list.append(b);
+      }
+      more.hidden = !next;
+      note.textContent = seen.size ? 'Wyświetlono · ' + seen.size : 'Brak pasujących rozmów.';
+    } catch (error) {
+      if (gen === generation) note.textContent = String(error);
+    } finally {
+      if (gen === generation) more.disabled = false;
     }
-    if (!list.childElementCount) list.append(node('p', 'info', 'Brak pasujących rozmów.'));
+  }
+  q.oninput = () => {
+    generation++;
+    list.replaceChildren();
+    seen.clear();
+    more.hidden = true;
+    note.textContent = 'Wyszukiwanie…';
+    clearTimeout(timer);
+    timer = setTimeout(() => load(null), 150);
   };
   q.onkeydown = (e) => {
     if (e.key === 'Enter') list.querySelector('button')?.click();
   };
-  q.oninput();
+  void load(null);
   q.focus();
-}
-let searchId = 0;
-$('lookup').onsubmit = async (e) => {
-  e.preventDefault();
-  const text = $('query').value.trim();
-  if (!text) return;
-  const gen = ++searchId,
-    list = $('matches');
-  list.replaceChildren(node('p', '', 'Szukam…'));
-  try {
-    const hits = await invoke('search', { text });
-    if (gen !== searchId) return;
-    list.replaceChildren();
-    if (!hits.length) list.append(node('p', '', 'Brak wyników dla tej frazy.'));
-    for (const hit of hits) {
-      const card = node('article');
-      card.append(
-        node('small', '', hit.chain + '  /  #' + hit.index + '  ·  ' + hit.kind),
-        node('strong', '', hit.summary),
-      );
-      if (hit.snippet && hit.snippet !== hit.summary) card.append(node('p', '', hit.snippet));
-      list.append(card);
-    }
-  } catch (error) {
-    if (gen === searchId) list.replaceChildren(node('p', '', String(error)));
-  }
-};
-function shortcuts() {
-  const box = dialog('Skróty klawiaturowe');
-  for (const [key, label] of [
-    ['Ctrl N', 'Nowa rozmowa'],
-    ['Ctrl K', 'Szukaj rozmowy'],
-    ['Ctrl M', 'Pamięć'],
-    ['Ctrl B', 'Panel boczny'],
-    ['Ctrl /', 'Skróty klawiaturowe'],
-    ['Enter', 'Wyślij'],
-    ['Shift Enter', 'Nowa linia'],
-    ['Esc', 'Zamknij panel lub zatrzymaj odpowiedź'],
-  ]) {
-    const row = node('div', 'row shortcut', label);
-    row.append(node('kbd', '', key));
-    box.append(row);
-  }
 }
 $('composer').onsubmit = send;
 $('prompt').oninput = () => {
@@ -626,8 +652,8 @@ $('engine').onclick = () => show('engine');
 $('panel').onclick = () => document.body.classList.toggle('fold');
 $('new').onclick = () => openSession();
 $('find').onclick = findSession;
-$('help').onclick = shortcuts;
-$('refresh').onclick = refresh;
+$('home').onclick = () => show('chat');
+
 $('memory').onclick = $('recall').onclick = () => show('memory');
 $('close').onclick = () => $('modal').close();
 $('choose').onclick = chooseModel;

@@ -12,9 +12,11 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 memphis-operator = { path = "../../crates/memphis-operator" }
+rusqlite = "0.41"
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
 
 [features]
 default = ["custom-protocol"]

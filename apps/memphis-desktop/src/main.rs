@@ -1,6 +1,12 @@
+#[path = "../../../crates/memphis-tui/src/backup_evidence.rs"]
+mod backup_evidence;
+mod conversations;
 mod engine;
+mod management;
 mod media;
 mod policy;
+mod recovery;
+mod workspace;
 use engine::{Desktop, Model, Result, Turn};
 use memphis_operator::OperatorRuntime;
 use policy::Policy;
@@ -32,9 +38,39 @@ async fn models(state: State<'_, Desktop>) -> Result<Vec<Model>> {
 }
 
 #[tauri::command]
-async fn history(state: State<'_, Desktop>, session: String) -> Result<Value> {
+async fn history(
+    state: State<'_, Desktop>,
+    session: String,
+    before: Option<String>,
+) -> Result<Value> {
     let runtime = state.runtime.clone();
-    work(move || engine::history(&runtime, &session)).await
+    work(move || {
+        engine::admitted(&runtime)?;
+        engine::validate_session(&session)?;
+        let before = before
+            .map(|id| id.parse::<i64>())
+            .transpose()
+            .map_err(|_| "Nieprawidłowa pozycja w historii.")?;
+        conversations::history(&runtime.config().database_path, &session, before)
+            .map_err(|_| "Nie można wczytać rozmowy.")
+    })
+    .await
+}
+
+#[tauri::command]
+async fn sessions(
+    state: State<'_, Desktop>,
+    query: String,
+    aliases: Vec<String>,
+    after: Option<[String; 2]>,
+) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        conversations::sessions(&runtime.config().database_path, &query, &aliases, after)
+            .map_err(|_| "Nie można odczytać listy rozmów.")
+    })
+    .await
 }
 
 #[tauri::command]
@@ -64,7 +100,9 @@ async fn system(state: State<'_, Desktop>) -> Result<Value> {
 
 #[tauri::command]
 fn requests(state: State<'_, Desktop>) -> Value {
-    json!(memphis_operator::pending_evolve_requests(state.runtime.config()))
+    json!(memphis_operator::pending_evolve_requests(
+        state.runtime.config()
+    ))
 }
 
 #[tauri::command]
@@ -95,6 +133,34 @@ fn stop(state: State<'_, Desktop>) -> bool {
 #[tauri::command]
 fn tools() -> Value {
     json!(memphis_operator::native_tool_catalog())
+}
+
+#[tauri::command]
+fn feature_catalog() -> Result<Value> {
+    workspace::catalog()
+}
+
+#[tauri::command]
+async fn management(state: State<'_, Desktop>, area: management::Area) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || management::read(&runtime, area)).await
+}
+
+#[tauri::command]
+async fn operations(state: State<'_, Desktop>) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || workspace::operations(&runtime)).await
+}
+
+#[tauri::command]
+async fn recovery(state: State<'_, Desktop>) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    work(move || {
+        engine::admitted(&runtime)?;
+        recovery::summary(&runtime.config().database_path)
+            .map_err(|_| "Nie można odczytać stanu operacji. Sprawdź memphis recovery list.")
+    })
+    .await
 }
 
 #[tauri::command]
@@ -135,16 +201,17 @@ async fn run_tool(
     if busy {
         return Ok(json!({ "ok": false, "error": "Poczekaj na zakończenie odpowiedzi." }));
     }
-    let tier = policy.max();
+    let request = policy.request().map_err(str::to_string)?;
     let runtime = state.runtime.clone();
     let arguments = args.unwrap_or_else(|| json!({}));
     let outcome = work(move || {
-        Ok(
-            match memphis_operator::run_native_tool(&runtime, &name, arguments, tier) {
-                Ok(payload) => json!({ "ok": true, "output": payload }),
-                Err(error) => json!({ "ok": false, "error": error.to_string() }),
-            },
-        )
+        engine::admitted(&runtime)?;
+        let result = request
+            .dispatch(|tier| memphis_operator::run_native_tool(&runtime, &name, arguments, tier))?;
+        Ok(match result {
+            Ok(payload) => json!({ "ok": true, "output": payload }),
+            Err(error) => json!({ "ok": false, "error": error.to_string() }),
+        })
     })
     .await;
     Ok(outcome.unwrap_or_else(|message| json!({ "ok": false, "error": message })))
@@ -152,10 +219,8 @@ async fn run_tool(
 
 #[tauri::command]
 async fn list_dir(policy: State<'_, Policy>, path: String) -> Result<Value> {
-    if policy.max() < 2 {
-        return Err("Odczyt plików wymaga poziomu uprawnień 2.");
-    }
-    work(move || media::listing(&path)).await
+    let request = policy.request()?;
+    work(move || request.dispatch_file_read(|| media::listing(&path))).await
 }
 
 fn run() -> Result<()> {
@@ -265,7 +330,10 @@ fn run() -> Result<()> {
             let requests = memphis_operator::pending_evolve_requests(desktop.runtime.config());
             let exact = engine::search(&desktop.runtime, "test", None, None);
             let semantic = engine::search(&desktop.runtime, "test", Some("semantic"), None);
-            let provider_count = providers["providers"].as_array().map(|l| l.len()).unwrap_or(0);
+            let provider_count = providers["providers"]
+                .as_array()
+                .map(|l| l.len())
+                .unwrap_or(0);
             let ok = provider_count > 0 && system.is_ok() && exact.is_ok();
             println!(
                 "{}",
@@ -280,10 +348,15 @@ fn run() -> Result<()> {
                     "semanticSearch": semantic.is_ok(),
                 })
             );
-            return if ok { Ok(()) } else { Err("Sprawdzenie API widoków nie przeszło.") };
+            return if ok {
+                Ok(())
+            } else {
+                Err("Sprawdzenie API widoków nie przeszło.")
+            };
         }
         Some("--check-tools") => {
-            let listing = media::listing("~").map(|value| value["entries"].as_array().map(|e| e.len()).unwrap_or(0));
+            let listing = media::listing("~")
+                .map(|value| value["entries"].as_array().map(|e| e.len()).unwrap_or(0));
             let exec = memphis_operator::run_native_tool(
                 &desktop.runtime,
                 "memphis_exec",
@@ -297,7 +370,9 @@ fn run() -> Result<()> {
                 0,
             );
             let ok = listing.is_ok()
-                && exec.as_ref().is_ok_and(|payload| payload.contains("memphis-desktop-check"))
+                && exec
+                    .as_ref()
+                    .is_ok_and(|payload| payload.contains("memphis-desktop-check"))
                 && denied.is_err();
             println!(
                 "{}",
@@ -309,7 +384,11 @@ fn run() -> Result<()> {
                     "policyTier": policy.max(),
                 })
             );
-            return if ok { Ok(()) } else { Err("Sprawdzenie narzędzi nie przeszło.") };
+            return if ok {
+                Ok(())
+            } else {
+                Err("Sprawdzenie narzędzi nie przeszło.")
+            };
         }
         None => (),
         _ => return Err("Nieobsługiwany argument."),
@@ -325,6 +404,7 @@ fn run() -> Result<()> {
             overview,
             models,
             history,
+            sessions,
             search,
             providers,
             system,
@@ -332,6 +412,10 @@ fn run() -> Result<()> {
             chat,
             stop,
             tools,
+            feature_catalog,
+            operations,
+            management,
+            recovery,
             permissions,
             set_permissions,
             run_tool,

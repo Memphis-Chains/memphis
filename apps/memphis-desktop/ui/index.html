@@ -7,6 +7,9 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="extra.css" />
     <script defer src="app.js"></script>
+    <link rel="stylesheet" href="workspace.css" />
+    <script defer src="management.js"></script>
+    <script defer src="workspace.js"></script>
     <script defer src="panel.js"></script>
   </head>
   <body>
@@ -15,8 +18,9 @@
       <button id="new" class="primary" title="Nowa rozmowa (Ctrl+N)">
         <i data-icon="plus"></i>Nowa rozmowa<kbd>Ctrl N</kbd>
       </button>
-      <nav>
+      <nav aria-label="Nawigacja">
         <button id="find"><i data-icon="search"></i>Szukaj rozmowy<kbd>Ctrl K</kbd></button>
+        <button id="home"><i data-icon="chat"></i>Rozmowa</button>
         <button id="memory"><i data-icon="layers"></i>Pamięć</button>
       </nav>
       <div class="section-label">Ostatnie rozmowy</div>
@@ -70,6 +74,7 @@
               <button id="recall"><i data-icon="layers"></i>Przeszukaj pamięć</button>
             </div>
           </div>
+          <button type="button" id="older" hidden>Wczytaj wcześniejsze wiadomości</button>
           <div id="thread" role="log" aria-live="polite"></div>
         </div>
         <div id="bottom">
@@ -125,10 +130,7 @@
         <p id="build"></p>
         <div id="metrics"></div>
         <div id="details"></div>
-        <p>
-          Poziom uprawnień narzędzi ustawisz w Ustawieniach (domyślnie Tier 2 — pełna kontrola
-          komputera).
-        </p>
+        <p>Poziom narzędzi zmienisz w ustawieniach. Każde wywołanie sprawdza silnik.</p>
         <button class="back"><i data-icon="left"></i>Wróć do rozmowy</button>
       </section>
       <div id="toast" role="status" hidden></div>

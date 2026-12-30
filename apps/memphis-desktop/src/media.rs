@@ -13,9 +13,7 @@ use std::borrow::Cow;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use memphis_operator::code_read::{
-    assert_not_blocked, assert_within_read_roots, resolve_path,
-};
+use memphis_operator::code_read::{assert_not_blocked, assert_within_read_roots, resolve_path};
 use tauri::http::{header, Request, Response, StatusCode};
 
 use crate::policy::Policy;

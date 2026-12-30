@@ -148,31 +148,18 @@ export default [
     },
   },
   {
-    // The desktop window's static assets (Tauri webview). Like the public
-    // site they run in a browser, not in Node. `app.js` loads first and
-    // defines the shared helpers (`$`, `node`, `icon`, `button`, `dialog`,
-    // `notify`, `state`, `title`, `recent`, `show`, `paths`, `invoke`) that
-    // `panel.js` calls as globals.
+    // Tauri loads these classic scripts into a single WebKit global scope.
     files: ['apps/memphis-desktop/ui/**/*.js'],
     languageOptions: {
+      sourceType: 'script',
       globals: {
         ...nodeGlobals,
         crypto: 'readonly',
         document: 'readonly',
         navigator: 'readonly',
         window: 'readonly',
-        $: 'readonly',
-        button: 'readonly',
-        dialog: 'readonly',
-        icon: 'readonly',
-        invoke: 'readonly',
-        node: 'readonly',
-        notify: 'readonly',
-        paths: 'readonly',
-        recent: 'readonly',
+        Option: 'readonly',
         show: 'readonly',
-        state: 'readonly',
-        title: 'readonly',
       },
     },
   },

@@ -20,6 +20,8 @@ import {
   parseToolManifest,
   serializeToolManifest,
 } from '../src/gateway/tool-manifest.js';
+import { buildCommandUsageLine, helpCommandStarters } from '../src/infra/cli/command-usage.js';
+import { CLI_COMMAND_REGISTRY } from '../src/infra/cli/registry.js';
 
 const CATALOG_TARGET = resolve('tests/fixtures/native-tool-contract.json');
 const EXECUTOR_TARGET = resolve('crates/memphis-operator/src/chat_tool_executor.rs');
@@ -72,6 +74,132 @@ if (JSON.stringify(manifestNative) !== JSON.stringify(rustNative)) {
   );
 }
 
+// S9 pairs the declared tool surface with concrete provider routes. A
+// registry entry by itself cannot establish CLI, HTTP or TUI support.
+const matrixPath = resolve('docs/generated/capabilities.md');
+const providerRoutes = readFileSync('src/infra/http/routes/provider-diagnostics.ts', 'utf8');
+const cli = readFileSync('src/infra/cli/handlers/system.handler.ts', 'utf8');
+const tui = readFileSync('crates/memphis-tui/src/app.rs', 'utf8');
+const diagnostics = [
+  ['inspect', 'inspect', 'get', 'memphis_credential_inspect', 'configuration'],
+  ['credential-check', 'credential-probe', 'post', 'memphis_credential_probe', 'local decryption'],
+  ['probe', 'probe', 'post', 'memphis_provider_probe', 'remote generation, may incur charges'],
+];
+const rows = diagnostics.map(([operation, route, verb, name, evidence]) => {
+  const path = '/v1/providers/' + route;
+  if (
+    !cli.includes("context.args.subcommand === '" + operation + "'") ||
+    !tui.includes('"/providers inspect|credential-check|probe') ||
+    !providerRoutes.includes('app.' + verb + "('" + path + "'") ||
+    !manifest.tools.some((t) => t.name === name && t.surfaces.includes('gateway-mcp'))
+  )
+    throw Error('Missing provider diagnostic transport for ' + operation);
+  return (
+    '| ' +
+    operation +
+    ' | ' +
+    verb.toUpperCase() +
+    ' ' +
+    path +
+    ' | ' +
+    name +
+    ' | ' +
+    evidence +
+    ' |'
+  );
+});
+const tools = manifest.tools.map((t) => {
+  const arm = (s: (typeof t.surfaces)[number]) =>
+    !t.surfaces.includes(s)
+      ? 'unsupported'
+      : s !== 'native' && t.gatewayHidden
+        ? 'hidden'
+        : t.featureFlag
+          ? 'optional'
+          : 'available';
+  return [
+    '| ' + t.name,
+    t.tier,
+    t.effect.class,
+    arm('native'),
+    arm('gateway-mcp'),
+    arm('gateway-inprocess') + ' |',
+  ].join(' | ');
+});
+const matrix = await prettier.format(
+  [
+    '# Memphis capabilities',
+    'Generated from the tool manifest and provider dispatchers. Availability still depends on runtime policy, optional integrations and local permissions.',
+    '## Provider diagnostics',
+    'The CLI uses memphis providers with --provider. The TUI uses /providers followed by the operation and provider.',
+    '',
+    '| CLI and TUI operation | HTTP route | MCP | Evidence |',
+    '|---|---|---|---|',
+    ...rows,
+    '',
+    '## Registered tools',
+    '| Name | Tier | Effect | Native | MCP | In-process |',
+    '|---|---|---|---|---|---|',
+    ...tools,
+    '',
+  ].join('\n'),
+  { ...(await prettier.resolveConfig(matrixPath)), filepath: matrixPath },
+);
+if (!existsSync(matrixPath) || readFileSync(matrixPath, 'utf8') !== matrix) {
+  if (process.argv.includes('--check'))
+    throw Error('Run npm run ops:sync-tool-manifest to refresh the capability matrix');
+  mkdirSync(dirname(matrixPath), { recursive: true });
+  writeFileSync(matrixPath, matrix);
+}
+
+// Keep discovery separate from execution. Only the Rust runtime can authorize
+// a native tool. Other surfaces are searchable documentation in Desktop.
+const commandGroups = buildCommandUsageLine('<provider>').split(' | ');
+const starters = [...new Set(CLI_COMMAND_REGISTRY.flatMap((entry) => entry.commands))];
+const terminal = starters
+  .filter((s): s is string => !!s)
+  .sort()
+  .map((name) => {
+    // The compact chat group also contains "agents", "trust" and "mcp".
+    // Do not mistake "status" in a subcommand list for a new top-level route.
+    const usage = commandGroups.filter((group) => {
+      const first = group.split(/[\s[]/, 1)[0];
+      return first.includes('|') ? helpCommandStarters(group).has(name) : first === name;
+    });
+    return { name, usage };
+  });
+const help = tui.split('const HELP_ENTRIES: &[HelpEntry] = &[')[1]?.split('\n];')[0];
+if (!help) throw Error('Cannot read TUI command routes');
+const consoleHelp = [
+  ...help.matchAll(/display:\s*"([^"]+)",[\s\S]*?route:\s*CommandRoute::(\w+),/g),
+].map(([, display, route]) => ({ display, route }));
+if (!consoleHelp.length || consoleHelp.length !== help.split('HelpEntry {').length - 1)
+  throw Error('Desktop must account for each TUI help entry');
+const catalogue = {
+  version: 1,
+  cli: terminal,
+  tui: consoleHelp,
+  tools: manifest.tools.map(
+    ({ name, tier, effect, surfaces, gatewayHidden, featureFlag, description }) => ({
+      name,
+      tier,
+      effect: effect.class,
+      description,
+      surfaces: surfaces.filter((s) => s === 'native' || !gatewayHidden),
+      optional: Boolean(featureFlag),
+    }),
+  ),
+};
+const desktopPath = resolve('docs/generated/desktop-catalog.v1.json');
+const contents = await prettier.format(JSON.stringify(catalogue), {
+  ...(await prettier.resolveConfig(desktopPath)),
+  filepath: desktopPath,
+});
+if (!existsSync(desktopPath) || readFileSync(desktopPath, 'utf8') !== contents) {
+  if (process.argv.includes('--check'))
+    throw Error('Run npm run ops:sync-tool-manifest to refresh the desktop catalog');
+  writeFileSync(desktopPath, contents);
+}
 const current = existsSync(MANIFEST_TARGET) ? readFileSync(MANIFEST_TARGET, 'utf8') : '';
 if (current === serialized) {
   console.log('[sync-tool-manifest] up to date');

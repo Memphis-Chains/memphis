@@ -1,3 +1,4 @@
+/* global $, button, dialog, icon, invoke, node, notify, paths, recent, state, title, busy, createWorkspace, desktopViews, refresh, toolTitles */
 'use strict';
 // Kokpit okna Memphis: Narzędzia, Terminal, Pliki i media, Dostawcy,
 // Vault, Propozycje, Ustawienia oraz tryby wyszukiwania pamięci.
@@ -36,21 +37,20 @@
 
   // --- panel boczny ---
   const sidebar = {};
-  for (const [key, label, symbol] of [
-    ['tools', 'Narzędzia', 'plan'],
-    ['terminal', 'Terminal', 'terminal'],
-    ['files', 'Pliki i media', 'folder'],
-    ['providers', 'Dostawcy', 'plug'],
-    ['vault', 'Vault', 'lock'],
-    ['evolve', 'Propozycje', 'activity'],
-    ['settings', 'Ustawienia', 'gear'],
-  ]) {
+  paths.grid = 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z';
+  paths.store =
+    'M4 10v11h16V10M2 9l2-6h16l2 6a3 3 0 0 1-5 2 3 3 0 0 1-5 0 3 3 0 0 1-5 0 3 3 0 0 1-5-2zM9 21v-6h6v6';
+  for (const key of ['center', 'tools', 'files', 'operations', 'agora', 'settings']) {
+    const [label, symbol] = desktopViews[key];
     const b = node('button');
     b.id = 'nav-' + key;
     b.type = 'button';
     b.append(icon(symbol), node('span', '', label));
     b.onclick = () => show(key);
-    railNav.append(b);
+    if (key === 'center') b.append(node('kbd', '', 'Ctrl P'));
+    if (key === 'agora') b.append(node('small', 'module-tag', 'Plan'));
+    if (key === 'settings') $('rail').insertBefore(b, $('engine'));
+    else railNav.append(b);
     sidebar[key] = b;
   }
 
@@ -92,19 +92,127 @@
   toolsOut.hidden = true;
   toolsView.append(toolsNote, toolsFilter, toolsList, toolsOut, backButton());
 
-  function skeleton(schema) {
-    const shape = {};
-    const props = schema?.properties || {};
-    for (const [key, spec] of Object.entries(props)) {
-      const type = spec?.type || (spec?.anyOf ? spec.anyOf[0]?.type : undefined);
-      if (type === 'string') shape[key] = spec.default ?? '';
-      else if (type === 'number' || type === 'integer') shape[key] = spec.default ?? 0;
-      else if (type === 'boolean') shape[key] = spec.default ?? false;
-      else if (type === 'array') shape[key] = spec.default ?? [];
-      else if (type === 'object') shape[key] = spec.default ?? {};
-      else shape[key] = spec.default ?? null;
+  // Optional fields stay absent until the operator supplies them.
+  function argumentEditor(schema) {
+    const form = node('div', 'tool-fields');
+    const raw = node('textarea', 'args');
+    raw.rows = 8;
+    raw.hidden = true;
+    raw.spellcheck = false;
+    raw.setAttribute('aria-label', 'Argumenty JSON');
+    const fields = [];
+    const names = {
+      query: 'Zapytanie',
+      content: 'Treść',
+      tags: 'Tagi',
+      title: 'Tytuł',
+      choice: 'Decyzja',
+      context: 'Kontekst',
+      chain: 'Łańcuch',
+      limit: 'Limit',
+      action: 'Działanie',
+      path: 'Ścieżka',
+      command: 'Polecenie',
+      pattern: 'Wzorzec',
+      url: 'Adres URL',
+      updates: 'Zmiany',
+    };
+    for (const [key, spec] of Object.entries(schema?.properties || {})) {
+      const required = schema.required?.includes(key);
+      const kind = spec.type || 'json';
+      const json = ['array', 'object', 'json'].includes(kind);
+      const label = node('label', 'tool-field');
+      label.append(
+        node('span', '', (names[key] || key) + (required ? ' *' : '') + (json ? ' · JSON' : '')),
+      );
+      const options = spec.enum || (kind === 'boolean' ? [true, false] : null);
+      const input = node(
+        options
+          ? 'select'
+          : json || ['content', 'context', 'choice'].includes(key)
+            ? 'textarea'
+            : 'input',
+      );
+      if (options) {
+        input.append(new Option('Wybierz…', ''));
+        for (const v of options) input.append(new Option(String(v), String(v)));
+      } else if (['integer', 'number'].includes(kind)) {
+        input.type = 'number';
+        input.step = kind === 'integer' ? '1' : 'any';
+        if (spec.minimum != null) input.min = String(spec.minimum);
+        if (spec.maximum != null) input.max = String(spec.maximum);
+      } else if (spec.maxLength) input.maxLength = spec.maxLength;
+      if (spec.default != null) input.placeholder = String(spec.default);
+      else if (json) input.placeholder = kind === 'array' ? '[]' : '{}';
+      if (spec.description) input.title = spec.description;
+      input.name = key;
+      input.required = Boolean(required);
+      label.append(input);
+      if (spec.description) label.append(node('small', '', spec.description));
+      form.append(label);
+      fields.push({ key, kind, json, input });
     }
-    return shape;
+    function read(validate) {
+      if (!raw.hidden) {
+        const value = JSON.parse(raw.value);
+        if (!value || Array.isArray(value) || typeof value !== 'object')
+          throw Error('Podaj obiekt JSON.');
+        return value;
+      }
+      const result = {};
+      for (const { key, kind, json, input } of fields) {
+        if (validate && !input.reportValidity()) throw Error('Sprawdź pole ' + key + '.');
+        if (!input.value.trim()) {
+          if (validate && input.required) throw Error('Uzupełnij pole ' + key + '.');
+          continue;
+        }
+        let value = input.value;
+        if (json) {
+          try {
+            value = JSON.parse(value);
+          } catch {
+            throw Error('Sprawdź JSON w polu ' + key + '.');
+          }
+          if (
+            kind !== 'json' &&
+            (kind === 'array'
+              ? !Array.isArray(value)
+              : !value || Array.isArray(value) || typeof value !== 'object')
+          )
+            throw Error('Niewłaściwy typ pola ' + key + '.');
+        } else if (kind === 'boolean') value = value === 'true';
+        else if (['integer', 'number'].includes(kind)) value = Number(value);
+        result[key] = value;
+      }
+      return result;
+    }
+    const toggle = button('Edytuj jako JSON', 'code', () => {
+      try {
+        if (raw.hidden) {
+          raw.value = JSON.stringify(read(false), null, 2);
+          raw.hidden = false;
+          form.hidden = true;
+          toggle.querySelector('span').textContent = 'Pokaż formularz';
+          raw.focus();
+        } else {
+          const values = read(false);
+          if (Object.keys(values).some((key) => !fields.some((f) => f.key === key)))
+            throw Error('Dodatkowe pola można edytować tylko w JSON.');
+          for (const { key, json, input } of fields)
+            input.value =
+              values[key] == null ? '' : json ? JSON.stringify(values[key]) : String(values[key]);
+          raw.hidden = true;
+          form.hidden = false;
+          toggle.querySelector('span').textContent = 'Edytuj jako JSON';
+        }
+      } catch (error) {
+        const status = modal.querySelector('.form-error');
+        if (status)
+          status.textContent =
+            error instanceof SyntaxError ? 'Sprawdź poprawność JSON.' : error.message;
+      }
+    });
+    return { read: () => read(true), form, raw, toggle };
   }
 
   function showResult(name, result) {
@@ -116,20 +224,22 @@
   }
 
   function runDialog(tool) {
+    if (busy()) return;
     modal.classList.add('wide');
-    const box = dialog(tool.name + '  ·  Tier ' + tool.tier);
+    const box = dialog((toolTitles[tool.name.slice(8)] || tool.name) + '  ·  Tier ' + tool.tier);
     const desc = node('p', 'info', tool.description || '');
-    const area = node('textarea', 'args');
-    area.rows = 8;
-    area.spellcheck = false;
-    area.value = JSON.stringify(skeleton(tool.input_schema), null, 2);
+    const editor = argumentEditor(tool.input_schema);
+    const feedback = node('p', 'form-error');
+    feedback.setAttribute('role', 'alert');
     const go = button('Uruchom', 'send', run, 'primary');
     async function run() {
       let args;
       try {
-        args = JSON.parse(area.value.trim() || '{}');
-      } catch {
-        notify('Argumenty muszą być poprawnym JSON-em.');
+        args = editor.read();
+        feedback.textContent = '';
+      } catch (error) {
+        feedback.textContent =
+          error instanceof SyntaxError ? 'Argumenty muszą być poprawnym JSON-em.' : error.message;
         return;
       }
       go.disabled = true;
@@ -147,52 +257,72 @@
     }
     box.append(
       desc,
-      area,
+      editor.form,
+      editor.raw,
+      editor.toggle,
+      feedback,
       go,
-      node(
-        'p',
-        'info',
-        'Wywołanie idzie przez ten sam executor i tę samą bramkę tierów, co wywołania modelu.',
-      ),
+      node('p', 'info', 'Każde uruchomienie wymaga zgody silnika. Pole oznaczone * jest wymagane.'),
     );
-    area.focus();
+    (editor.form.querySelector('input,textarea,select') || editor.toggle).focus();
   }
 
   function renderTools() {
-    const tier = out.perms?.tier ?? 2;
+    const tier = out.perms?.tier;
     toolsNote.textContent =
       'Katalog narzędzi Memphis. Poziom uprawnień okna: Tier ' +
-      tier +
-      '. Narzędzia powyżej tego poziomu silnik odrzuci.';
+      (tier ?? '—') +
+      '. Ostateczną zgodę sprawdza silnik.';
     const filter = toolsFilter.value.trim().toLocaleLowerCase('pl');
     toolsList.replaceChildren();
     let shown = 0;
     for (const tool of out.tools || []) {
-      const haystack = (tool.name + ' ' + (tool.description || '')).toLocaleLowerCase('pl');
+      const label = toolTitles[tool.name.slice(8)] || tool.name;
+      const haystack = (label + ' ' + tool.name + ' ' + (tool.description || '')).toLocaleLowerCase(
+        'pl',
+      );
       if (filter && !haystack.includes(filter)) continue;
       shown++;
       const card = node('article');
       const head = node('div', 'tool-head');
       head.append(
-        node('strong', '', tool.name),
+        node('strong', '', label),
         node('span', 'badge t' + tool.tier, 'Tier ' + tool.tier),
       );
       if (tool.read_only) head.append(node('span', 'badge ro', 'tylko odczyt'));
-      if (tool.tier > tier) head.append(node('span', 'badge off', 'zablokowane'));
-      card.append(head);
-      if (tool.description) card.append(node('p', 'info', tool.description));
-      card.append(button('Uruchom', 'send', () => runDialog(tool), 'primary'));
+      if (tier == null || tool.tier > tier) head.append(node('span', 'badge off', 'zablokowane'));
+      const prepare = button('Otwórz', 'right', () => runDialog(tool), 'module-switch');
+      prepare.disabled = tier == null || tool.tier > tier;
+      head.append(prepare);
+      card.append(head, node('small', '', tool.name));
+      if (!toolTitles[tool.name.slice(8)] && tool.description)
+        card.append(node('p', 'info', tool.description));
       toolsList.append(card);
     }
     if (!shown) toolsList.append(node('p', 'info', 'Brak narzędzi pasujących do filtra.'));
   }
   toolsFilter.oninput = renderTools;
 
+  async function openTool(name) {
+    if (busy()) return;
+    try {
+      const [tools, perms] = await Promise.all([invoke('tools'), invoke('permissions')]);
+      const tool = tools.find((t) => t.name === name);
+      if (!tool) return notify('Tego narzędzia nie ma w bieżącym silniku.');
+      if (tool.tier > perms.tier) return notify('Wymagany poziom Tier ' + tool.tier + '.');
+      out.perms = perms;
+      out.tools = tools;
+      show('tools');
+      runDialog(tool);
+    } catch {
+      notify('Nie można sprawdzić dostępności narzędzia.');
+    }
+  }
   async function loadTools() {
     try {
       out.perms = await invoke('permissions');
     } catch {
-      // Permission read is best-effort; the view still renders the catalog.
+      out.perms = null;
     }
     if (out.tools) {
       renderTools();
@@ -368,9 +498,10 @@
           return;
         }
         const inner = unwrap(result.output);
-        let text = inner.ok && inner.value && typeof inner.value === 'object'
-          ? inner.value.content ?? inner.value.text ?? JSON.stringify(inner.value, null, 2)
-          : String(inner.value ?? result.output ?? '');
+        let text =
+          inner.ok && inner.value && typeof inner.value === 'object'
+            ? (inner.value.content ?? inner.value.text ?? JSON.stringify(inner.value, null, 2))
+            : String(inner.value ?? result.output ?? '');
         preview.append(node('pre', '', text));
       } catch (error) {
         preview.append(node('p', 'info', String(error)));
@@ -451,7 +582,9 @@
         row.append(node('strong', '', value));
         card.append(row);
       }
-      const vision = (provider.capabilities || []).filter((c) => c.supportsVision).map((c) => c.model);
+      const vision = (provider.capabilities || [])
+        .filter((c) => c.supportsVision)
+        .map((c) => c.model);
       if (vision.length) card.append(node('p', 'info', 'Wizja: ' + vision.join(', ')));
       if (provider.error) card.append(node('p', 'info', 'Błąd: ' + provider.error));
       provList.append(card);
@@ -511,7 +644,13 @@
           ),
         );
         card.append(head);
-        card.append(node('small', '', 'odcisk ' + (entry.fingerprint || '—') + ' · ' + (entry.created_at || '—')));
+        card.append(
+          node(
+            'small',
+            '',
+            'odcisk ' + (entry.fingerprint || '—') + ' · ' + (entry.created_at || '—'),
+          ),
+        );
         vaultList.append(card);
       }
       if (!(vault.entries || []).length) vaultList.append(node('p', 'info', 'Vault jest pusty.'));
@@ -574,9 +713,9 @@
   const tierPick = node('div', 'tier-pick');
   const tierBtns = {};
   for (const [tier, label, hint] of [
-    [0, 'Tier 0', 'Pamięć i rozmowa. Bez zmian w systemie.'],
-    [1, 'Tier 1', 'Ustawienia i sekrety.'],
-    [2, 'Tier 2', 'Pełna kontrola komputera: kod, terminal, pliki.'],
+    [0, 'Tier 0', 'Rozmowa i podstawowe operacje pamięci.'],
+    [1, 'Tier 1', 'Operacje dopuszczone do poziomu 1.'],
+    [2, 'Tier 2', 'Kod, terminal i pliki zgodnie z polityką silnika.'],
   ]) {
     const b = node('button');
     b.type = 'button';
@@ -599,11 +738,7 @@
   function paintPermissions() {
     const tier = out.perms?.tier ?? 0;
     tierNote.textContent =
-      'Poziom uprawnień okna: Tier ' +
-      tier +
-      ' (maksymalny: ' +
-      (out.perms?.ceiling ?? 2) +
-      ').';
+      'Poziom uprawnień okna: Tier ' + tier + ' (maksymalny: ' + (out.perms?.ceiling ?? 2) + ').';
     for (const [key, b] of Object.entries(tierBtns)) {
       b.classList.toggle('chosen', Number(key) === tier);
     }
@@ -660,7 +795,7 @@
       const hits = await invoke('search', {
         text,
         mode: memMode.value,
-        chain: memChain.value.trim() || null,
+        chain: memMode.value === 'exact' ? memChain.value.trim() || null : null,
       });
       if (gen !== memSearchId) return;
       list.replaceChildren();
@@ -696,6 +831,11 @@
       ['Ctrl M', 'Pamięć'],
       ['Ctrl B', 'Panel boczny'],
       ['Ctrl /', 'Skróty klawiaturowe'],
+      ['Ctrl P', 'Centrum funkcji'],
+      ['Alt A', 'Agora'],
+      ['Alt W', 'Agora Worker'],
+      ['Alt S', 'Stan i zadania'],
+      ['Alt R', 'Odzyskiwanie rozmów'],
       ['Alt T', 'Narzędzia'],
       ['Alt E', 'Terminal'],
       ['Alt F', 'Pliki i media'],
@@ -713,44 +853,92 @@
     }
   };
 
-  // --- nawigacja: nadpisujemy show() z app.js ---
-  const labels = {
-    memory: 'Pamięć',
-    engine: 'Stan silnika',
-    tools: 'Narzędzia',
-    terminal: 'Terminal',
-    files: 'Pliki i media',
-    providers: 'Dostawcy',
-    vault: 'Vault',
-    evolve: 'Propozycje zmian',
-    settings: 'Ustawienia',
+  // Single router for the chat, panels and feature directory.
+  const workspace = createWorkspace(page, backButton, openTool);
+  sidebar.center.onclick = () => workspace.find('', 'views');
+  const views = Object.keys(desktopViews);
+  const loadView = {
+    tools: loadTools,
+    providers: () => loadProviders(false),
+    vault: loadVault,
+    evolve: loadRequests,
+    settings: loadPermissions,
+    center: workspace.loadCenter,
+    operations: workspace.loadOperations,
+    recovery: workspace.loadRecovery,
+    terminal: () => termInput.focus(),
+    files: () => !out.listing && loadDir(out.dir || '~'),
+    memory: () => $('query').focus(),
+    chat: () => $('prompt').focus(),
   };
-  const views = ['chat', 'memory', 'engine', 'tools', 'terminal', 'files', 'providers', 'vault', 'evolve', 'settings'];
   window.show = (target) => {
+    if (!views.includes(target)) return;
+    if (target !== 'chat' && target !== state.view) $(target + 'View').scrollTop = 0;
     state.view = target;
     for (const key of views) {
       const el = key === 'chat' ? $('chat') : $(key + 'View');
-      if (el) el.hidden = key !== target;
+      el.hidden = key !== target;
     }
-    $('heading').textContent = target === 'chat' ? title(state.session) : labels[target] || 'Memphis';
-    $('memory').classList.toggle('active', target === 'memory');
-    $('engine').classList.toggle('active', target === 'engine');
-    for (const [key, b] of Object.entries(sidebar)) b.classList.toggle('active', target === key);
+    $('heading').textContent = target === 'chat' ? title(state.session) : desktopViews[target][0];
+    for (const [key, b] of Object.entries({
+      ...sidebar,
+      chat: $('home'),
+      memory: $('memory'),
+      engine: $('engine'),
+    })) {
+      b.classList.toggle('active', target === key);
+      if (target === key) b.setAttribute('aria-current', 'page');
+      else b.removeAttribute('aria-current');
+    }
     recent();
-    if (target === 'chat') $('prompt').focus();
-    else if (target === 'memory') $('query').focus();
-    else if (target === 'tools') void loadTools();
-    else if (target === 'terminal') termInput.focus();
-    else if (target === 'files' && !out.listing) void loadDir(out.dir || '~');
-    else if (target === 'providers') void loadProviders(false);
-    else if (target === 'vault') void loadVault();
-    else if (target === 'evolve') void loadRequests();
-    else if (target === 'settings') void loadPermissions();
+    void loadView[target]?.();
   };
+  $('refresh').onclick = () => {
+    void refresh();
+    if (state.view === 'providers') void loadProviders(true);
+    else if (state.view === 'files') void loadDir(out.dir || '~');
+    else if (!['chat', 'memory', 'terminal'].includes(state.view)) void loadView[state.view]?.();
+  };
+  $('home').setAttribute('aria-current', 'page');
+  $('home').classList.add('active');
+  $('engineView').insertBefore(
+    button('Stan i zadania', 'activity', () => show('operations'), 'module-switch'),
+    $('engineView').querySelector('.back'),
+  );
+  const actions = node('div', 'quick-actions');
+  for (const [label, tool] of [
+    ['Wpis do dziennika', 'journal'],
+    ['Decyzja', 'decide'],
+    ['Zdarzenia', 'case_query'],
+    ['Profil', 'soul_read'],
+  ]) {
+    actions.append(button(label, null, () => openTool('memphis_' + tool)));
+  }
+  memoryView.insertBefore(actions, memControls);
+  memMode.onchange = () => {
+    memChain.hidden = memMode.value === 'semantic';
+  };
+  const settingsLinks = node('div', 'quick-actions');
+  for (const target of ['providers', 'vault', 'evolve', 'engine']) {
+    settingsLinks.append(
+      button(desktopViews[target][0], desktopViews[target][1], () => show(target)),
+    );
+  }
+  settingsView.insertBefore(settingsLinks, settingsView.querySelector('.back'));
 
   document.addEventListener('keydown', (event) => {
-    if (!event.altKey || event.ctrlKey || event.shiftKey || modal.open) return;
+    if (modal.open) return;
+    if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'p') {
+      event.preventDefault();
+      workspace.find('', 'views');
+      return;
+    }
+    if (!event.altKey || event.ctrlKey || event.shiftKey) return;
     const map = {
+      a: 'agora',
+      w: 'worker',
+      s: 'operations',
+      r: 'recovery',
       t: 'tools',
       e: 'terminal',
       f: 'files',

@@ -10,8 +10,40 @@ import tempfile
 import time
 
 APP = Path(__file__).resolve().parent
-LAUNCH = ["node", str(APP / "launch.mjs")]
+INSTALLED = "--installed" in sys.argv
+LAUNCH = [str(Path.home() / ".local/bin/memphis-desktop")] if INSTALLED else ["node", str(APP / "launch.mjs")]
 PROMPT = "Memphis Linux GUI test"
+
+
+def enter_prompt():
+    # The window is visible before WebKit has focused the input. In the
+    # disposable Xvfb session confirm the selection before submitting once.
+    selection = None
+    if os.environ.get("MEMPHIS_DESKTOP_XVFB_TEST") == "1":
+        try:
+            import gi
+            gi.require_version("Gtk", "3.0")
+            gi.require_version("Gdk", "3.0")
+            from gi.repository import Gdk, Gtk
+            selection = Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY)
+        except (ImportError, ValueError):
+            pass
+    if selection is None:
+        time.sleep(6)
+    for _ in range(8):
+        sp.run(["xdotool", "key", "ctrl+a"], check=True, timeout=5)
+        sp.run(["xdotool", "type", "--delay", "45", PROMPT], check=True, timeout=5)
+        if selection is None:
+            break
+        sp.run(["xdotool", "key", "ctrl+a"], check=True, timeout=5)
+        time.sleep(0.2)
+        if selection.wait_for_text() == PROMPT:
+            sp.run(["xdotool", "key", "End"], check=True, timeout=5)
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("The composer did not accept the complete test message")
+    sp.run(["xdotool", "key", "Return"], check=True, timeout=5)
 
 
 def run_window():
@@ -22,9 +54,7 @@ def run_window():
             text=True, timeout=25,
         ).splitlines()[0]
         sp.run(["xdotool", "windowfocus", "--sync", window], check=True, timeout=5)
-        time.sleep(3)
-        sp.run(["xdotool", "type", "--delay", "45", PROMPT], check=True)
-        sp.run(["xdotool", "key", "Return"], check=True)
+        enter_prompt()
         db = Path(os.environ["MEMPHIS_DATA_DIR"]) / "memphis.db"
         with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
             for _ in range(60):
@@ -57,6 +87,16 @@ def main():
         root = Path(directory)
         for folder in ("home", "run", "data/config", "tmp"):
             (root / folder).mkdir(parents=True, mode=0o700)
+        if INSTALLED:
+            # The launcher resolves both executables relative to HOME. Only
+            # expose those two files to the otherwise disposable test profile.
+            for name in (".local/bin/memphis-desktop", ".local/lib/memphis-desktop/memphis-desktop"):
+                source = Path.home() / name
+                if not source.is_file():
+                    raise RuntimeError("Run npm run desktop:install before testing --installed")
+                link = root / "home" / name
+                link.parent.mkdir(parents=True, exist_ok=True)
+                link.symlink_to(source)
         (root / "isolated.env").touch()
         (root / "data/config/first-run.json").write_text(json.dumps({
             "schemaVersion": 1, "initializedAt": "2026-01-01T00:00:00Z",
@@ -88,8 +128,9 @@ def main():
             env["LD_LIBRARY_PATH"] = str(sdk / "lib" / sp.check_output(["cc", "-print-multiarch"],text=True).strip())
         try:
             sp.run(["xvfb-run", "-a", "-s", "-screen 0 1366x920x24", "dbus-run-session", "--",
-                    sys.executable, str(Path(__file__).resolve()), "--window"],
-                   env=env, cwd=root, check=True, timeout=85)
+                    sys.executable, str(Path(__file__).resolve()), "--window",
+                    *(["--installed"] if INSTALLED else [])],
+                   env={**env, "MEMPHIS_DESKTOP_XVFB_TEST": "1"}, cwd=root, check=True, timeout=85)
         finally:
             # D-Bus may exit slightly before its GVFS and document portal mounts.
             # Do not let TemporaryDirectory traverse them while they disconnect.

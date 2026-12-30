@@ -1996,7 +1996,9 @@ dependencies = [
 name = "memphis-desktop"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "memphis-operator",
+ "rusqlite",
  "serde",
  "serde_json",
  "tauri",

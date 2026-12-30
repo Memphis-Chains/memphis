@@ -179,21 +179,6 @@ pub fn validate_session(id: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn history(runtime: &OperatorRuntime, id: &str) -> Result<Value> {
-    admitted(runtime)?;
-    validate_session(id)?;
-    let session = runtime
-        .chat_session(Some(id), 100)
-        .map_err(|_| "Nie można wczytać rozmowy.")?;
-    let messages: Vec<_> = session
-        .messages
-        .iter()
-        .filter(|m| matches!(m.role.as_str(), "user" | "assistant") && !m.content.trim().is_empty())
-        .map(|m| json!({"role":m.role,"text":m.content,"model":m.model,"time":m.created_at}))
-        .collect();
-    Ok(json!(messages))
-}
-
 /// Wyszukiwanie w pamięci. `mode = "semantic"` idzie przez indeks
 /// embeddingów, domyślnie przez indeks dokładny. `chain` zawęża tryb
 /// dokładny do jednego łańcucha.
@@ -307,7 +292,9 @@ fn turn_error(error: OperatorError) -> &'static str {
         OperatorError::Vault(_) | OperatorError::VaultState(_) | OperatorError::VaultEntry(_) => {
             "Nie można odczytać klucza dostawcy z vaulta. Sprawdź stan vaulta w terminalu."
         }
-        OperatorError::ProviderStreamTimeout => "Dostawca nie odpowiedział na czas. Spróbuj ponownie.",
+        OperatorError::ProviderStreamTimeout => {
+            "Dostawca nie odpowiedział na czas. Spróbuj ponownie."
+        }
         OperatorError::ProviderHttp { status, .. } if status == 401 || status == 403 => {
             "Dostawca odrzucił klucz (HTTP 401/403). Sprawdź konfigurację dostawcy w terminalu."
         }
@@ -358,7 +345,9 @@ pub fn generate(
         .map_err(turn_error)?;
     Ok(
         json!({"text":result.reply,"session":result.session_id,"model":result.model,"provider":result.provider,
-        "tokens":result.token_usage.map(|u|u.total_tokens),"degraded":result.degraded}),
+        "tokens":result.token_usage.as_ref().map(|u|u.total_tokens), "usage":result.token_usage,
+        "estimate":result.prompt_estimate, "contextWindow":result.effective_context_window,
+        "degraded":result.degraded}),
     )
 }
 
@@ -392,9 +381,14 @@ mod tests {
     }
     #[test]
     fn vault_and_provider_errors_get_their_own_operator_facing_message() {
-        let vault = turn_error(OperatorError::Vault("VAULT_PEPPER_REQUIRED: internal".into()));
+        let vault = turn_error(OperatorError::Vault(
+            "VAULT_PEPPER_REQUIRED: internal".into(),
+        ));
         assert!(vault.contains("vault"), "{vault}");
-        assert!(!vault.contains("VAULT_PEPPER_REQUIRED"), "internals must not leak");
+        assert!(
+            !vault.contains("VAULT_PEPPER_REQUIRED"),
+            "internals must not leak"
+        );
         let unauthorized = turn_error(OperatorError::ProviderHttp {
             status: 401,
             message: "private payload".into(),
