@@ -157,6 +157,59 @@ it.skipIf(process.platform !== 'linux')(
   },
 );
 
+it.skipIf(process.platform !== 'linux')(
+  'permits desktop only with the exact v2 inventory and its own shared lease',
+  () => {
+    const root = mkdtempSync(join(tmpdir(), 'memphis-writer-v2-'));
+    const state = join(root, 'state');
+    mkdirSync(state, { mode: 0o700 });
+    const path = join(state, 'writers.lock');
+    const fd = openSync(path, 'wx+', 0o600);
+    const marker = join(state, 'writer-admission.json');
+    const write = (value: object) => writeFileSync(marker, JSON.stringify(value), { mode: 0o600 });
+    const admit = (role: string) =>
+      verifyWriterAdmission(root, [role], {
+        MEMPHIS_WRITER_ADMISSION_SURFACE: role,
+        MEMPHIS_WRITER_ADMISSION_MODE: 'shared',
+        MEMPHIS_WRITER_ADMISSION_LOCK: path,
+        MEMPHIS_WRITER_ADMISSION_FD: String(fd),
+      });
+    try {
+      expect(() => admit('native-desktop')).toThrow('required enrollment marker missing');
+      const v1 = { version: 1, protocol: 'memphis-writer-admission-v1', surfaces: WRITER_SURFACES };
+      const v2 = {
+        version: 2,
+        protocol: 'memphis-writer-admission-v2',
+        surfaces: [...WRITER_SURFACES, 'native-desktop'],
+      };
+      for (const scope of [
+        { scope: 'synthetic-fixture-only' },
+        { scope: 'production', enrolled_at: '2026-12-30T08:00:00Z' },
+      ]) {
+        write({ ...scope, ...v1 });
+        expect(() => admit('native-desktop')).toThrow('writer surface not admitted');
+        expect(admit('native-tui')).toBe(true);
+        write({ ...scope, ...v2 });
+        for (const role of v2.surfaces) expect(admit(role)).toBe(true);
+        expect(() => admit('custom')).toThrow('writer surface not admitted');
+        for (const invalid of [
+          { ...v2, version: 1 },
+          { ...v2, protocol: v1.protocol },
+          { ...v1, surfaces: v2.surfaces },
+          { ...v2, surfaces: v1.surfaces },
+          { ...v2, surfaces: [...v2.surfaces].reverse() },
+        ]) {
+          write({ ...scope, ...invalid });
+          expect(() => admit('ts-cli')).toThrow('incomplete surface inventory');
+        }
+      }
+    } finally {
+      closeSync(fd);
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
+
 it('blocks unsupported no-DDL operation even without enrollment', () => {
   expect(() =>
     verifyWriterAdmission(tmpdir(), ['ts-cli'], { MEMPHIS_CODE_CUTOVER_MODE: 'no-ddl' }),

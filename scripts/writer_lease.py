@@ -87,20 +87,48 @@ class Admission:
             yield fd
         finally: stack.close()
 
-    def close_and_drain(self,seconds):
-        require(isinstance(seconds,(int,float)) and 0<=seconds<=120,'invalid bounded drain timeout')
-        # If gate contention is short, caller retries; no forced kill.
-        with self._open_lock(self.gate,True):
-            self.mode() # refuse malformed/missing existing record
-            self._switch_record('closed')
-        end=time.monotonic()+seconds
-        while True:
-            try:
-                with self.lease(True): return
-            except LeaseRefused as exc:
-                if 'writer lease busy' not in str(exc): raise
-                if time.monotonic()>=end: raise LeaseRefused('drain timeout; ingress remains closed, no process killed') from exc
-                time.sleep(min(.05,max(0,end-time.monotonic())))
+    @contextlib.contextmanager
+    def _drained(self, seconds):
+        end = time.monotonic() + seconds
+        with contextlib.ExitStack() as stack:
+            while True:
+                try:
+                    fd = stack.enter_context(self.lease(True))
+                    break
+                except LeaseRefused as exc:
+                    if 'writer lease busy' not in str(exc):
+                        raise
+                    if time.monotonic() >= end:
+                        raise LeaseRefused('drain timeout; ingress remains closed, no process killed') from exc
+                    time.sleep(min(.05, max(0, end - time.monotonic())))
+            yield fd
+
+    @contextlib.contextmanager
+    def _maintenance(self, seconds, reopen):
+        require(isinstance(seconds, (int, float)) and 0 <= seconds <= 120,
+                'invalid bounded drain timeout')
+        # Hold ingress through the drain and any command. A concurrent
+        # maintenance request must neither take over nor reopen this window.
+        with self._open_lock(self.gate, True):
+            mode = self.mode()
+            if reopen:
+                require(mode == 'open', 'ingress already closed for maintenance')
+            if mode == 'open':
+                self._switch_record('closed')
+            # A timeout leaves the durable record closed for manual recovery.
+            with self._drained(seconds):
+                try:
+                    yield
+                finally:
+                    if reopen:
+                        self._switch_record('open')
+
+    def close_and_drain(self, seconds):
+        with self._maintenance(seconds, reopen=False):
+            pass
+
+    def window(self, seconds):
+        return self._maintenance(seconds, reopen=True)
 
     def reopen(self):
         with self._open_lock(self.gate,True):

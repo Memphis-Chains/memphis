@@ -33,7 +33,7 @@ import uuid
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from writer_lease import Admission, LeaseRefused  # noqa: E402
 
-SURFACES = [
+SURFACES_V1 = [
     "native-tui",
     "ts-cli",
     "ts-service",
@@ -42,7 +42,9 @@ SURFACES = [
     "wal-checkpoint",
     "chain-integrity",
 ]
-PROTOCOL = "memphis-writer-admission-v1"
+SURFACES = SURFACES_V1 + ["native-desktop"]
+PROTOCOL_V1 = "memphis-writer-admission-v1"
+PROTOCOL = "memphis-writer-admission-v2"
 UID = os.getuid()
 
 
@@ -91,14 +93,21 @@ def read_private(path, limit=4096):
 
 
 def marker_scope(record):
-    """The marker is either shape exactly — the same predicate as the Node and
-    Rust verifiers. `enrolled_at` carries the operator's enrollment time."""
+    """The marker is one of the exact v1/v2 shapes — the same predicate as the
+    Node and Rust verifiers. `enrolled_at` carries the operator's enrollment
+    time. v1 admits only the historical seven surfaces; v2 adds native-desktop."""
     if not isinstance(record, dict):
         return None
     version = record.get("version")
-    if type(version) is not int or version != 1:
+    if type(version) is not int:
         return None
-    if record.get("protocol") != PROTOCOL or record.get("surfaces") != SURFACES:
+    if version == 1:
+        protocol, surfaces = PROTOCOL_V1, SURFACES_V1
+    elif version == 2:
+        protocol, surfaces = PROTOCOL, SURFACES
+    else:
+        return None
+    if record.get("protocol") != protocol or record.get("surfaces") != surfaces:
         return None
     keys = set(record)
     if keys == {"version", "scope", "protocol", "surfaces"}:
@@ -147,16 +156,16 @@ def state_of(root):
 
 
 def enrolled_marker(root):
-    """Return the marker scope or refuse. Missing state is a refusal too: a
-    supervisor exists only after `enroll` has written the enrollment."""
+    """Return the validated marker record or refuse. Missing state is a refusal
+    too: a supervisor exists only after `enroll` has written the enrollment."""
     state = state_of(root)
     need(state.is_dir(), "instance is not enrolled (no state directory)")
     private_dir(state)
     marker = state / "writer-admission.json"
     need(marker.exists(), "instance is not enrolled (no enrollment marker)")
-    scope = marker_scope(read_private(marker))
-    need(scope, "production enrollment unavailable or incomplete surface inventory")
-    return scope
+    record = read_private(marker)
+    need(marker_scope(record), "production enrollment unavailable or incomplete surface inventory")
+    return record
 
 
 def cmd_enroll(args):
@@ -179,7 +188,7 @@ def cmd_enroll(args):
     write_once(
         state / "writer-admission.json",
         {
-            "version": 1,
+            "version": 2,
             "scope": "production",
             "protocol": PROTOCOL,
             "surfaces": SURFACES,
@@ -202,8 +211,8 @@ def cmd_enroll(args):
 
 def cmd_run(args):
     root = data_root(args.data_dir)
-    enrolled_marker(root)
-    need(args.surface in SURFACES, "unknown writer surface")
+    record = enrolled_marker(root)
+    need(args.surface in record["surfaces"], "writer surface not admitted by this enrollment")
     need(args.command, "run requires a command after --")
     admission = Admission(state_of(root))
     with admission.lease(False) as fd:
@@ -225,14 +234,24 @@ def cmd_run(args):
 def cmd_status(args):
     root = data_root(args.data_dir)
     state = state_of(root)
-    out = {"dataDir": str(root), "statePresent": state.is_dir(), "marker": None, "gate": None, "writers": None}
+    out = {
+        "dataDir": str(root),
+        "statePresent": state.is_dir(),
+        "marker": None,
+        "markerVersion": None,
+        "gate": None,
+        "writers": None,
+    }
     if not state.is_dir():
         print(json.dumps(out, sort_keys=True))
         return 0
     marker = state / "writer-admission.json"
-    if marker.exists():
+    if marker.exists() or marker.is_symlink():
         try:
-            out["marker"] = marker_scope(read_private(marker))
+            record = read_private(marker)
+            out["marker"] = marker_scope(record) or "invalid"
+            if out["marker"] != "invalid":
+                out["markerVersion"] = record["version"]
         except (OSError, Refused):
             out["marker"] = "invalid"
     record = state / "writer-ingress.json"
@@ -286,12 +305,10 @@ def cmd_window(args):
     enrolled_marker(root)
     need(args.command, "window requires a command after --")
     admission = Admission(state_of(root))
-    admission.close_and_drain(args.timeout)
-    try:
-        return subprocess.call(args.command)
-    finally:
-        admission.reopen()
-        print(json.dumps({"gate": "open"}, sort_keys=True), file=sys.stderr)
+    with admission.window(args.timeout):
+        result = subprocess.call(args.command)
+    print(json.dumps({"gate": "open"}, sort_keys=True), file=sys.stderr)
+    return result
 
 
 def build_parser():

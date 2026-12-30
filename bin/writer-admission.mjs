@@ -15,7 +15,8 @@ import {
 import { join } from 'node:path';
 import { TextDecoder } from 'node:util';
 
-export const WRITER_SURFACES = [
+// Public v1 inventory is retained for existing callers and markers.
+export const WRITER_SURFACES = Object.freeze([
   'native-tui',
   'ts-cli',
   'ts-service',
@@ -23,8 +24,10 @@ export const WRITER_SURFACES = [
   'backup-runner',
   'wal-checkpoint',
   'chain-integrity',
-];
+]);
+const WRITER_SURFACES_V2 = [...WRITER_SURFACES, 'native-desktop'];
 const PROTOCOL = 'memphis-writer-admission-v1';
+const PROTOCOL_V2 = 'memphis-writer-admission-v2';
 
 function refused(reason) {
   throw new Error(`writer admission refused: ${reason}`);
@@ -98,10 +101,14 @@ export function verifyWriterAdmission(dataDir, expectedSurfaces, rawEnv) {
   // surface is refused with the same message. What actually gates a writer
   // is the inherited lease checked below, not the scope word.
   const keys = Object.keys(record).sort().join(',');
-  const common =
+  const v1 =
     record.version === 1 &&
     record.protocol === PROTOCOL &&
     JSON.stringify(record.surfaces) === JSON.stringify(WRITER_SURFACES);
+  const v2 =
+    record.version === 2 &&
+    record.protocol === PROTOCOL_V2 &&
+    JSON.stringify(record.surfaces) === JSON.stringify(WRITER_SURFACES_V2);
   const fixture =
     keys === 'protocol,scope,surfaces,version' && record.scope === 'synthetic-fixture-only';
   const production =
@@ -110,13 +117,14 @@ export function verifyWriterAdmission(dataDir, expectedSurfaces, rawEnv) {
     typeof record.enrolled_at === 'string' &&
     record.enrolled_at.trim() !== '' &&
     record.enrolled_at.length <= 64;
-  if (!common || (!fixture && !production))
+  if ((!v1 && !v2) || (!fixture && !production))
     refused('production enrollment unavailable or incomplete surface inventory');
+  const admittedSurfaces = v1 ? WRITER_SURFACES : WRITER_SURFACES_V2;
   const surface = rawEnv.MEMPHIS_WRITER_ADMISSION_SURFACE;
   if (
     !surface ||
     !expectedSurfaces.includes(surface) ||
-    !WRITER_SURFACES.includes(surface) ||
+    !admittedSurfaces.includes(surface) ||
     rawEnv.MEMPHIS_WRITER_ADMISSION_MODE !== 'shared'
   )
     refused('writer surface not admitted');
