@@ -21,7 +21,7 @@ use std::fs;
 use std::path::Path;
 
 use chrono::Utc;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
 use crate::provider::{ChatMessage, ChatToolCall};
@@ -539,35 +539,19 @@ pub(crate) fn persist_chat_messages_and_complete(
     if messages.is_empty() {
         return Ok(());
     }
-    let tx = conn
-        .unchecked_transaction()
+    // Acquire the writer before taking any snapshot. In WAL mode another
+    // session could commit between our SELECT and UPDATE, and SQLite cannot
+    // wait out a stale read snapshot (SQLITE_BUSY_SNAPSHOT). Keep this
+    // transaction local to finalization, after model and tool execution.
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
         .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
     let now = Utc::now().to_rfc3339();
-    let created_at = tx
-        .query_row(
-            "SELECT created_at FROM sessions WHERE id = ?",
-            params![session_id],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
-    match created_at {
-        Some(existing) => {
-            tx.execute(
-                "UPDATE sessions SET updated_at = ? WHERE id = ?",
-                params![now, session_id],
-            )
-            .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
-            let _ = existing;
-        }
-        None => {
-            tx.execute(
-                "INSERT INTO sessions (id, created_at, updated_at) VALUES (?, ?, ?)",
-                params![session_id, now, now],
-            )
-            .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
-        }
-    }
+    tx.execute(
+        "INSERT INTO sessions (id, created_at, updated_at) VALUES (?1, ?2, ?2)
+         ON CONFLICT(id) DO UPDATE SET updated_at = excluded.updated_at",
+        params![session_id, now],
+    )
+    .map_err(|error| OperatorError::Sqlite(error.to_string()))?;
 
     let mut sequence = tx
         .query_row(
@@ -658,6 +642,100 @@ mod checkpoint_tests {
         ensure_chat_tables(&conn).unwrap();
         ensure_operation_tables(&conn).unwrap();
         conn
+    }
+
+    fn reply() -> MessageToPersist {
+        MessageToPersist {
+            role: "assistant",
+            content: "done".into(),
+            display_content: "done".into(),
+            tool_call_id: None,
+            tool_name: None,
+            tool_calls_json: None,
+            provider: None,
+            model: None,
+        }
+    }
+
+    #[test]
+    fn finalization_reserves_the_wal_writer_before_reading_session_state() {
+        use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+        use std::time::Duration;
+
+        let path = std::env::temp_dir().join(format!(
+            "memphis-chat-wal-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let mut conn = open_sqlite_rw(&path).unwrap();
+        conn.pragma_update(None, "journal_mode", "WAL").unwrap();
+        ensure_chat_tables(&conn).unwrap();
+        let messages = [reply()];
+        save_turn_checkpoint(&conn, "turn", "chat", "running", &messages).unwrap();
+        let other = open_sqlite_rw(&path).unwrap();
+        other.busy_timeout(Duration::ZERO).unwrap();
+
+        // Force a competing commit precisely when the first session write
+        // is prepared. A deferred reader would now hold a stale WAL snapshot.
+        let (send, receive) = std::sync::mpsc::channel();
+        conn.authorizer(Some(move |ctx: AuthContext<'_>| {
+            if let AuthAction::Insert {
+                table_name: "sessions",
+            } = ctx.action
+            {
+                let result = other.execute("INSERT INTO sessions VALUES ('other','t','t')", []);
+                let _ = send.send(result);
+            }
+            Authorization::Allow
+        }))
+        .unwrap();
+        let outcome = persist_chat_messages_and_complete(&conn, "chat", &messages, Some("turn"));
+        let competing = receive.try_recv().expect("session write was attempted");
+        let status: (String, i64) = conn.query_row(
+            "SELECT status, (SELECT count(*) FROM operator_chat_messages WHERE session_id='chat')
+             FROM operator_turn_checkpoints WHERE id='turn'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        ).unwrap();
+        drop(conn);
+        fs::remove_file(path).unwrap();
+
+        outcome.expect("finish the reply without repeating the turn");
+        assert_eq!(
+            competing.unwrap_err().sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy)
+        );
+        assert_eq!(status, ("completed".into(), 1));
+    }
+
+    #[test]
+    fn failed_finalization_keeps_the_checkpoint_and_rolls_back_the_transcript() {
+        let conn = in_memory();
+        let messages = [reply()];
+        save_turn_checkpoint(&conn, "turn", "chat", "running", &messages).unwrap();
+        conn.execute_batch(
+            "CREATE TRIGGER stop_completion BEFORE UPDATE ON operator_turn_checkpoints
+             BEGIN SELECT RAISE(ABORT, 'fixture failure'); END;",
+        )
+        .unwrap();
+        assert!(
+            persist_chat_messages_and_complete(&conn, "chat", &messages, Some("turn")).is_err()
+        );
+        let state: (i64, i64, String, String) = conn.query_row(
+            "SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM operator_chat_messages),
+             status, pending_json FROM operator_turn_checkpoints WHERE id='turn'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        ).unwrap();
+        assert_eq!(
+            state,
+            (
+                0,
+                0,
+                "running".into(),
+                serde_json::to_string(&messages).unwrap()
+            )
+        );
     }
 
     #[test]

@@ -3,6 +3,7 @@
   "entry": [
     "tests/fixtures/memory-cold-start-worker.mjs",
     "tests/fixtures/dream-crash-patch.mjs",
+    "tools/blood-core/research-context.mts",
     "tools/training/check-preflight-runtime.ts",
     "scripts/quarterly-exit-test-q2.mjs",
     "scripts/quarterly-mv2-fixture.mjs",
