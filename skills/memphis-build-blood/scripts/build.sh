@@ -43,7 +43,33 @@ if [[ $target == gtk ]]; then
 else
   dest="$PWD/$out"
   mkdir -p "$(dirname "$dest")"
-  (cd "$dir" && blood check && blood lint && blood test && blood build -o "$dest")
+  (
+    cd "$dir"
+    blood check
+    blood lint
+    if [[ $target == osobie ]]; then
+      # This renderer currently has no tests. Blood 0.0.28 treats an empty
+      # suite as a refusal. Never convert a failing test into a successful build.
+      status=0
+      result=$(blood test --json) || status=$?
+      if (( status == 0 )); then
+        printf '%s\n' "$result"
+      elif (( status == 2 )) && python3 -c '
+import json, sys
+r = json.load(sys.stdin)
+sys.exit(0 if r["listed"] == r["failed"] == r["executed"] == 0 and
+         r["refusals"] == [{"name": "", "why": "no matching tests"}] else 1)
+' <<< "$result"; then
+        echo "osobie: no tests defined. Build only." >&2
+      else
+        printf '%s\n' "$result" >&2
+        exit "$status"
+      fi
+    else
+      blood test
+    fi
+    blood build -o "$dest"
+  )
 fi
 test -x "$out"
 printf 'Built %s\n' "$out"

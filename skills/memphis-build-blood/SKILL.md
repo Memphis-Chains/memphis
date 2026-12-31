@@ -12,7 +12,7 @@ Pracuj w katalogu głównym właściwego checkoutu Memphis. Za każdym razem zac
 | `core` | `engine/blood` | Czyste reguły w `state.blood`, wejście i błędy w `main.blood`, próbka B0 w `snapshot.blood`. |
 | `gtk` | `apps/memphis-blood` | GTK 3, Clang i symbole `desk_*`. Skrypt pakietu przekazuje ścieżki SDK do kompilatora przez wrapper. |
 | `chains` | `tools/blood-chains` | Skaner sprawdza strukturę. Do walidacji skrótów używaj weryfikatora 1.x. |
-| `film` lub `osobie` | `tools/blood-film` lub `tools/blood-film-osobie/blood` | Sama kompilacja programu bez renderowania. |
+| `film` lub `osobie` | `tools/blood-film` lub `tools/blood-film-osobie/blood` | Sama kompilacja programu bez renderowania. Pakiet `osobie` nie ma jeszcze testów. Raportuj ten brak osobno. |
 
 Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacją, sprawdza HALT, wykonuje check, lint, test i build oraz wypisuje ścieżkę wyniku. Dla rdzenia porównuje też historie z Pythonem. `core b0` dodatkowo sprawdza profil syntetyczny. Potrzebuje gotowego `crates/memphis-napi/index.node`, tsx i lokalnego środowiska do testów. Przy błędzie przerwij ten przebieg i diagnozuj pierwsze nieudane polecenie. Poprzedni plik wykonywalny może wciąż istnieć.
 
