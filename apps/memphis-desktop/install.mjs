@@ -18,6 +18,12 @@ const bin = join(here, 'target/release/memphis-desktop');
 const local = join(homedir(), '.local');
 const lib = join(local, 'lib/memphis-desktop');
 const target = join(lib, 'memphis-desktop');
+const withBlood = process.argv.includes('--blood');
+const windowTarget = join(lib, 'memphis-blood');
+const windowBin = join(here, '../memphis-blood/target/memphis-blood');
+if (withBlood && !existsSync(windowBin)) {
+  throw new Error('Najpierw uruchom apps/memphis-blood/build-linux.sh build.');
+}
 const icon = join(lib, 'icon.png');
 const command = join(local, 'bin/memphis-desktop');
 const menu = join(
@@ -55,11 +61,13 @@ const desktop = [
   '',
 ].join('\n');
 const guard = join(root, 'skills/halt-aware-destructive-ops/check.sh');
-if (existsSync(guard)) execFileSync(guard, [target, icon, command, menu]);
+if (existsSync(guard))
+  execFileSync(guard, [target, icon, command, menu, ...(withBlood ? [windowTarget] : [])]);
 if (existsSync(command) && !readFileSync(command, 'utf8').includes("launch.mjs' --installed")) {
   throw new Error('Nazwa memphis-desktop jest już zajęta.');
 }
 for (const [dest, src, mode] of [
+  ...(withBlood ? [[windowTarget, windowBin, 0o755]] : []),
   [target, bin, 0o755],
   [icon, join(here, 'icons/icon.png'), 0o644],
   [command, wrapper, 0o755],
@@ -67,7 +75,7 @@ for (const [dest, src, mode] of [
 ]) {
   mkdirSync(dirname(dest), { recursive: true });
   const tmp = dest + '.tmp-' + process.pid;
-  if (dest === target || dest === icon) copyFileSync(src, tmp);
+  if (dest === target || dest === icon || dest === windowTarget) copyFileSync(src, tmp);
   else writeFileSync(tmp, src, { flag: 'wx' });
   chmodSync(tmp, mode);
   renameSync(tmp, dest);

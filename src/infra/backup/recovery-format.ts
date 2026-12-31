@@ -13,6 +13,7 @@ export {
   buildStandardRecoveryManifest,
   captureRecoveryWatermark,
   compareRecoveryWatermarks,
+  hashRegularFileBounded,
   isCredentialArchivePath,
   parseCredentialPackageManifest,
   parseRecoverySetManifest,

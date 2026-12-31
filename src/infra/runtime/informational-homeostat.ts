@@ -370,6 +370,28 @@ export const HOMEIOSTAT_SLO_ACTIVITY: Readonly<Record<string, 'turn' | 'provider
   confabulation_rate: 'turn',
 };
 
+// Only timing and class cross into Desktop. Two polls of one failure must
+// never look like a recurring problem. This evidence grants no permissions.
+export function skillEvidence(
+  prior: unknown,
+  observations: ReadonlyArray<{ name: string; at: number }>,
+  now: number,
+): Record<string, number[]> {
+  const result: Record<string, number[]> = {};
+  const recent = (at: unknown): at is number =>
+    typeof at === 'number' && Number.isSafeInteger(at) && at > now - 86_400_000 && at <= now;
+  for (const name of ['tool_error_rate', 'provider_error_rate']) {
+    const saved =
+      prior && typeof prior === 'object' ? (prior as Record<string, unknown>)[name] : null;
+    const times: number[] = Array.isArray(saved) ? saved.filter(recent) : [];
+    for (const item of observations) {
+      if (item.name === name && recent(item.at)) times.push(item.at);
+    }
+    if (times.length) result[name] = [...new Set(times)].sort((a, b) => a - b).slice(-2);
+  }
+  return result;
+}
+
 export type HomeostatActivityEntry = { status?: 'ok' | 'error' | 'unknown' } | null;
 
 /**

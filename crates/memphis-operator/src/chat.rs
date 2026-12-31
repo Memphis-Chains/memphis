@@ -717,11 +717,20 @@ fn run_turn(
             let request_context = crate::context::provider_context(&guard.messages);
             let mut attempt = 0_u8;
             let (mut completion, mut stream_guard, think_stripper) = loop {
+                on_chunk(ChatStreamEvent::ModelStarted);
+                let mut thinking = false;
                 let mut stream_guard = StreamingOutputGuard::new();
                 let mut think_stripper = ThinkStripper::new();
                 let mut stream_stats = None;
                 let mut saw_text = false;
                 let mut stream_sink = |event: ChatStreamEvent| match event {
+                    ChatStreamEvent::ModelStarted => {}
+                    ChatStreamEvent::Thinking => {
+                        if !thinking {
+                            on_chunk(ChatStreamEvent::Thinking);
+                            thinking = true;
+                        }
+                    }
                     ChatStreamEvent::Text(chunk) => {
                         saw_text = true;
                         // Reasoning-model <think>…</think> blocks are the model's
@@ -730,9 +739,14 @@ fn run_turn(
                         // sees them so the operator only watches the final answer
                         // render.
                         let visible = think_stripper.push(chunk.as_str());
+                        if think_stripper.inside_think() && !thinking {
+                            on_chunk(ChatStreamEvent::Thinking);
+                            thinking = true;
+                        }
                         if visible.is_empty() {
                             return;
                         }
+                        thinking = think_stripper.inside_think();
                         let mut emit_text = |text: &str| {
                             on_chunk(ChatStreamEvent::Text(text.to_string()));
                         };

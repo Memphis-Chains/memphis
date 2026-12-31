@@ -3,6 +3,8 @@
   "entry": [
     "tests/fixtures/memory-cold-start-worker.mjs",
     "tests/fixtures/dream-crash-patch.mjs",
+    "tools/blood-core/research-context.mts",
+    "tools/blood-core/b0.mts",
     "tools/training/check-preflight-runtime.ts",
     "scripts/quarterly-exit-test-q2.mjs",
     "scripts/quarterly-mv2-fixture.mjs",
@@ -23,10 +25,13 @@
     "scripts/public-chat-gateway.mjs",
     "apps/memphis-desktop/ui/app.js",
     "apps/memphis-desktop/ui/management.js",
+    "apps/memphis-desktop/ui/skills.js",
+    "apps/memphis-desktop/ui/activity.js",
     "apps/memphis-desktop/ui/mission.js",
     "apps/memphis-desktop/ui/panel.js",
     "apps/memphis-desktop/ui/workspace.js",
     "scripts/bootstrap-dotenv.mts",
+    "src/infra/runtime/skill-monitor.ts",
     "scripts/check-linux-profile.mjs",
     "scripts/check-linux-rollback.mjs"
   ],

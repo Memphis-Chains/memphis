@@ -1,0 +1,72 @@
+namespace memphis
+
+// B0 fixture adapter only. The caller verifies the 1.x hashes and archive
+// before handing over immutable JSONL. No access to files or model adapters.
+@derive(std.Json)
+pub struct FixtureData {
+    pub content: str
+    pub tags: Vec<str>
+}
+
+@derive(std.Json)
+pub struct FixtureBlock {
+    pub index: u64
+    pub chain: str
+    pub prev_hash: str
+    pub hash: str
+    pub data: FixtureData
+}
+
+@derive(std.Json)
+pub struct Snapshot {
+    pub messages: Vec<u64>
+    pub first: str
+    pub restricted: str
+    pub previous: Limit
+    pub limit: Limit
+    pub reason: str
+}
+
+pub fn snapshot(text: str, access: Access) -> Option<Snapshot> fails { Invalid } {
+    if access is .Guest { return .None }
+    if text.len() > 8388608 { fail Invalid {} }
+    let lines = text.lines()
+    if lines.len() != 10000 { fail Invalid {} }
+    let genesis = "0000000000000000000000000000000000000000000000000000000000000000"
+    let prev = genesis.clone()
+    let s = initial()
+    let result = Snapshot {
+        messages: Vec.new<u64>(), first: "", restricted: "",
+        previous: s.limit, limit: s.limit, reason: "",
+    }
+    for i in 0..lines.len() {
+        let decoded = try std.json.decode<FixtureBlock>(lines[i])
+        let block = decoded.ok() ?? fail Invalid {}
+        if i == 9998 { prev = genesis.clone() }
+        if block.prev_hash != prev || block.hash.len() != 64 { fail Invalid {} }
+        prev = block.hash.clone()
+        if i < 9998 {
+            if block.chain != "journal" || block.index != i { fail Invalid {} }
+            for j in 0..block.data.tags.len() {
+                let tag = block.data.tags[j]
+                if tag == "session:b0" {
+                    if result.messages.len() == 0 { result.first = block.data.content.clone() }
+                    result.messages.push(block.index)
+                }
+                if tag == "private" { result.restricted = block.data.content.clone() }
+            }
+        } else {
+            if block.chain != "decisions" || block.index != i - 9998 || block.data.tags.len() != 2 || block.data.tags[0] != "b0" {
+                fail Invalid {}
+            }
+            let seq = block.index + 1
+            let content = block.data.content
+            let event = parse_event("$seq $seq $content")?
+            result.previous = s.limit
+            if step(mut s, event)? != "limit_recorded" { fail Invalid {} }
+            result.reason = block.data.tags[1].clone()
+        }
+    }
+    result.limit = recall(s, access) ?? fail Invalid {}
+    .Some(result)
+}

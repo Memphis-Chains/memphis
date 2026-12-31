@@ -34,11 +34,19 @@ pub const MAX_VISIBLE_CALLS: usize = 3;
 /// The strip, as the cockpit shows it.
 pub struct ToolActivityStrip<'a> {
     activity: &'a [ToolActivity],
+    phase: Option<(&'static str, u64)>,
+    frame: usize,
 }
 
 impl<'a> ToolActivityStrip<'a> {
     pub fn new(activity: &'a [ToolActivity]) -> Self {
-        Self { activity }
+        Self { activity, phase: None, frame: 0 }
+    }
+
+    pub fn with_phase(mut self, phase: Option<(&'static str, u64)>, frame: usize) -> Self {
+        self.phase = phase;
+        self.frame = frame;
+        self
     }
 
     /// The calls the strip shows: the most recent ones, oldest first.
@@ -59,7 +67,9 @@ impl<'a> ToolActivityStrip<'a> {
     /// hole in the screen, not information.
     pub fn height(&self) -> u16 {
         let shown = self.shown().len();
-        if shown == 0 {
+        if self.phase.is_some() {
+            shown.max(1) as u16 + 2
+        } else if shown == 0 {
             0
         } else {
             shown as u16 + 2
@@ -138,6 +148,9 @@ impl Widget for ToolActivityStrip<'_> {
 
         let mut lines: Vec<Line<'static>> = Vec::new();
         let shown = self.shown();
+        if shown.is_empty() && self.phase.is_some() {
+            lines.push(Line::styled("  Brak wywołań narzędzi", Style::default().fg(Color::DarkGray)));
+        }
         let visible = (area.height as usize).saturating_sub(2);
         for call in shown.iter().skip(shown.len().saturating_sub(visible)) {
             lines.push(Self::call_line(call, width));
@@ -148,7 +161,13 @@ impl Widget for ToolActivityStrip<'_> {
             .border_type(BorderType::Rounded)
             .border_style(Style::default().fg(Color::DarkGray))
             .title(Span::styled(
-                " tools ",
+                match self.phase {
+                    Some((label, seconds)) => {
+                        let pulse = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧"][self.frame % 8];
+                        format!(" {pulse} {label} · {seconds}s · Akcje {} ", self.activity.len())
+                    }
+                    None => " tools ".to_string(),
+                },
                 Style::default()
                     .fg(Color::Cyan)
                     .add_modifier(Modifier::BOLD),
@@ -161,6 +180,17 @@ impl Widget for ToolActivityStrip<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn thinking_is_visible_before_the_first_tool_and_releases_the_space() {
+        let mut terminal = Terminal::new(TestBackend::new(54, 3)).unwrap();
+        let strip = ToolActivityStrip::new(&[]).with_phase(Some(("Model analizuje", 9)), 0);
+        assert_eq!(strip.height(), 3);
+        terminal.draw(|frame| frame.render_widget(strip, frame.area())).unwrap();
+        let row: String = (0..54).map(|x| terminal.backend().buffer()[(x,0)].symbol()).collect();
+        assert!(row.contains("Model analizuje · 9s · Akcje 0"));
+        assert_eq!(ToolActivityStrip::new(&[]).height(), 0);
+    }
+
     use ratatui::backend::TestBackend;
     use ratatui::Terminal;
 

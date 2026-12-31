@@ -1,6 +1,7 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   rmSync,
@@ -54,6 +55,13 @@ export async function snapshotDatabases({ memphisRoot, dataDir, databasePath }) 
     const absolute = resolve(source);
     if (existsSync(absolute)) sources.set(absolute, file);
   };
+  // The case index is a live WAL database too. Only the data-root index
+  // belongs to this profile. A staged copy includes committed WAL rows.
+  const index = join(root, 'case-index.sqlite');
+  if (existsSync(index)) {
+    if (!lstatSync(index).isFile()) result.errors.push('Invalid case index source');
+    else add(index, 'case-index.sqlite');
+  }
   for (const dir of new Set([root, join(root, 'data'), ...(dataDir ? [resolve(dataDir)] : [])])) {
     for (const file of DATABASES) {
       const source = join(dir, file);
@@ -104,7 +112,12 @@ export async function snapshotDatabases({ memphisRoot, dataDir, databasePath }) 
     }
     destinations.add(archivePath);
     if (localPath) {
-      result.excludedPaths.push(localPath, `${localPath}-wal`, `${localPath}-shm`);
+      result.excludedPaths.push(
+        localPath,
+        `${localPath}-wal`,
+        `${localPath}-shm`,
+        `${localPath}-journal`,
+      );
     }
     // Written under the staging name, not the final path — see
     // databaseSnapshotTarArgs() for the measurement behind that. The runtime
@@ -382,7 +395,7 @@ export function verifyDatabaseSnapshotEntries(snapshot, entries) {
     if (paths.includes(archivePath)) {
       throw new Error(`Archive contains a live database at ${archivePath}, not a snapshot`);
     }
-    if (paths.includes(`${archivePath}-wal`) || paths.includes(`${archivePath}-shm`)) {
+    if (['wal', 'shm', 'journal'].some((suffix) => paths.includes(`${archivePath}-${suffix}`))) {
       throw new Error(`Archive contains live database sidecars: ${archivePath}`);
     }
   }

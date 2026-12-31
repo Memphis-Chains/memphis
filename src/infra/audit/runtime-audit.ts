@@ -30,6 +30,14 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import {
+  DIST_STAMP_RELATIVE_PATH,
+  TUI_SOURCE_DIRS,
+  TUI_STAMP_RELATIVE_PATH,
+  diffStamps,
+  hashSourceTrees,
+  readBuildStamp,
+} from './build-stamp.js';
+import {
   checkBlockVocabulary,
   checkBranchBoundary,
   checkChainRegistry,
@@ -333,6 +341,8 @@ interface DeploymentFacts {
   missingCommands: string[];
   distNewestIso: string | null;
   mainHead: string | null;
+  sourceChangedSinceBuild: readonly string[] | null;
+  cratesChangedSinceTuiBuild: readonly string[] | null;
 }
 
 async function collectDeploymentFreshness(repoRoot: string | null): Promise<DeploymentFacts> {
@@ -342,6 +352,8 @@ async function collectDeploymentFreshness(repoRoot: string | null): Promise<Depl
       missingCommands: [],
       distNewestIso: null,
       mainHead: null,
+      sourceChangedSinceBuild: null,
+      cratesChangedSinceTuiBuild: null,
     };
   }
 
@@ -352,23 +364,9 @@ async function collectDeploymentFreshness(repoRoot: string | null): Promise<Depl
   let commitsBehind: number | null = null;
   let mainHead: string | null = null;
   if (distNewestIso) {
-    // The stamp must carry its own timezone.
-    //
-    // `git rev-list --since` parses a NAIVE timestamp in the LOCAL zone.
-    // The old code stripped the zone off a UTC ISO string, so the window
-    // was read one offset off — on this host (CET, UTC+1) an hour into the
-    // past, and every commit that landed in that hour counted as newer
-    // than the build.
-    //
-    // Measured 2026-11-04 on this host: the S1 merge commit (11:38:00
-    // CET) against a build from 11:39:01 CET reported "dist is 1
-    // commit(s) behind main" — the commit was 61 seconds OLDER than the
-    // build and the build was current. The check that exists to catch a
-    // stale deployment was reporting a stale deployment that was not
-    // there.
-    //
-    // The ISO form keeps the zone, so git reads the instant the stamp
-    // names rather than the instant it looks like.
+    // Informational only — the verdict is the stamp diff below, not this
+    // count. `git rev-list --since` parses a NAIVE timestamp in the LOCAL
+    // zone, so the stamp keeps its own zone (fixed 2026-11-04).
     const stamp = new Date(newest as number).toISOString();
     const count = await git(['rev-list', '--count', `--since=${stamp}`, 'main'], repoRoot);
     if (count !== null && /^\d+$/.test(count)) commitsBehind = Number(count);
@@ -390,7 +388,29 @@ async function collectDeploymentFreshness(repoRoot: string | null): Promise<Depl
     // missing command.
   }
 
-  return { commitsBehind, missingCommands, distNewestIso, mainHead };
+  // The verdict: content, not order. A stamp written by the build carries
+  // per-file sha256 of the source trees it consumed; the diff against the
+  // tree on disk is what tells whether the artifact is the repository.
+  const live = await hashSourceTrees(repoRoot);
+  const distStamp = await readBuildStamp(repoRoot, DIST_STAMP_RELATIVE_PATH);
+  const sourceChangedSinceBuild = distStamp ? diffStamps(distStamp.files, live).files : null;
+
+  const tuiStamp = await readBuildStamp(repoRoot, TUI_STAMP_RELATIVE_PATH);
+  // The TUI stamp covers `crates/` only, so the live side is hashed over the
+  // same trees — comparing it with the dist-wide map would report every
+  // `src/` file as added and fail on a lie.
+  const cratesLive = tuiStamp ? await hashSourceTrees(repoRoot, TUI_SOURCE_DIRS) : null;
+  const cratesChangedSinceTuiBuild =
+    tuiStamp && cratesLive ? diffStamps(tuiStamp.files, cratesLive).files : null;
+
+  return {
+    commitsBehind,
+    missingCommands,
+    distNewestIso,
+    mainHead,
+    sourceChangedSinceBuild,
+    cratesChangedSinceTuiBuild,
+  };
 }
 
 interface BranchFacts {

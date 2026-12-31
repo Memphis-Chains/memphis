@@ -172,6 +172,10 @@ pub struct TokenUsageSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatStreamEvent {
+    /// Waiting for one provider completion, including after a tool call.
+    ModelStarted,
+    /// The provider signalled reasoning. Deliberately carries no text.
+    Thinking,
     Text(String),
     Usage(TokenUsageSummary),
     /// Byte timing after HTTP response headers; no payload is recorded.
@@ -827,6 +831,9 @@ impl ProviderRuntime {
             }
 
             let message = payload.get("message").cloned().unwrap_or(Value::Null);
+            if message.get("thinking").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+                on_event(ChatStreamEvent::Thinking);
+            }
             if let Some(token) = message.get("content").and_then(Value::as_str) {
                 if !token.is_empty() {
                     ensure_not_cancelled(cancel_flag)?;
@@ -1104,6 +1111,9 @@ impl ProviderRuntime {
             }
 
             if let Some(token) = delta.get("reasoning_content").and_then(Value::as_str) {
+                if reasoning_content.is_empty() && !token.is_empty() && content.is_empty() {
+                    on_event(ChatStreamEvent::Thinking);
+                }
                 reasoning_content.push_str(token);
             }
 
@@ -1364,6 +1374,7 @@ impl ProviderRuntime {
                             .and_then(Value::as_str)
                             .unwrap_or_default();
                         match delta_type {
+                            "thinking_delta" => on_event(ChatStreamEvent::Thinking),
                             "text_delta" => {
                                 if let Some(text) = delta.get("text").and_then(Value::as_str) {
                                     if !text.is_empty() {

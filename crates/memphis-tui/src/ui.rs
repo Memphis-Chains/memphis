@@ -166,7 +166,7 @@ fn render_ui(
     // full width. The side panel it replaces took a third of the
     // screen for the same information and left the conversation in a
     // narrow column; the strip gives that width back.
-    let strip = ToolActivityStrip::new(&app.tool_activity);
+    let strip = ToolActivityStrip::new(&app.tool_activity).with_phase(app.live_phase(), busy_frame);
     let strip_rows = strip.height();
 
     // The strip is a luxury on a short terminal. The conversation
