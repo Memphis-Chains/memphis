@@ -148,6 +148,7 @@ describe('turn runtime', () => {
       expect.objectContaining({ rawEnv: expect.any(Object) }),
     );
     expect(runCall.systemPrompt).toContain('[chain_hits]');
+    expect(runCall.systemPrompt.match(/prior decision summary/g)).toHaveLength(1);
     expect(runCall.systemPrompt).toContain('<runtime_route>');
     expect(runCall.systemPrompt).toContain('Provider selected for this turn: ollama.');
     expect(runCall.systemPrompt).toContain('Model selected for this turn: qwen2.5-coder:3b.');
@@ -404,6 +405,7 @@ describe('turn runtime', () => {
 
     const runCall = runAgentLoop.mock.calls[0]?.[0];
     expect(runCall.systemPrompt).toContain('prebuilt gateway prompt');
+    expect(runCall.systemPrompt.match(/prior decision summary/g)).toHaveLength(1);
     expect(runCall.systemPrompt).toContain('<runtime_route>');
     expect(runCall.systemPrompt).toContain('Provider selected for this turn: minimax.');
     expect(runCall.systemPrompt).toContain('Model selected for this turn: MiniMax-M2.7.');

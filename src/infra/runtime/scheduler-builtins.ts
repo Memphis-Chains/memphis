@@ -12,6 +12,7 @@ import { basename, join } from 'node:path';
 
 import {
   HOMEIOSTAT_DEGRADABLE_TASK_IDS,
+  HOMEIOSTAT_SLO_ACTIVITY,
   decideInformationalHomeostat,
   describeHomeostatRequest,
   homeostatActivityStatus,
@@ -81,7 +82,8 @@ async function notify(message: string, rawEnv: NodeJS.ProcessEnv): Promise<Built
  * six days after that.
  *
  * So the alert now answers "is it broken RIGHT NOW": the health check, and
- * whether the last turn or the last provider call failed. The window SLO
+ * the last turn/provider outcome, and a fresh tool error above the short
+ * window threshold. The weekly SLO
  * still travels in the message as context — a weekly trend the operator
  * can read — but it no longer decides whether to wake them up.
  */
@@ -113,6 +115,9 @@ export function runtimeWatchFailures(input: {
   }
   if (input.recent.provider?.status === 'error') {
     failures.push('last provider call failed');
+  }
+  if (input.failingSlos.includes('tool_error_rate') && input.recent.tool?.status === 'error') {
+    failures.push('last tool call failed above the error budget');
   }
   return failures;
 }
@@ -214,14 +219,33 @@ export function restoreOptionalBackgroundWork(taskIds: readonly string[]): {
 async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult> {
   const health = await buildHealthPayload(loadConfig(rawEnv), rawEnv);
   const slo = runMemphisSloStatus({ windowDays: 7 }, rawEnv);
-  // A separate short window decides the alert: the 7-day window is the
-  // trend, the last day is "now".
+  // The evaluator may cap even a week-long request to 24h of samples.
+  // The short report alone supplies evidence for the controller.
   const recent = runMemphisSloStatus({ windowHours: 24 }, rawEnv);
+  const nowMs = Date.now();
+  const policy = readHomeostatPolicy(rawEnv);
+  const fresh = (age?: number) =>
+    typeof age === 'number' && age >= 0 && age <= policy.maxEvidenceAgeMs;
+
+  // Filter each metric before ranking it. A stale provider incident must
+  // not mask a fresh tool failure or lend freshness to missing evidence.
+  const gated = assessGatedSlos(recent);
+  const current = recent.slos.filter(({ name, ageMs }) => {
+    const activity = recent.recent[HOMEIOSTAT_SLO_ACTIVITY[name]];
+    return (
+      gated.failingSlos.includes(name) &&
+      !gated.unavailableSlos.includes(name) &&
+      fresh(ageMs) &&
+      activity?.status === 'error' &&
+      fresh(nowMs - Date.parse(activity.ts))
+    );
+  });
+  const failingSlos = current.map(({ name }) => name);
   const failures = runtimeWatchFailures({
     healthStatus: health.status,
     healthDetail: describeHealthFailure(health),
     recent: recent.recent,
-    failingSlos: slo.failingSlos,
+    failingSlos,
   });
   const statePath = join(getConfigPath('scheduler'), 'runtime-watch-state.json');
   let prior: {
@@ -232,6 +256,7 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
       slo?: string;
       at?: string;
       shedTaskIds?: string[];
+      firstHealthyToolAt?: string;
     };
   } = {};
   try {
@@ -239,11 +264,35 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
   } catch {
     // First run has no transition state.
   }
+  const saved = prior.homeostat;
+  const previousIds = Array.isArray(saved?.shedTaskIds) ? saved.shedTaskIds : [];
+  let shedTaskIds = HOMEIOSTAT_DEGRADABLE_TASK_IDS.filter((id) => previousIds.includes(id));
   if (failures.length === 0) {
+    if (saved && shedTaskIds.length > 0) {
+      // A repeated poll of one span is one observation. Require two fresh
+      // tool successes after the action, even when the 24h window is empty.
+      const tool = recent.recent.tool;
+      const sampleMs = Date.parse(tool?.ts ?? '');
+      const firstMs = Date.parse(saved.firstHealthyToolAt ?? '');
+      const afterMs = Date.parse(saved.at ?? '');
+      const healthy = tool?.status === 'ok' && sampleMs > afterMs && fresh(nowMs - sampleMs);
+      const firstIsFresh = firstMs > afterMs && fresh(nowMs - firstMs);
+      if (!healthy || !firstIsFresh || sampleMs <= firstMs) {
+        // Re-reading an older snapshot cannot move the watermark back.
+        if (!healthy) saved.firstHealthyToolAt = undefined;
+        else if (!firstIsFresh) saved.firstHealthyToolAt = tool.ts;
+        writeFileSync(statePath, JSON.stringify(prior, null, 2) + '\n', { mode: 0o600 });
+        return {
+          success: true,
+          skipped: true,
+          output: 'Awaiting two fresh tool successes before restoring optional work',
+        };
+      }
+    }
     // The runtime recovered, so the work it shed has to come back. Only
     // the tasks the homeostat shed: a task the operator disabled on
     // purpose is not ours to switch on.
-    const restored = restoreOptionalBackgroundWork(prior.homeostat?.shedTaskIds ?? []);
+    const restored = restoreOptionalBackgroundWork(shedTaskIds);
     if (prior.failureKey) {
       await notify(
         `Memphis runtime watch recovered from: ${prior.failureKey}${
@@ -253,7 +302,17 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
       );
     }
     mkdirSync(join(getConfigPath('scheduler')), { recursive: true });
-    writeFileSync(statePath, `${JSON.stringify({}, null, 2)}\n`, { mode: 0o600 });
+    // Recovery ends the alert, not the action cooldown.
+    const recovered = saved
+      ? { homeostat: { action: saved.action, slo: saved.slo, at: saved.at } }
+      : {};
+    writeFileSync(statePath, JSON.stringify(recovered, null, 2) + '\n', { mode: 0o600 });
+    if (gated.status !== 'pass') {
+      return {
+        success: true,
+        output: `No active alert. Window SLO status: ${gated.status}`,
+      };
+    }
     return { success: true, output: 'Runtime health and SLO checks pass' };
   }
 
@@ -263,22 +322,15 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
   // a decision, and the decision is written down with its reason. The
   // runtime acts only on a failure that is happening right now: a window
   // average can sit above its threshold for days after the fault stopped.
-  const gated = assessGatedSlos(recent);
-  const activityStatusBySlo = homeostatActivityStatus(gated.failingSlos, recent.recent);
-  const failingAges = recent.slos
-    .filter((entry) => gated.failingSlos.includes(entry.name))
-    .map((entry) => entry.ageMs)
-    .filter((age): age is number => typeof age === 'number');
-  const evidenceAgeMs =
-    gated.failingSlos.length === 0 ? 0 : failingAges.length === 0 ? null : Math.max(...failingAges);
+  if (saved) saved.firstHealthyToolAt = undefined;
   const decision = decideInformationalHomeostat({
     evidence: {
-      failingSlos: gated.failingSlos,
+      failingSlos,
       unavailableSlos: gated.unavailableSlos,
-      evidenceAgeMs,
-      activityStatusBySlo,
+      evidenceAgeMs: current.length ? Math.max(...current.map((entry) => entry.ageMs!)) : null,
+      activityStatusBySlo: homeostatActivityStatus(failingSlos, recent.recent),
     },
-    policy: readHomeostatPolicy(rawEnv),
+    policy,
     lastAction: prior.homeostat?.at
       ? {
           action: (prior.homeostat.action ?? 'none') as 'none' | 'degrade-mode' | 'escalate',
@@ -286,14 +338,13 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
           atMs: Date.parse(prior.homeostat.at),
         }
       : undefined,
-    nowMs: Date.now(),
+    nowMs,
   });
 
-  let shedTaskIds = prior.homeostat?.shedTaskIds ?? [];
   const outcome = await runInformationalHomeostat(decision, {
     degradeMode: (): HomeostatActionResult => {
       const result = shedOptionalBackgroundWork(HOMEIOSTAT_DEGRADABLE_TASK_IDS);
-      shedTaskIds = result.shed.length > 0 ? result.shed : shedTaskIds;
+      shedTaskIds = [...new Set([...shedTaskIds, ...result.shed])];
       return { ok: true, detail: result.detail };
     },
     // The escalation travels in the watch's own message: one message per
@@ -305,7 +356,10 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
     }),
   });
 
-  const sloContext = slo.failingSlos.length > 0 ? ` (SLO 7d: ${slo.failingSlos.join(', ')})` : '';
+  const sloContext =
+    slo.failingSlos.length > 0
+      ? ` (SLO since ${slo.sampleWindowStart}: ${slo.failingSlos.join(', ')})`
+      : '';
   const homeostatContext =
     outcome.action === 'none'
       ? ''

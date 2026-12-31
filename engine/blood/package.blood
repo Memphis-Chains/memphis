@@ -1,0 +1,5 @@
+Package {
+    name: "memphis"
+    version: "2.0.0-dev"
+    entry: "memphis.main"
+}

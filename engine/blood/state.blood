@@ -1,0 +1,155 @@
+namespace memphis
+
+// One controller per profile. No clock, storage, network or effect handlers.
+// Times are seconds. Zero is reserved for "never" and "no outstanding proposal".
+@derive(std.Json)
+pub struct State {
+    pub seq: u64
+    pub now: u64
+    pub halted: bool
+    pub limited: bool
+    pub pending: u64
+    pub sample_floor: u64
+    pub last_result: u64
+    pub first_good: u64
+    pub limit: Limit
+}
+
+// A single private numeric decision in this history, in caller-defined units.
+// Source and supersedes point into the same immutable input sequence.
+@derive(Copy, std.Json)
+pub struct Limit {
+    pub value: u64
+    pub source: u64
+    pub supersedes: u64
+}
+
+@derive(Copy)
+pub enum Access {
+    Owner,
+    Guest,
+}
+
+// This is a projection for an already authenticated caller. A guest cannot
+// distinguish "absent" from "private". Never hand them the full replay.
+pub fn recall(s: State, access: Access) -> Option<Limit> {
+    if access is .Guest || s.limit.source == 0 { return .None }
+    .Some(s.limit)
+}
+
+pub fn initial() -> State {
+    State {
+        seq: 0, now: 0, halted: false, limited: false, pending: 0,
+        sample_floor: 0, last_result: 0, first_good: 0,
+        limit: Limit { value: 0, source: 0, supersedes: 0 },
+    }
+}
+
+pub enum Signal {
+    SetLimit { expected: u64, value: u64 },
+    Sample { measured: u64, quality: str, reserve: u64 },
+    Applied { id: u64 },
+    Refused { id: u64 },
+    Halt,
+    Resume,
+}
+
+pub struct Event {
+    pub seq: u64
+    pub now: u64
+    pub signal: Signal
+}
+
+@derive(Copy)
+pub struct Invalid {}
+
+// Reject invalid events before mutating state. A receipt describes a fact,
+// even if HALT arrived after the proposal. Only the matching id can settle it.
+pub fn step(mut s: State, e: Event) -> str fails { Invalid } {
+    if s.seq == std.u64.MAX || e.seq != s.seq + 1 || e.now == 0 || e.now < s.now {
+        fail Invalid {}
+    }
+    match e.signal {
+        .Applied { id } | .Refused { id } => {
+            if id == 0 || id != s.pending { fail Invalid {} }
+        }
+        .Sample { measured, quality, reserve } => {
+            if measured == 0 || reserve > 100 || (quality != "ok" && quality != "fault" && quality != "unknown") {
+                fail Invalid {}
+            }
+        }
+        .SetLimit { expected, .. } => {
+            if s.halted || expected != s.limit.source { fail Invalid {} }
+        }
+        .Halt | .Resume => {}
+    }
+    s.seq = e.seq
+    s.now = e.now
+    match e.signal {
+        .SetLimit { expected, value } => {
+            s.limit = Limit { value: value, source: e.seq, supersedes: expected }
+            "limit_recorded"
+        }
+        .Halt => {
+            s.halted = true
+            s.first_good = 0
+            "halted"
+        }
+        .Resume => {
+            s.halted = false
+            s.sample_floor = e.now
+            s.first_good = 0
+            "resumed"
+        }
+        .Applied { .. } => {
+            s.limited = !s.limited
+            s.pending = 0
+            s.last_result = e.now
+            "applied"
+        }
+        .Refused { .. } => {
+            s.pending = 0
+            s.last_result = e.now
+            "refused"
+        }
+        .Sample { measured, quality, reserve } => observe(mut s, measured, quality, reserve)
+    }
+}
+
+// Experimental policy. Reserve is an external budget, never a permission.
+// A receipt is not evidence that the underlying disturbance went away.
+priv fn observe(mut s: State, measured: u64, quality: str, reserve: u64) -> str {
+    if s.halted { return "halted" }
+    if s.pending != 0 { return "reconcile" }
+    if measured > s.now || s.now - measured > 3600 || measured <= s.last_result {
+        s.first_good = 0
+        return "out_of_window"
+    }
+    if measured <= s.sample_floor { return "old_sample" }
+    s.sample_floor = measured
+    if quality == "unknown" {
+        s.first_good = 0
+        return "unknown"
+    }
+    if quality == "fault" || reserve <= 10 {
+        s.first_good = 0
+        if s.limited { return "still_limited" }
+        if s.last_result != 0 && s.now - s.last_result < 60 { return "cooldown" }
+        s.pending = s.seq
+        if quality == "fault" { return "shed_for_fault" }
+        return "shed_for_reserve"
+    }
+    if !s.limited { return "steady" }
+    if reserve < 20 {
+        s.first_good = 0
+        return "reserve_low"
+    }
+    if s.first_good == 0 || s.now - s.first_good > 3600 {
+        s.first_good = measured
+        return "confirm_recovery"
+    }
+    if s.now - s.last_result < 60 { return "cooldown" }
+    s.first_good = 0
+    s.pending = s.seq
+    "restore_optional"
+}

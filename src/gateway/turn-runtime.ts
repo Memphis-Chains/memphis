@@ -858,7 +858,9 @@ function buildEffectiveSystemPrompt(options: {
     const fragment = buildConversationCompactionFragment(options.compactions);
     if (fragment) fragments.push(fragment);
   }
-  if (options.cognitiveContext && options.cognitiveContext.trim().length > 0) {
+  // buildRuntimeSystemPrompt already includes this fragment. Only a
+  // caller-supplied base prompt still needs the per-turn addition.
+  if (base && options.cognitiveContext?.trim()) {
     fragments.push(buildCognitiveContextFragment(options.cognitiveContext));
   }
 

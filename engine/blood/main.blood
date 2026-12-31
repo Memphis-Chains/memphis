@@ -1,0 +1,81 @@
+namespace memphis
+
+priv fn number(word: str) -> u64 fails { Invalid } {
+    let n = std.num.parse_u64(word) ?? 0
+    if "$n" != word { fail Invalid {} }
+    n
+}
+
+pub fn parse_event(line: str) -> Event fails { Invalid } {
+    if line.len() > 128 { fail Invalid {} }
+    let parts = line.split(" ")
+    if parts.len() < 3 { fail Invalid {} }
+    let seq = number(parts[0])?
+    let now = number(parts[1])?
+    let signal: Signal = match parts[2] {
+        "limit" if parts.len() == 5 => .SetLimit {
+            expected: number(parts[3])?, value: number(parts[4])?,
+        },
+        "sample" if parts.len() == 6 => .Sample {
+            measured: number(parts[3])?, quality: parts[4].clone(), reserve: number(parts[5])?,
+        },
+        "applied" if parts.len() == 4 => .Applied { id: number(parts[3])? },
+        "refused" if parts.len() == 4 => .Refused { id: number(parts[3])? },
+        "halt" if parts.len() == 3 => .Halt,
+        "resume" if parts.len() == 3 => .Resume,
+        _ => fail Invalid {},
+    }
+    Event { seq: seq, now: now, signal: signal }
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub schema: u64
+    pub decision: str
+    pub state: State
+}
+
+// No partial output on a bad suffix. Replaying a history never dispatches work.
+pub fn replay(text: str) -> Report fails { Invalid } {
+    let s = initial()
+    let last = ""
+    if text.len() > 1048576 { fail Invalid {} }
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let event = parse_event(lines[i])?
+        last = step(mut s, event)?
+    }
+    if s.seq == 0 { fail Invalid {} }
+    Report { schema: 1, decision: last, state: s }
+}
+
+priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, Invalid } {
+    let args = std.os.args()
+    if args.len() == 1 && args[0] == "--version" {
+        std.sys.Stdio.write_out("Memphis 2.0.0-dev (memphis-v5) / replay 1\n")?
+        return 0
+    }
+    if args.len() != 1 || (args[0] != "replay" && args[0] != "recall") {
+        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall) < events | memphis --version\n")?
+        return 2
+    }
+    let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
+    let report = replay(input)?
+    let output = if args[0] == "recall" {
+        std.json.encode(recall(report.state, .Owner))
+    } else {
+        std.json.encode(report)
+    }
+    std.sys.Stdio.write_out("$output\n")?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        cli() catch {
+            Invalid { .. } => 2,
+            std.sys.IoError { .. } => 3,
+            std.Malformed { .. } => 2,
+        }
+    }
+}

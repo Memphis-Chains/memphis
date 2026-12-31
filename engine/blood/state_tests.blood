@@ -1,0 +1,100 @@
+namespace memphis
+
+priv fn feed(mut s: State, line: str) -> str fails { Invalid } {
+    let event = parse_event(line)?
+    step(mut s, event)?
+}
+
+test "receipt does not prove recovery and replay cannot issue a second proposal" {
+    let s = initial()
+    assert feed(mut s, "1 100 sample 100 fault 70")? == "shed_for_fault"
+    assert !s.limited && s.pending == 1
+    assert feed(mut s, "2 160 sample 160 fault 70")? == "reconcile"
+    assert feed(mut s, "3 170 applied 1")? == "applied"
+    assert s.limited && s.pending == 0
+    assert feed(mut s, "4 180 sample 180 fault 90")? == "still_limited"
+}
+
+test "two different fresh measurements after application are required" {
+    let s = initial()
+    assert feed(mut s, "1 1 sample 1 ok 10")? == "shed_for_reserve"
+    assert feed(mut s, "2 2 applied 1")? == "applied"
+    assert feed(mut s, "3 70 sample 2 ok 25")? == "out_of_window"
+    assert feed(mut s, "4 71 sample 71 ok 19")? == "reserve_low"
+    assert feed(mut s, "5 72 sample 72 ok 20")? == "confirm_recovery"
+    assert feed(mut s, "6 73 sample 72 ok 25")? == "old_sample"
+    assert feed(mut s, "7 74 sample 74 unknown 90")? == "unknown"
+    assert feed(mut s, "8 75 sample 75 ok 30")? == "confirm_recovery"
+    assert feed(mut s, "9 76 sample 76 ok 30")? == "restore_optional"
+    assert s.limited && s.pending == 9
+    assert feed(mut s, "10 77 applied 9")? == "applied"
+    assert !s.limited
+}
+
+test "invalid receipt is atomic and halt preserves the pending outcome" {
+    let s = initial()
+    assert feed(mut s, "1 1 sample 1 fault 40")? == "shed_for_fault"
+    assert feed(mut s, "2 2 halt")? == "halted"
+    let before = std.json.encode(s)
+    let bad = try feed(mut s, "3 3 applied 2")
+    assert bad.ok().is_none()
+    assert std.json.encode(s) == before
+    assert feed(mut s, "3 3 applied 1")? == "applied"
+    assert s.halted && s.limited
+    assert feed(mut s, "4 4 sample 4 ok 70")? == "halted"
+    assert feed(mut s, "5 5 resume")? == "resumed"
+    assert feed(mut s, "6 6 sample 4 fault 3")? == "old_sample"
+    assert feed(mut s, "7 80 sample 80 ok 70")? == "confirm_recovery"
+}
+
+test "refusal leaves the previous mode in force and starts a cooldown" {
+    let s = initial()
+    assert feed(mut s, "1 1 sample 1 ok 9")? == "shed_for_reserve"
+    assert feed(mut s, "2 2 refused 1")? == "refused"
+    assert feed(mut s, "3 3 sample 3 fault 90")? == "cooldown"
+    assert !s.limited && s.pending == 0
+    assert feed(mut s, "4 62 sample 62 fault 90")? == "shed_for_fault"
+}
+
+test "unknown stale and future observations never trigger work" {
+    let s = initial()
+    assert feed(mut s, "1 4000 sample 1 fault 1")? == "out_of_window"
+    assert feed(mut s, "2 4001 sample 4100 fault 1")? == "out_of_window"
+    assert feed(mut s, "3 4002 sample 4002 unknown 1")? == "unknown"
+    assert feed(mut s, "4 4003 sample 4003 ok 80")? == "steady"
+    assert !s.limited && s.pending == 0
+}
+
+test "bad histories are rejected including a repeated receipt" {
+    let cases: Vec<str> = [
+        "", "1 0 halt", "1 1 applied 0", "1 1 reboot", "1 1 halt now",
+        "2 1 resume", "1 10 halt\n2 9 resume", "1 10 halt\n1 10 halt",
+        "1 1 sample 1 bad 10", "1 1 sample 1 fault 101", "1 1 sample 1 fault -1",
+        "1 1 sample 1 fault 50\n2 2 applied 1\n3 3 applied 1",
+        "1 18446744073709551616 halt",
+    ]
+    for i in 0..cases.len() {
+        let r = try replay(cases[i])
+        assert r.ok().is_none()
+    }
+}
+
+test "correct a private limit with source and reject a stale edit" {
+    let s = initial()
+    assert recall(s, .Guest).is_none()
+    assert recall(s, .Owner).is_none()
+    assert feed(mut s, "1 10 limit 0 40")? == "limit_recorded"
+    assert feed(mut s, "2 11 limit 1 30")? == "limit_recorded"
+    let stale = try feed(mut s, "3 12 limit 1 50")
+    assert stale.ok().is_none()
+    assert recall(s, .Guest).is_none()
+    let latest = recall(s, .Owner)
+    assert !latest.is_none()
+    if latest is .Some(limit) {
+        assert limit.value == 30 && limit.source == 2 && limit.supersedes == 1
+    }
+    assert feed(mut s, "3 13 halt")? == "halted"
+    let blocked = try feed(mut s, "4 14 limit 2 80")
+    assert blocked.ok().is_none()
+    assert s.seq == 3 && s.limit.value == 30
+}

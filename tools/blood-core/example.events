@@ -1,0 +1,10 @@
+1 100 limit 0 40
+2 101 limit 1 30
+3 110 sample 110 fault 50
+4 120 sample 120 fault 50
+5 121 applied 3
+6 140 sample 140 unknown 75
+7 180 sample 180 ok 40
+8 190 sample 190 ok 40
+9 191 applied 8
+10 200 sample 200 ok 45
