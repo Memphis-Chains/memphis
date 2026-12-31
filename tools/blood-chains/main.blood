@@ -1,0 +1,278 @@
+namespace blood_chains
+
+@derive(std.Json)
+pub struct Block {
+    pub index: u64
+    pub timestamp: str
+    pub chain: str
+    pub prev_hash: str
+    pub hash: str
+}
+
+pub struct Stat {
+    pub name: str
+    pub blocks: u64
+    pub bytes: u64
+    pub bad: u64
+    pub gaps: u64
+    pub breaks: u64
+    pub dup: u64
+    pub mismatch: u64
+    pub first_index: u64
+    pub last_index: u64
+}
+
+pub fn scan(dir: str, want: str) -> Stat needs { std.sys.Fs } fails { std.sys.IoError, Malformed } {
+    let names: Vec<str> = Vec.new<str>()
+    let entries = std.sys.Fs.list(dir)?
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind == std.sys.FileKind.File {
+            if e.name.ends_with(".json") {
+                names.push(e.name.clone())
+            }
+        }
+    }
+    names.sort()
+    let blocks: u64 = 0
+    let bytes: u64 = 0
+    let bad: u64 = 0
+    let gaps: u64 = 0
+    let breaks: u64 = 0
+    let dup: u64 = 0
+    let mismatch: u64 = 0
+    let first_index: u64 = 0
+    let last_index: u64 = 0
+    let prev_hash = ""
+    let prev_index: u64 = 0
+    for i in 0..names.len() {
+        let path = std.path.join(dir, names[i])
+        let text = std.sys.Fs.read_text(path)?
+        bytes += text.len()
+        let res = try std.json.decode<Block>(text)
+        let opt = res.ok()
+        if opt.is_none() {
+            bad += 1
+        }
+        if opt is .Some(b) {
+            if blocks == 0 {
+                first_index = b.index
+            } else {
+                if b.index == prev_index {
+                    dup += 1
+                }
+                if b.index != prev_index + 1 {
+                    gaps += 1
+                }
+                if b.prev_hash != prev_hash {
+                    breaks += 1
+                }
+            }
+            if b.chain != want {
+                mismatch += 1
+            }
+            prev_index = b.index
+            prev_hash = b.hash.clone()
+            last_index = b.index
+            blocks += 1
+        }
+    }
+    Stat {
+        name: want.clone(), blocks, bytes, bad, gaps, breaks, dup, mismatch,
+        first_index, last_index,
+    }
+}
+
+fn pad_right(s: str, w: u64) -> str {
+    let out = s.clone()
+    while out.len() < w {
+        out.push(" ")
+    }
+    out
+}
+
+fn pad_left_num(n: u64, w: u64) -> str {
+    let s = std.text.show(n)
+    let out = ""
+    while out.len() + s.len() < w {
+        out.push(" ")
+    }
+    out.push(s)
+    out
+}
+
+fn header_line() -> str {
+    let line = pad_right("chain", 34)
+    line.push(pad_left_num(0, 8).replace("0", "blocks"))
+    line.push(pad_left_num(0, 11).replace("0", "bytes"))
+    line.push(pad_left_num(0, 6).replace("0", "bad"))
+    line.push(pad_left_num(0, 6).replace("0", "gaps"))
+    line.push(pad_left_num(0, 6).replace("0", "brk"))
+    line.push(pad_left_num(0, 6).replace("0", "dup"))
+    line.push(pad_left_num(0, 6).replace("0", "mis"))
+    line.push("\n")
+    line
+}
+
+fn stat_line(st: view Stat) -> str {
+    let line = pad_right(st.name, 34)
+    line.push(pad_left_num(st.blocks, 8))
+    line.push(pad_left_num(st.bytes, 11))
+    line.push(pad_left_num(st.bad, 6))
+    line.push(pad_left_num(st.gaps, 6))
+    line.push(pad_left_num(st.breaks, 6))
+    line.push(pad_left_num(st.dup, 6))
+    line.push(pad_left_num(st.mismatch, 6))
+    line.push("\n")
+    line
+}
+
+pub fn report(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, Malformed } {
+    let entries = std.sys.Fs.list(root)?
+    let dirs: Vec<str> = Vec.new<str>()
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if e.kind == std.sys.FileKind.Dir {
+            dirs.push(e.name.clone())
+        }
+    }
+    dirs.sort()
+    std.sys.Stdio.write_out(header_line())?
+    let total_blocks = 0
+    let total_bytes = 0
+    let total_bad = 0
+    let total_gaps = 0
+    let total_breaks = 0
+    let total_dup = 0
+    let total_mismatch = 0
+    for i in 0..dirs.len() {
+        let name = dirs[i]
+        let dir = std.path.join(root, name)
+        let st = scan(dir, chain_name(name))?
+        std.sys.Stdio.write_out(stat_line(st))?
+        total_blocks += st.blocks
+        total_bytes += st.bytes
+        total_bad += st.bad
+        total_gaps += st.gaps
+        total_breaks += st.breaks
+        total_dup += st.dup
+        total_mismatch += st.mismatch
+    }
+    let sum = pad_right("TOTAL", 34)
+    sum.push(pad_left_num(total_blocks, 8))
+    sum.push(pad_left_num(total_bytes, 11))
+    sum.push(pad_left_num(total_bad, 6))
+    sum.push(pad_left_num(total_gaps, 6))
+    sum.push(pad_left_num(total_breaks, 6))
+    sum.push(pad_left_num(total_dup, 6))
+    sum.push(pad_left_num(total_mismatch, 6))
+    sum.push("\n")
+    std.sys.Stdio.write_out(sum)?
+    if total_bad + total_gaps + total_breaks + total_dup + total_mismatch > 0 { 1 } else { 0 }
+}
+
+fn chain_name(dir: str) -> str {
+    let cut = dir.find(".backup") ?? dir.len()
+    let out = dir[0..cut]
+    out.clone()
+}
+
+fn default_root() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    std.path.join(home, ".memphis/chains")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a = std.os.args()
+        let root = if a.len() > 0 { a[0].clone() } else { default_root() }
+        report(root) catch { std.sys.IoError { .. } => 2, std.Malformed { .. } => 2 }
+    }
+}
+
+priv fn blk(idx: u64, prev: str, hash: str, chain: str) -> str {
+    std.json.encode(Block {
+        index: idx,
+        timestamp: "2026-01-01T00:00:00.000Z",
+        chain: chain.clone(),
+        prev_hash: prev.clone(),
+        hash: hash.clone(),
+    })
+}
+
+test "clean chain reports nothing" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("c/journal")?
+        std.sys.write_text("c/journal/000001.json", blk(1, "00", "a1", "journal"))?
+        std.sys.write_text("c/journal/000002.json", blk(2, "a1", "b2", "journal"))?
+        std.sys.write_text("c/journal/000003.json", blk(3, "b2", "c3", "journal"))?
+        let st = scan("c/journal", "journal")?
+        assert st.blocks == 3
+        assert st.bad == 0
+        assert st.gaps == 0
+        assert st.breaks == 0
+        assert st.dup == 0
+        assert st.mismatch == 0
+        assert st.first_index == 1
+        assert st.last_index == 3
+    }
+}
+
+test "index gap and broken prev_hash are both counted" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("c/journal")?
+        std.sys.write_text("c/journal/000001.json", blk(1, "00", "a1", "journal"))?
+        std.sys.write_text("c/journal/000002.json", blk(4, "a1", "d4", "journal"))?
+        let st = scan("c/journal", "journal")?
+        assert st.blocks == 2
+        assert st.gaps == 1
+        assert st.breaks == 0
+        assert st.last_index == 4
+        std.sys.write_text("c/journal/000003.json", blk(5, "zz", "e5", "journal"))?
+        let st2 = scan("c/journal", "journal")?
+        assert st2.blocks == 3
+        assert st2.gaps == 1
+        assert st2.breaks == 1
+    }
+}
+
+test "duplicate index and wrong chain name are counted" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("c/journal")?
+        std.sys.write_text("c/journal/000001.json", blk(1, "00", "a1", "journal"))?
+        std.sys.write_text("c/journal/000002.json", blk(1, "a1", "a2", "decisions"))?
+        let st = scan("c/journal", "journal")?
+        assert st.blocks == 2
+        assert st.dup == 1
+        assert st.mismatch == 1
+    }
+}
+
+test "malformed json is counted, good neighbours still scan" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("c/journal")?
+        std.sys.write_text("c/journal/000001.json", "{\"index\":1,\"chain\":\"journal\",\"prev_hash\":\"00\",\"hash\":\"a1\",\"timestamp\":\"t\"}")?
+        std.sys.write_text("c/journal/000002.json", "{\"index\": 2, ") ?
+        let st = scan("c/journal", "journal")?
+        assert st.blocks == 1
+        assert st.bad == 1
+    }
+}
+
+test "report exits 1 when a chain has findings" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("r/journal")?
+        std.sys.write_text("r/journal/000001.json", blk(1, "00", "a1", "journal"))?
+        std.sys.write_text("r/journal/000002.json", blk(2, "ff", "b2", "journal"))?
+        assert report("r")? == 1
+    }
+}
+
+test "report exits 0 on a clean root" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.Fs.make_dir_all("r/journal")?
+        std.sys.write_text("r/journal/000001.json", blk(1, "00", "a1", "journal"))?
+        assert report("r")? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("TOTAL")
+    }
+}
