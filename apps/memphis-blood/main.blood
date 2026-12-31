@@ -1,0 +1,237 @@
+namespace memphis_blood
+
+@derive(std.Json)
+struct Request {
+    action: str
+    text: str
+    index: u64
+    effort: str
+}
+
+@derive(std.Json)
+struct Reply {
+    kind: str
+    text: str
+    items: Vec<str>
+}
+
+fn send(action: str, text: str, index: u32, effort: str) needs { Window } {
+    let wire = std.json.encode(Request {
+        action: action.clone()
+        text: text.clone()
+        index: index.to_u64()
+        effort: effort.clone()
+    })
+    Window.write(wire)
+}
+
+struct State {
+    page: u32 = CHAT
+    busy: bool = false
+    started: bool = false
+    ready: bool = false
+    history: bool = false
+    levels: Vec<str>
+}
+
+fn level_label(name: str) -> str {
+    if name == "none" { return "Wyłączone" }
+    if name == "low" { return "Niskie" }
+    if name == "medium" { return "Średnie" }
+    if name == "high" { return "Wysokie" }
+    if name == "xhigh" { return "Bardzo wysokie" }
+    if name == "max" { return "Maksymalne" }
+    name.clone()
+}
+
+fn keep_activity(phase: str) -> bool {
+    phase == "start" || phase == "end" || phase == "thinking" || phase == "partial"
+}
+
+fn lock_controls(mut s: State, busy: bool) needs { Window } {
+    s.busy = busy
+    for id in [NEW_CHAT, HISTORY, RESUME, MODEL, EFFORT, DISCOVER, INPUT, SEARCH, QUERY, REFRESH] {
+        Window.enabled(id, !busy)
+    }
+    Window.enabled(RESUME, s.history && !busy)
+    Window.text(SUBMIT, if busy { "Zatrzymaj" } else { "Wyślij" })
+    Window.text(STATUS, if busy { "Generowanie…" } else { "Silnik aktywny" })
+}
+
+fn go(mut s: State, page: u32) needs { Window } {
+    s.page = page
+    navigate(page, s.started)
+    if page == SYSTEM { send("overview", "", 0, "") }
+}
+
+fn receive(mut s: State, data: Reply) needs { Window } {
+    let kind = data.kind
+    let items = data.items
+    if kind == "models" {
+        Window.text(VERSION, data.text)
+        Window.reset(MODEL)
+        for option in items { Window.text(MODEL, option) }
+        Window.choose(MODEL, 0)
+        Window.enabled(DISCOVER, true)
+        send("levels", "", 0, "")
+    } else if kind == "levels" {
+        Window.reset(EFFORT)
+        let selected: u32 = 0
+        for i in 0..items.len() {
+            Window.text(EFFORT, level_label(items[i]))
+            if items[i] == data.text { selected = i.to_u32() }
+        }
+        s.levels = items.clone()
+        Window.visible(EFFORT, items.len() > 0)
+        if items.len() > 0 { Window.choose(EFFORT, selected) }
+        s.ready = true
+        Window.enabled(SUBMIT, true)
+        Window.text(STATUS, "Silnik aktywny")
+    } else if kind == "sessions" {
+        Window.reset(HISTORY)
+        for name in items { Window.text(HISTORY, name) }
+        if items.len() > 0 { Window.choose(HISTORY, 0) }
+        s.history = items.len() > 0
+        Window.visible(15, !s.history)
+        Window.visible(HISTORY, s.history)
+        Window.visible(RESUME, s.history)
+        Window.enabled(RESUME, s.history && !s.busy)
+    } else if kind == "open" {
+        Window.reset(MESSAGES)
+        for i in 0..(items.len() / 2) {
+            let mine = items[i * 2] == "user"
+            label(0, MESSAGES, if mine { "Ty" } else { "Memphis" }, "who", false)
+            label(0, MESSAGES, items[i * 2 + 1], if mine { "question" } else { "body" }, false)
+        }
+        s.started = items.len() > 0
+        if !s.started { introduction() }
+        go(mut s, CHAT)
+    } else if kind == "new" {
+        s.started = false
+        introduction()
+        go(mut s, CHAT)
+    } else if kind == "activity" && s.busy && items.len() == 1 {
+        Window.text(STATUS, data.text)
+        if keep_activity(items[0]) {
+            label(0, MESSAGES, data.text, if items[0] == "start" { "actionhead" } else { "actionnote" }, false)
+        }
+    } else if kind == "chat" {
+        label(0, MESSAGES, "Memphis", "who", false)
+        label(0, MESSAGES, data.text, "body", false)
+        lock_controls(mut s, false)
+        send("sessions", "", 0, "")
+        if s.page == CHAT { Window.focus(INPUT) }
+    } else if kind == "search" {
+        Window.reset(RESULTS)
+        label(0, RESULTS, "Wyniki wyszukiwania", "welcome", false)
+        if items.len() == 0 { label(0, RESULTS, "Brak wyników.", "lead", false) }
+        for item in items { label(0, RESULTS, item, "item", false) }
+    } else if kind == "overview" && items.len() == 3 {
+        Window.reset(OVERVIEW)
+        label(0, OVERVIEW, "Lokalny silnik Memphis", "welcome", false)
+        label(0, OVERVIEW, "Domyślny dostawca  ·  ${data.text}", "lead", false)
+        label(0, OVERVIEW, "Łańcuchy    ${items[0]}", "item", false)
+        label(0, OVERVIEW, "Bloki    ${items[1]}", "item", false)
+        label(0, OVERVIEW, "Wpisy w indeksie    ${items[2]}", "item", false)
+    } else if kind == "error" {
+        if items.len() == 0 { return }
+        let action = items[0]
+        if action == "chat" { lock_controls(mut s, false) }
+        if action == "discover" {
+            Window.enabled(DISCOVER, true)
+            send("levels", "", Window.index(MODEL), "")
+        }
+        let area = if action == "search" { RESULTS } else if action == "overview" { OVERVIEW } else { MESSAGES }
+        if area != MESSAGES { Window.reset(area) }
+        else {
+            s.started = true
+            navigate(s.page, true)
+        }
+        label(0, area, data.text, "error", false)
+        Window.text(STATUS, "Sprawdź komunikat")
+    }
+}
+
+fn act(mut s: State, id: u32) needs { Window } {
+    if id == INCOMING {
+        let reply = try std.json.decode<Reply>(read_text(id))
+        if reply.ok() is .Some(data) { receive(mut s, data) }
+        else { Window.text(STATUS, "Błąd komunikacji") }
+    } else if id >= CHAT && id <= SYSTEM {
+        go(mut s, id)
+    } else if s.busy {
+        if id == SUBMIT {
+            send("cancel", "", 0, "")
+            Window.text(STATUS, "Zatrzymywanie…")
+        }
+    } else if id == PLAN || id == CODE {
+        let before = read_text(INPUT)
+        let prefix = if id == PLAN { "Pomóż mi zaplanować " } else { "Przejrzyj ten kod i zaproponuj poprawki. " }
+        Window.text(INPUT, "$prefix$before")
+        Window.focus(INPUT)
+    } else if id == RECALL {
+        go(mut s, MEMORY)
+    } else if id == SUBMIT || id == INPUT {
+        if !s.ready { return }
+        let prompt = read_text(INPUT)
+        if prompt.trim().len() == 0 { return }
+        let i = Window.index(EFFORT).to_u64()
+        let effort = if i < s.levels.len() { s.levels[i].clone() } else { "" }
+        lock_controls(mut s, true)
+        if !s.started { Window.reset(MESSAGES) }
+        s.started = true
+        navigate(CHAT, true)
+        label(0, MESSAGES, "Ty", "who", false)
+        label(0, MESSAGES, prompt, "question", false)
+        Window.text(INPUT, "")
+        send("chat", prompt, Window.index(MODEL), effort)
+    } else if id == NEW_CHAT { send("new", "", 0, "") }
+    else if id == RESUME { send("open", "", Window.index(HISTORY), "") }
+    else if id == MODEL {
+        s.ready = false
+        Window.enabled(SUBMIT, false)
+        send("levels", "", Window.index(MODEL), "")
+    } else if id == DISCOVER {
+        s.ready = false
+        Window.enabled(SUBMIT, false)
+        Window.enabled(DISCOVER, false)
+        Window.text(STATUS, "Szukam modeli…")
+        send("discover", "", 0, "")
+    } else if id == SEARCH || id == QUERY { send("search", read_text(QUERY), 0, "") }
+    else if id == REFRESH {
+        send("sessions", "", 0, "")
+        let page = s.page
+        go(mut s, page)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { Window } {
+        if !Window.open("Memphis · Blood", theme()) { return 1 }
+        layout()
+        let s = State { levels: Vec.new<str>() }
+        send("init", "", 0, "")
+        send("sessions", "", 0, "")
+        loop {
+            let id = Window.next()
+            if id == 0 { break }
+            act(mut s, id)
+        }
+        return 0
+    }
+}
+
+test "effort names cover reasoning and disabled modes" {
+    assert level_label("none") == "Wyłączone"
+    assert level_label("high") == "Wysokie"
+    assert level_label("max") == "Maksymalne"
+}
+
+test "activity keeps actions and one analysis signal without text deltas" {
+    assert keep_activity("start")
+    assert keep_activity("end")
+    assert keep_activity("thinking")
+    assert keep_activity("partial")
+    assert !keep_activity("")
+    assert !keep_activity("waiting")
+}

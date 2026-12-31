@@ -105,6 +105,10 @@ impl Default for ThinkStripper {
 }
 
 impl ThinkStripper {
+    pub(crate) fn inside_think(&self) -> bool {
+        self.depth != 0
+    }
+
     pub fn new() -> Self {
         Self {
             carry: String::new(),
@@ -201,6 +205,18 @@ fn safe_boundary(s: &str, desired: usize) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reports_only_the_phase_while_a_split_tag_is_open() {
+        let mut s = super::ThinkStripper::new();
+        assert_eq!(s.push("<thi"), "");
+        assert!(!s.inside_think());
+        assert_eq!(s.push("nk>private"), "");
+        assert!(s.inside_think());
+        let visible = s.push("</think>visible");
+        assert!(!s.inside_think());
+        assert_eq!(visible + &s.finalize(), "visible");
+    }
+
     use super::*;
 
     #[test]

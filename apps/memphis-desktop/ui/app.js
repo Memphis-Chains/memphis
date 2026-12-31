@@ -1,4 +1,4 @@
-/* global mission, showUsage, skillLab */
+/* global mission, showUsage, skillLab, turnActivity */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const { invoke, Channel } = window.__TAURI__.core;
@@ -446,25 +446,23 @@ async function send(event) {
   let streamed = '',
     done = false;
   $('progress').hidden = false;
-  $('progress').textContent = 'Memphis przygotowuje odpowiedź…';
+  const activity = turnActivity();
+  reply.body.before(activity.panel);
   jump();
   const updates = new Channel();
   updates.onmessage = (event) => {
     if (done) return;
-    if (event.tool) {
-      $('progress').textContent = 'Narzędzie · ' + event.tool;
-      return;
-    }
+    const stick = nearEnd();
+    activity.update(event);
     if (event.text) {
-      const stick = nearEnd();
       streamed += event.text;
       reply.body.append(event.text);
-      $('progress').textContent = 'Generowanie odpowiedzi…';
-      if (stick) jump();
     }
+    if (stick) jump();
   };
   try {
     const result = await invoke('chat', { turn, updates });
+    activity.finish(true);
     if (!original && drafts.has(null)) mission.note(null, '');
     mission.note(session, '');
     done = true;
@@ -483,9 +481,8 @@ async function send(event) {
     void refresh();
   } catch (error) {
     done = true;
-    reply.block.previousElementSibling?.remove();
-    reply.block.remove();
-    if (!$('thread').childElementCount) $('welcome').hidden = false;
+    activity.finish(false);
+    if (streamed) reply.finish(streamed, 'Odpowiedź częściowa');
     if (!original) {
       state.titles.delete(session);
       state.session = null;

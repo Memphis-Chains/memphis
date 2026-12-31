@@ -8,6 +8,8 @@ Aplikacja Tauri 2 korzysta bezpośrednio z biblioteki `memphis-operator`. Rozmow
 
 Po instalacji wybierz **Memphis** w menu aplikacji lub wpisz `memphis-desktop`. Polecenie `memphis-desktop --check-only` otwiera silnik i sprawdza dostęp do bazy bez wysyłania wiadomości. Wersję wyświetla `memphis-desktop --version`.
 
+W rozmowie i Mission Control rozwiń **Przebieg odpowiedzi**, żeby sprawdzić działania w bieżącym oknie. Podczas generowania panel pokazuje czas i fazę. „Model analizuje” pojawia się po sygnale od dostawcy. Treść prywatnych rozważań, argumenty narzędzi i ich surowe wyniki pozostają poza panelem. Po błędzie lub braku potwierdzenia karta pozostaje otwarta. Przed ponowieniem czynności sprawdź jej skutek. Panel jest tymczasowy i znika po wczytaniu rozmowy z bazy. Opcjonalne [okno GTK](../memphis-blood/README.md) uruchamia się poleceniem `memphis-desktop --blood`.
+
 1. Wybierz model w dolnym pasku. Na początku widać dostawcę z konfiguracji Memphis. Przycisk **Sprawdź dostępne modele** pyta skonfigurowanych dostawców o dostępność. Odpowiedź dostawcy może wymagać kilku sekund.
 2. Jeśli silnik udostępnia poziomy rozumowania dla wybranego modelu, drugi przycisk zmienia poziom dla kolejnych wiadomości w tym oknie. Dla DeepSeek V4.1 Flash przez MiniMax są to `none`, `low`, `medium`, `high`, `xhigh` i `max`.
 3. Naciśnij Enter, żeby wysłać wiadomość. Shift+Enter wstawia nową linię. Esc lub kwadrat w polu wiadomości zgłasza żądanie zatrzymania. Zależnie od dostawcy silnik może poczekać na kolejny fragment odpowiedzi. Przed zamknięciem okna trzeba zakończyć aktywną turę.

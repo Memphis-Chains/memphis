@@ -1,6 +1,6 @@
 # Memphis 2.0 · memphis-v5
 
-**Plan do weryfikacji przez operatora · projekt 0.3 po recenzji · 31 grudnia 2026**
+**Plan do weryfikacji przez operatora · projekt 0.4 po pierwszej próbie profilu B0 · 31 grudnia 2026**
 
 **Nazwa publiczna** — memphis-v5. **Wersja techniczna** — Memphis 2.0. Numer pakietu, nazwy repozytoriów i instalacja 1.x pozostają bez zmian. Ten dokument przedstawia propozycję do oceny. Nie przyznaje uprawnień do migracji, publikacji, transakcji ani zmiany profilu.
 
@@ -10,9 +10,9 @@
 
 ## Co działa 31.12.2026
 
-**1.x · poprawki w źródłach.** Testy obejmują awarię narzędzi przy udanej turze, powrót po odciążeniu oraz jednokrotne dołączenie kontekstu. Zmiany oczekują na wdrożenie.
+**1.x · uruchomienie lokalne.** Po restarcie usługi 1.15.0 działają harmonogram i trzy [kontrole](../../runbooks/SKILL-MONITORS.md). W TUI i Desktop użytkownik widzi fazę analizy, gdy model ją sygnalizuje, oraz rozpoczęte czynności i ich wyniki. [Ultraplan 1.x](../ULTRAPLAN-MEMPHIS-1.16-2026-12-29.md) rozróżnia uruchomienie lokalne i wydanie.
 
-**Blood · prototyp pętli homeostatu nad strumieniem zdarzeń.** [Symulator](RDZEN.md) odtwarza ograniczony stan jednej sprawy z tekstu podanego przez właściciela. **B0 pozostaje otwarte.** Do B1 brakuje m.in. natywnego pomiaru na maszynie z AVX2. Pełny silnik wymaga m.in. uwierzytelnienia, trwałego zapisu i porównania z 1.x. Polecenie demonstracyjne po kompilacji to `engine/blood/memphis recall < tools/blood-core/example.events`.
+**Blood · prototyp pętli homeostatu nad strumieniem zdarzeń.** [Symulator](RDZEN.md) odtwarza ograniczony stan jednej sprawy z tekstu podanego przez właściciela. Na syntetycznym eksporcie 1.x Blood i Python odtworzyły zgodny widok sesji i korektę decyzji. **B0 pozostaje otwarte.** Do B1 brakuje m.in. natywnego pomiaru na maszynie z AVX2. Pełny silnik wymaga m.in. uwierzytelnienia, trwałego zapisu i porównania z 1.x. Polecenie demonstracyjne po kompilacji to `engine/blood/memphis recall < tools/blood-core/example.events`.
 
 **Podpowiedzi · eksperyment lokalny.** [Próba kosztu i wpływu na odpowiedź](KONTEKST.md) dotyczy dwóch wskazówek. Nie zmieniono konfiguracji działającej usługi ani eksportu telemetrii.
 

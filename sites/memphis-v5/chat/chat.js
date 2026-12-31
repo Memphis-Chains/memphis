@@ -27,7 +27,7 @@
     describeMode();
   });
 
-  function render(role, text, error = false, source = 'Memphis', classification) {
+  function render(role, text, error = false, source = 'Memphis', meta) {
     document.getElementById('empty').hidden = true;
     document.getElementById('empty').style.display = 'none';
     const row = document.createElement('div');
@@ -44,7 +44,23 @@
     content.className = 'msg-text';
     content.textContent = text;
     body.append(label, content);
-    const reference = classification?.source;
+    const reference = meta?.classification?.source;
+    if (role === 'assistant' && !error && meta) {
+      const activity = document.createElement('div');
+      activity.className = 'response-activity';
+      const steps = [];
+      if (meta.classification) steps.push('Klasyfikacja pytania');
+      if (reference) steps.push('Odczyt pamięci publicznej');
+      steps.push('Odpowiedź');
+      if (Number.isFinite(meta.latency_ms) && meta.latency_ms >= 0)
+        steps.push((meta.latency_ms / 1000).toFixed(1) + ' s');
+      for (const step of steps) {
+        const label = document.createElement('span');
+        label.textContent = step;
+        activity.appendChild(label);
+      }
+      body.insertBefore(activity, content);
+    }
     if (reference && typeof reference.text === 'string' && Number.isInteger(reference.index)) {
       const details = document.createElement('details');
       const title = document.createElement('summary');
@@ -79,7 +95,12 @@
     input.value = '';
     resize();
     render('user', message);
-    status.textContent = 'Memphis przygotowuje odpowiedź…';
+    const started = performance.now();
+    status.classList.add('pending');
+    status.textContent = 'Czekam na odpowiedź';
+    const clock = setInterval(() => {
+      status.textContent = 'Czekam na odpowiedź · ' + Math.floor((performance.now() - started) / 1000) + ' s';
+    }, 1000);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 130_000);
     try {
@@ -102,7 +123,7 @@
       history.push({ role: 'user', content: message }, { role: 'assistant', content: data.reply.slice(0, 2000) });
       if (history.length > 4) history.splice(0, 2);
       render('assistant', data.reply, false,
-        data.meta?.provider === 'minimax' ? data.meta.model : 'Bielik · na komputerze Memphisa', data.meta?.classification);
+        data.meta?.provider === 'minimax' ? data.meta.model : 'Bielik · na komputerze Memphisa', data.meta);
       status.textContent = '';
     } catch (error) {
       const known = ['Wysyłasz wiadomości', 'Memphis odpowiada teraz', 'Memphis nie może', 'Sprawdź wiadomość'];
@@ -114,6 +135,8 @@
       resize();
     } finally {
       clearTimeout(timeout);
+      clearInterval(clock);
+      status.classList.remove('pending');
       pending = false;
       send.disabled = false;
       if (mode) mode.disabled = false;

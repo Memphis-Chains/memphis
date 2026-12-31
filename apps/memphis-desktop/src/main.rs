@@ -1,5 +1,7 @@
 #[path = "../../../crates/memphis-tui/src/backup_evidence.rs"]
 mod backup_evidence;
+#[cfg(target_os = "linux")]
+mod blood;
 mod conversations;
 mod engine;
 mod management;
@@ -453,6 +455,8 @@ fn run() -> Result<()> {
     }
     let desktop = Desktop::new(runtime)?;
     match flag.as_deref() {
+        #[cfg(target_os = "linux")]
+        Some("--blood") => return blood::run(&desktop, &policy, &version),
         Some("--check-only") => {
             let stats = engine::overview(&desktop.runtime)?;
             let ok = stats["database"] == true;

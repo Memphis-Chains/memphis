@@ -28,6 +28,19 @@ const fixture={revision:0,board:{projects:[],tasks:[],timeline:[],sources:[]},no
 window.__TAURI__ = {event:{listen: async()=>{}},core:{Channel:class {},invoke:async(name,args)=>{
     window.calls.push({name,args});
     switch(name){
+    case 'chat':{
+      const update=args.updates.onmessage;
+      update({phase:'waiting'});
+      update({phase:'thinking',reasoning_content:'hidden-marker'});
+      if(!document.querySelector('.turn-activity:not([data-result]) .turn-phase')?.textContent.includes('analizuje')) throw Error('missing phase');
+      update({phase:'start',call:1,tool:'memphis_exec',detail:'git'});
+      update({phase:'end',call:1,failed:false,ms:25,output:'hidden-marker'});
+      update({phase:'start',call:2,tool:'memphis_recall'});
+      if(window.interrupt)throw Error('Przerwano');
+      update({phase:'end',call:2,failed:true,ms:1500});
+      update({text:'Odpowiedź'});
+      return {text:'Odpowiedź',model:'test'};
+    }
     case 'skill_lab':{
       const c=args.change;
       if(c){
@@ -232,6 +245,18 @@ checks = """
   assert(!document.querySelector('.skill-pane input').value && document.querySelector('.skill-pane textarea').value.includes('potwierdzony wynik'),'new variant keeps steps and needs a new name');
   option('Anuluj');
   assert(changes().length===3 && old===dispatched(),'no implicit save on fork or send on feedback');
+  window.show('chat');
+  $('prompt').value='Test aktywności';
+  await send({preventDefault(){}});
+  const trace=document.querySelector('.turn-activity');
+  assert(trace?.open && trace.querySelector('[data-state=failed]'),'failed tool remains visible');
+  assert(trace.textContent.includes('git')&&trace.textContent.includes('25 ms')&&trace.textContent.includes('1.5 s'),'labels and durations');
+  assert(!trace.textContent.includes('hidden-marker') && trace.scrollWidth<=trace.clientWidth+1,'no private output or overflow');
+  window.interrupt=true;
+  $('prompt').value='Następne pytanie';
+  await send({preventDefault(){}});
+  assert(document.querySelectorAll('.turn-activity').length===2,'activity stays with turn');
+  assert(document.querySelector('.turn-activity [data-state=unknown]')&&$('prompt').value==='Następne pytanie','unconfirmed operation and draft');
   document.title='PASS';
 })().catch(err=>{document.title='FAIL '+err.message});
 """.replace("NATIVE_COUNT", str(len(tools)))

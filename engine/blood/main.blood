@@ -55,8 +55,15 @@ priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
         std.sys.Stdio.write_out("Memphis 2.0.0-dev (memphis-v5) / replay 1\n")?
         return 0
     }
+    if args.len() == 1 && (args[0] == "b0" || args[0] == "b0-denied") {
+        let access: Access = if args[0] == "b0" { .Owner } else { .Guest }
+        let input = if access is .Owner { std.sys.Stdio.read_all_bytes(8388609)?.to_str()? } else { "" }
+        let output = std.json.encode(snapshot(input, access)?)
+        std.sys.Stdio.write_out("$output\n")?
+        return 0
+    }
     if args.len() != 1 || (args[0] != "replay" && args[0] != "recall") {
-        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall) < events | memphis --version\n")?
+        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall) < events | memphis --version | memphis (b0 | b0-denied) < verified-fixture\n")?
         return 2
     }
     let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
