@@ -91,7 +91,12 @@
     { "name": "doctor", "usage": ["doctor [--fix [--apply] --force --deep --post-install]"] },
     { "name": "dream", "usage": ["dream list|show|propose|rekey|status|apply"] },
     { "name": "embed", "usage": ["embed store|search [--tuned]|reindex [--chain <name>]|reset"] },
-    { "name": "evolve", "usage": ["evolve status|rollback|log"] },
+    {
+      "name": "evolve",
+      "usage": [
+        "evolve status|rollback|log|requests|request|prepare|supersede|review|approve|reject|reconcile"
+      ]
+    },
     {
       "name": "explain",
       "usage": ["explain [--chain <name>] [--case-type <type>] [--entity <name>]"]
