@@ -8,8 +8,14 @@ import { scanContent } from '../../security/content-scan.js';
 
 export type EvolveRequestPayload = { intent: string; files: string[]; changes: Record<string, string>;
   plan_id?: string; step_idx?: number };
+export type EvolveRequestStatus = 'pending' | 'preparing' | 'prepared' | 'failed'
+  /** Nobody acted inside the window; the queue closes the row by itself. */
+  | 'expired'
+  /** The change landed by another path (a commit, a newer request); closed with a note. */
+  | 'superseded';
 export type EvolveRequest = { id: string; root: string; payload: string; digest: string;
-  status: 'pending' | 'preparing' | 'prepared' | 'failed'; createdAt: string; expiresAtMs: number; sessionId: string | null };
+  status: EvolveRequestStatus; createdAt: string; expiresAtMs: number; sessionId: string | null;
+  note: string | null };
 
 /**
  * The refusal when a model sends a passphrase to the tool.
@@ -43,9 +49,33 @@ export type CanonicalEvolveRequest = {
 };
 export const EVOLVE_REQUEST_SCHEMA = `CREATE TABLE IF NOT EXISTS evolve_requests (
   id TEXT PRIMARY KEY, root TEXT NOT NULL, payload TEXT NOT NULL, digest TEXT NOT NULL,
-  status TEXT NOT NULL CHECK(status IN ('pending','preparing','prepared','failed')),
-  created_at TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, session_id TEXT
+  status TEXT NOT NULL CHECK(status IN ('pending','preparing','prepared','failed','expired','superseded')),
+  created_at TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, session_id TEXT, note TEXT
 )`;
+
+/**
+ * Widen a ledger written by an older build.
+ *
+ * SQLite cannot alter a CHECK constraint in place, so the table is rebuilt
+ * (create new → copy → drop → rename) inside one transaction. The status
+ * vocabulary grew with two closing states: `expired` (the window ran out) and
+ * `superseded` (the change landed by another path). Without them a handled
+ * request stayed `pending` forever — the queue counted it as work still to
+ * approve. Rows are copied verbatim; no status is invented.
+ */
+function widenEvolveRequestSchema(db: Database.Database): void {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='evolve_requests'").get() as { sql?: string } | undefined;
+  if (!row?.sql) return; // fresh database — EVOLVE_REQUEST_SCHEMA creates the wide table
+  const hasNote = row.sql.includes('note');
+  if (row.sql.includes("'expired'") && row.sql.includes("'superseded'") && hasNote) return;
+  db.transaction(() => {
+    db.exec(EVOLVE_REQUEST_SCHEMA.replace('evolve_requests', 'evolve_requests_widened'));
+    db.exec(`INSERT INTO evolve_requests_widened (id, root, payload, digest, status, created_at, expires_at_ms, session_id, note)
+      SELECT id, root, payload, digest, status, created_at, expires_at_ms, session_id, ${hasNote ? 'note' : 'NULL'} FROM evolve_requests`);
+    db.exec('DROP TABLE evolve_requests');
+    db.exec('ALTER TABLE evolve_requests_widened RENAME TO evolve_requests');
+  })();
+}
 export function evolveRequestDigest(payload: string): string { return createHash('sha256').update(payload, 'utf8').digest('hex'); }
 
 export function validateEvolveRequest(input: EvolveRequestPayload): void {
@@ -146,28 +176,60 @@ export function canonicalEvolveRequest(raw: unknown): CanonicalEvolveRequest {
 }
 
 export class EvolveRequestStore {
-  constructor(private readonly db: Database.Database) { db.exec(EVOLVE_REQUEST_SCHEMA); }
+  constructor(private readonly db: Database.Database) {
+    widenEvolveRequestSchema(db);
+    db.exec(EVOLVE_REQUEST_SCHEMA);
+  }
   create(root: string, input: EvolveRequestPayload): EvolveRequest {
     const { payload } = canonicalEvolveRequest(input);
     const id = randomBytes(16).toString('hex');
     const record: EvolveRequest = { id, root: realpathSync(resolve(root)), payload, digest: evolveRequestDigest(payload),
-      status: 'pending', createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 24 * 60 * 60 * 1000, sessionId: null };
-    this.db.prepare('INSERT INTO evolve_requests VALUES (?,?,?,?,?,?,?,?)').run(record.id, record.root, record.payload,
-      record.digest, record.status, record.createdAt, record.expiresAtMs, null);
+      status: 'pending', createdAt: new Date().toISOString(), expiresAtMs: Date.now() + 24 * 60 * 60 * 1000, sessionId: null, note: null };
+    this.db.prepare('INSERT INTO evolve_requests (id, root, payload, digest, status, created_at, expires_at_ms, session_id, note) VALUES (?,?,?,?,?,?,?,?,?)')
+      .run(record.id, record.root, record.payload, record.digest, record.status, record.createdAt, record.expiresAtMs, null, null);
     return record;
   }
   get(id: string): EvolveRequest | null {
     const r = this.db.prepare('SELECT * FROM evolve_requests WHERE id=?').get(id) as Record<string, unknown> | undefined;
     return r ? { id: String(r.id), root: String(r.root), payload: String(r.payload), digest: String(r.digest),
       status: r.status as EvolveRequest['status'], createdAt: String(r.created_at), expiresAtMs: Number(r.expires_at_ms),
-      sessionId: r.session_id === null ? null : String(r.session_id) } : null;
+      sessionId: r.session_id === null ? null : String(r.session_id),
+      note: r.note === null || r.note === undefined ? null : String(r.note) } : null;
+  }
+  /**
+   * Close the pending requests whose window has run out.
+   *
+   * `claim` already refuses a row past `expires_at_ms`, so such a row can never
+   * be prepared — it only sat in the queue looking like work to approve.
+   * Returns how many rows were closed.
+   */
+  expireStale(nowMs: number = Date.now()): number {
+    return this.db.prepare("UPDATE evolve_requests SET status='expired' WHERE status='pending' AND expires_at_ms<=?")
+      .run(nowMs).changes;
+  }
+  /**
+   * Close a request whose change landed by another path.
+   *
+   * The note is what happened (a commit, a reason) — the row is not deleted, so
+   * the ledger still says what was proposed. A row the sweep already marked
+   * `expired` stays closeable: it timed out and then the change landed, and the
+   * note is the better account. A `preparing` or `prepared` row belongs to the
+   * claim/finish pair and is refused here.
+   */
+  supersede(id: string, note: string): void {
+    const text = note.trim();
+    if (!text) throw new Error('superseding a request requires a note saying what closed it');
+    const result = this.db.prepare("UPDATE evolve_requests SET status='superseded', note=? WHERE id=? AND status IN ('pending','expired')")
+      .run(text, id);
+    if (result.changes !== 1) throw new Error('request is not open: only a pending or expired request can be marked superseded');
   }
   list(): Array<Omit<EvolveRequest, 'payload'>> {
+    this.expireStale();
     const rows = this.db.prepare('SELECT id FROM evolve_requests ORDER BY created_at DESC LIMIT 100').all() as Array<{ id: string }>;
     return rows.map(({ id }) => {
       const row = this.get(id)!;
       return { id: row.id, root: row.root, digest: row.digest, status: row.status,
-        createdAt: row.createdAt, expiresAtMs: row.expiresAtMs, sessionId: row.sessionId };
+        createdAt: row.createdAt, expiresAtMs: row.expiresAtMs, sessionId: row.sessionId, note: row.note };
     });
   }
   claim(id: string, digest: string, payload: string, root: string): void {

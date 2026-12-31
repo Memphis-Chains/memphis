@@ -669,7 +669,7 @@
     node(
       'p',
       'info',
-      'Kolejka memphis_self_modify. Zatwierdzenie w terminalu: memphis evolve prepare <id> (z passphrasą).',
+      'Kolejka memphis_self_modify — tylko propozycje, które można jeszcze zatwierdzić. Zatwierdzenie w terminalu: memphis evolve prepare <id> (z passphrasą).',
     ),
   );
   const evolveList = node('div', 'cards');
@@ -688,10 +688,7 @@
       for (const request of out.requests) {
         const card = node('article');
         const head = node('div', 'tool-head');
-        head.append(
-          node('strong', '', request.id),
-          node('span', 'badge ' + (request.expired ? 'off' : 'ok'), request.status),
-        );
+        head.append(node('strong', '', request.id), node('span', 'badge ok', request.status));
         card.append(head);
         if (request.intent) card.append(node('p', 'info', request.intent));
         card.append(node('small', '', 'pliki: ' + (request.files || []).join(', ')));

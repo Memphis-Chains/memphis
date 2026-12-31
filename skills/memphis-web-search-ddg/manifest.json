@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "id": "memphis-web-search-ddg",
+  "name": "Memphis Web Search (DuckDuckGo HTML)",
+  "description": "Run a DuckDuckGo HTML search that actually returns results on this host: full Chromium UA, Accept-Language, quote_plus form POST, 202 anomaly retry and uddg unwrapping. Use when memphis_brave_search answers HTTP 422 or a search comes back with zero results.",
+  "tags": [
+    "ddg",
+    "duckduckgo",
+    "scraping",
+    "search",
+    "web"
+  ],
+  "tools": [
+    "memphis_exec",
+    "memphis_web_fetch",
+    "memphis_web_search"
+  ],
+  "workflow": [
+    "TRIGGER: memphis_brave_search returned HTTP 422 (the key on this host is rejected), or memphis_web_search answered 0 results, or the surface has no memphis_web_search at all.",
+    "TOOL: memphis_web_search {query, limit?} runs src/mcp/tools/web-search.ts:runMemphisWebSearch, which carries the recipe; on an exhausted 202 it returns 'Search request failed: HTTP 202 (anomaly after N retries)' instead of an empty success.",
+    "SCRIPT: python3 ~/memphis/scripts/ddg-search.py \"<query>\" (or --limit 3) prints {query,status,count,results:[{n,title,url,snippet}]}; exit 0 only when at least one result parsed, exit 1 otherwise.",
+    "REQUEST SHAPE: POST https://html.duckduckgo.com/html/ with body q=<quote_plus>, Chromium UA, Accept-Language pl-PL,pl;q=0.9,en;q=0.8.",
+    "202 RETRY: pause 4 s, retry; pause 8 s, retry; then report the anomaly.",
+    "PARSE: title from class=\"result__a\", url from the uddg= param (HTML-unescaped), snippet from class=\"result__snippet\" (tags stripped, trimmed to 180 chars)."
+  ],
+  "promptHints": [
+    "Never report \"no results found\" on a bare 0 — say which HTTP status came back. Silent zero is the exact failure this recipe shapes around.",
+    "Do not shorten the User-Agent: throttling is per-UA and a short UA is what triggers the 202 anomaly page.",
+    "Do not add a Brave dependency to this path; the Brave key on this host is rejected (422).",
+    "memphis_web_fetch already works and needs this recipe only for search, not for fetching a URL you already have.",
+    "lite.duckduckgo.com answers 202 and bing.com/search gives a single b_algo — html.duckduckgo.com is the measured 200 path."
+  ],
+  "examples": [
+    {
+      "prompt": "szukaj w sieci (brave zwraca 422)",
+      "outcome": "memphis_web_search returns parsed hits through the DDG html recipe; with the old plain scrape the same call answered 0 results."
+    },
+    {
+      "prompt": "python3 ~/memphis/scripts/ddg-search.py --limit 3 \"aftermarket.pl registrar whois\"",
+      "outcome": "JSON with count, results[{n,title,url,snippet}]; exit 0 only when at least one result parsed."
+    }
+  ],
+  "notes": [
+    "v1.0 2026-12-31: created from decision #699 (commit d74fab69). Recipe measured 2026-12-29; the skill existed as SKILL.md only and had no manifest, so the runtime never saw it (ops:audit skill-catalog)."
+  ]
+}

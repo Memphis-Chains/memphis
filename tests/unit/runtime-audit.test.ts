@@ -16,7 +16,7 @@
  */
 
 import { execFile } from 'node:child_process';
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -24,6 +24,7 @@ import { promisify } from 'node:util';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { writeBuildStamp } from '../../src/infra/audit/build-stamp.js';
 import {
   checkBlockVocabulary,
   checkBranchBoundary,
@@ -252,45 +253,79 @@ describe('runtime audit · the health report (H4)', () => {
 });
 
 describe('runtime audit · deployment freshness (H5)', () => {
-  it('fails when the build is behind main', () => {
+  const fresh = {
+    commitsBehind: 0,
+    missingCommands: [],
+    distNewestIso: '2026-12-31T00:32:57.292Z',
+    mainHead: 'abc',
+    sourceChangedSinceBuild: [],
+    cratesChangedSinceTuiBuild: [],
+  } as const;
+
+  it('passes when nothing the build consumed has changed', () => {
+    expect(checkDeploymentFreshness(fresh).verdict).toBe('success');
+  });
+
+  it('fails when a source file changed since the build — and names it', () => {
     const result = checkDeploymentFreshness({
-      commitsBehind: 13,
-      missingCommands: [],
-      distNewestIso: '2026-11-01T23:46:28.476Z',
-      mainHead: 'abc',
+      ...fresh,
+      sourceChangedSinceBuild: ['src/infra/runtime/evolve-request.ts'],
     });
     expect(result.verdict).toBe('failure');
-    expect(result.summary).toContain('13 commit(s) behind');
+    expect(result.summary).toContain('1 source file(s) changed since the build');
+    expect(result.details.join(' ')).toContain('src/infra/runtime/evolve-request.ts');
+  });
+
+  it('does NOT fail on commit order alone — a newer commit with the same content is current', () => {
+    // The bug this replaces: a commit landing seconds after the build made
+    // the check red although the build already carried the change (the build
+    // reads the working tree). The verdict is the stamp diff, not the count.
+    const result = checkDeploymentFreshness({ ...fresh, commitsBehind: 7 });
+    expect(result.verdict).toBe('success');
+    expect(result.details.join(' ')).toContain('informational: 7 commit(s)');
+  });
+
+  it('fails when the Rust sources moved since the TUI binary was built', () => {
+    const result = checkDeploymentFreshness({
+      ...fresh,
+      cratesChangedSinceTuiBuild: ['crates/memphis-operator/src/chat_tool_executor.rs'],
+    });
+    expect(result.verdict).toBe('failure');
+    expect(result.details.join(' ')).toContain('since the last TUI build');
+  });
+
+  it('does not treat a missing stamp as a pass', () => {
+    const result = checkDeploymentFreshness({
+      ...fresh,
+      sourceChangedSinceBuild: null,
+      cratesChangedSinceTuiBuild: null,
+    });
+    expect(result.verdict).toBe('unknown');
+  });
+
+  it('names the missing stamp when the other side is still measured', () => {
+    const result = checkDeploymentFreshness({
+      ...fresh,
+      cratesChangedSinceTuiBuild: null,
+    });
+    // Nothing is known to be wrong, but the TUI binary is unmeasured — an
+    // unmeasured binary is not a pass.
+    expect(result.verdict).toBe('unknown');
+    expect(result.details.join(' ')).toContain('no target/release/memphis-tui.build-stamp.json');
   });
 
   it('fails when the build does not know a command the source has', () => {
-    const result = checkDeploymentFreshness({
-      commitsBehind: 0,
-      missingCommands: ['dream'],
-      distNewestIso: '2026-11-03T21:00:00.000Z',
-      mainHead: 'abc',
-    });
+    const result = checkDeploymentFreshness({ ...fresh, missingCommands: ['dream'] });
     expect(result.verdict).toBe('failure');
+    expect(result.details.join(' ')).toContain('missing from the build: dream');
   });
 
-  it('passes when the build is current', () => {
+  it('lists at most five changed files and counts the rest', () => {
     const result = checkDeploymentFreshness({
-      commitsBehind: 0,
-      missingCommands: [],
-      distNewestIso: '2026-11-03T21:00:00.000Z',
-      mainHead: 'abc',
+      ...fresh,
+      sourceChangedSinceBuild: ['a', 'b', 'c', 'd', 'e', 'f', 'g'],
     });
-    expect(result.verdict).toBe('success');
-  });
-
-  it('says unknown when neither number could be measured', () => {
-    const result = checkDeploymentFreshness({
-      commitsBehind: null,
-      missingCommands: [],
-      distNewestIso: null,
-      mainHead: null,
-    });
-    expect(result.verdict).toBe('unknown');
+    expect(result.details.join(' ')).toContain('(+2 more)');
   });
 });
 
@@ -608,80 +643,76 @@ describe('runtime audit · the mutation property', () => {
   });
 });
 
-describe('runtime audit · the freshness window carries its timezone', () => {
+describe('runtime audit · freshness is measured by content, not by commit order', () => {
   const execFileAsync = promisify(execFile);
   let home: string;
   let repo: string;
-  const originalTz = process.env.TZ;
 
   beforeEach(async () => {
     home = await mkdtemp(path.join(tmpdir(), 'memphis-freshness-'));
     repo = path.join(home, 'repo');
-    await mkdir(repo, { recursive: true });
-    // CET: one hour ahead of UTC in November. The bug only shows in a
-    // zone that is not UTC, so the test pins one.
-    process.env.TZ = 'Europe/Warsaw';
-  });
-
-  afterEach(async () => {
-    if (originalTz === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTz;
-    await rm(home, { recursive: true, force: true });
-  });
-
-  /** A repository whose single commit carries the given date. */
-  const commitAt = async (iso: string): Promise<void> => {
-    const env = {
-      ...process.env,
-      GIT_AUTHOR_DATE: iso,
-      GIT_COMMITTER_DATE: iso,
-    };
+    await mkdir(path.join(repo, 'src'), { recursive: true });
+    await mkdir(path.join(repo, 'crates'), { recursive: true });
+    await mkdir(path.join(repo, 'dist'), { recursive: true });
+    await writeFile(path.join(repo, 'src', 'index.ts'), 'export const a = 1;\n', 'utf8');
+    await writeFile(path.join(repo, 'crates', 'lib.rs'), 'pub fn a() {}\n', 'utf8');
+    await writeFile(path.join(repo, 'dist', 'index.js'), '// build\n', 'utf8');
     await execFileAsync('git', ['init', '-q', '-b', 'main'], { cwd: repo });
     await execFileAsync('git', ['config', 'user.email', 'audit@memphis.local'], { cwd: repo });
     await execFileAsync('git', ['config', 'user.name', 'audit'], { cwd: repo });
-    await execFileAsync('git', ['commit', '-q', '--allow-empty', '-m', 'merge'], {
-      cwd: repo,
-      env,
-    });
-  };
+    await execFileAsync('git', ['add', '-A'], { cwd: repo });
+    await execFileAsync('git', ['commit', '-q', '-m', 'build inputs'], { cwd: repo });
+  });
 
-  /** A dist/ whose newest file carries the given mtime. */
-  const buildAt = async (iso: string): Promise<void> => {
-    const dist = path.join(repo, 'dist');
-    await mkdir(dist, { recursive: true });
-    const file = path.join(dist, 'index.js');
-    await writeFile(file, '// build\n', 'utf8');
-    const seconds = Date.parse(iso) / 1000;
-    await utimes(file, seconds, seconds);
-  };
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
 
-  const commitsBehind = async (): Promise<string> => {
+  const freshness = async () => {
     const report = await runRuntimeAudit({
       rawEnv: { ...process.env, MEMPHIS_DATA_DIR: home },
       repoRoot: repo,
       config: null,
     });
-    const check = report.checks.find((entry) => entry.id === 'deployment-freshness');
-    return check?.summary ?? '';
+    return report.checks.find((entry) => entry.id === 'deployment-freshness');
   };
 
-  it('does not count a commit that landed before the build', async () => {
-    // The commit is 61 seconds OLDER than the build, one hour apart in
-    // wall-clock terms from the naive stamp the old code produced.
-    await commitAt('2026-11-04T10:38:00Z');
-    await buildAt('2026-11-04T10:39:01Z');
+  it('passes when the stamp matches the tree — even when a commit landed after the build', async () => {
+    await writeBuildStamp({ repoRoot: repo, label: 'dist' });
+    await writeBuildStamp({ repoRoot: repo, label: 'tui' });
+    // A commit that changes no source file: the old check (commits newer
+    // than the newest file in dist) called this stale; the stamp does not.
+    await execFileAsync('git', ['commit', '-q', '--allow-empty', '-m', 'docs only'], { cwd: repo });
 
-    expect(await commitsBehind()).toContain('0 commit(s) behind');
+    const check = await freshness();
+    expect(check?.verdict).toBe('success');
+    expect(check?.summary).toContain('0 source file(s) changed since the build');
   });
 
-  it('counts a commit that landed after the build', async () => {
-    // The mirror image: the commit is NEWER than the build, so the
-    // check has to fail — otherwise the fix would have broken the thing
-    // the check exists for.
-    await commitAt('2026-11-04T10:40:00Z');
-    await buildAt('2026-11-04T10:39:01Z');
+  it('fails and names the file when a source file changed after the stamp', async () => {
+    await writeBuildStamp({ repoRoot: repo, label: 'dist' });
+    await writeFile(path.join(repo, 'src', 'index.ts'), 'export const a = 2;\n', 'utf8');
 
-    expect(await commitsBehind()).toContain('1 commit(s) behind');
+    const check = await freshness();
+    expect(check?.verdict).toBe('failure');
+    expect(check?.details.join(' ')).toContain('src/index.ts');
+  });
+
+  it('fails when a Rust source moved after the TUI stamp', async () => {
+    await writeBuildStamp({ repoRoot: repo, label: 'dist' });
+    await writeBuildStamp({ repoRoot: repo, label: 'tui' });
+    await writeFile(path.join(repo, 'crates', 'lib.rs'), 'pub fn a() { let _ = 1; }\n', 'utf8');
+
+    const check = await freshness();
+    expect(check?.verdict).toBe('failure');
+    expect(check?.details.join(' ')).toContain('crates/lib.rs');
+    expect(check?.details.join(' ')).toContain('since the last TUI build');
+  });
+
+  it('does not pass when no stamp was ever written', async () => {
+    const check = await freshness();
+    expect(check?.verdict).toBe('unknown');
+    expect(check?.summary).toContain('no build stamp');
   });
 });
 

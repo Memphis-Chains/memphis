@@ -64,6 +64,26 @@ async function handleEvolveRequest(context: CliContext, action: 'requests' | 're
   return true;
 }
 
+/**
+ * Close a pending request whose change landed by another path.
+ *
+ * A request used to stay `pending` after the operator approved it out-of-band
+ * (a commit on main): the desktop tile and `evolve requests` kept counting it
+ * as work still to approve. `--description` is the note saying what closed it
+ * (a commit hash, why) — required, so the ledger records a fact instead of a
+ * bare status flip.
+ */
+function handleEvolveSupersede(context: CliContext): boolean {
+  const id = context.args.target;
+  if (!id || !/^[a-f0-9]{32}$/.test(id)) throw new Error('evolve supersede requires the full request ID');
+  const note = context.args.description?.trim();
+  if (!note) throw new Error('evolve supersede requires --description "<what closed the request>"');
+  const store = context.getContainer().evolveSessionRepository.requestStore();
+  store.supersede(id, note);
+  console.log(`Request ${id} marked superseded: ${note}`);
+  return true;
+}
+
 async function annotateSnapshotState<T extends { snapshotId: string | null }>(
   sessions: T[],
 ): Promise<Array<T & { snapshotState: 'available' | 'missing' | 'n/a' }>> {
@@ -301,9 +321,12 @@ async function handleEvolveCommand(context: CliContext): Promise<boolean> {
   if (sub === 'requests' || sub === 'request' || sub === 'prepare') {
     return handleEvolveRequest(context, sub);
   }
+  if (sub === 'supersede') {
+    return handleEvolveSupersede(context);
+  }
 
   console.error(`Unknown evolve subcommand: ${sub}`);
-  console.error('Usage: memphis evolve <status|rollback|log|requests|request|prepare|review|approve|reject|reconcile> [options]');
+  console.error('Usage: memphis evolve <status|rollback|log|requests|request|prepare|supersede|review|approve|reject|reconcile> [options]');
   return true;
 }
 

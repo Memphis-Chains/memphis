@@ -38,6 +38,65 @@ describe('operator-local evolution requests', () => {
     expect(store.get(request.id)).toMatchObject({ status: 'prepared', sessionId: 'synthetic-session' });
     db.close();
   });
+  it('closes a request whose window ran out on the next read instead of leaving it pending', () => {
+    const db = new Database(':memory:');
+    const root = mkdtempSync(join(tmpdir(), 'evolve-expire-'));
+    const store = new EvolveRequestStore(db);
+    const stale = store.create(root, payload);
+    const live = store.create(root, payload);
+    // Only the clock moves: the stale row is past its window, the live one is inside it.
+    db.prepare('UPDATE evolve_requests SET expires_at_ms=? WHERE id=?').run(Date.now() - 60_000, stale.id);
+    const listed = store.list();
+    expect(listed.find((row) => row.id === stale.id)).toMatchObject({ status: 'expired', note: null });
+    expect(listed.find((row) => row.id === live.id)).toMatchObject({ status: 'pending' });
+    // A row that left the queue can no longer be claimed, so the closing state is the truth.
+    expect(() => store.claim(stale.id, stale.digest, stale.payload, stale.root)).toThrow('changed');
+    expect(store.expireStale()).toBe(0);
+    db.close();
+  });
+  it('closes a handled request as superseded with the note saying what landed it', () => {
+    const db = new Database(':memory:');
+    const root = mkdtempSync(join(tmpdir(), 'evolve-supersede-'));
+    const store = new EvolveRequestStore(db);
+    const request = store.create(root, payload);
+    expect(() => store.supersede(request.id, '   ')).toThrow('note');
+    store.supersede(request.id, 'landed in commit d74fab69');
+    expect(store.get(request.id)).toMatchObject({
+      status: 'superseded', note: 'landed in commit d74fab69',
+      // The proposal itself is still on the row: closed, not deleted.
+      digest: request.digest, payload: request.payload,
+    });
+    expect(() => store.supersede(request.id, 'second time')).toThrow('not open');
+    db.close();
+  });
+  it('records the landing note over a row the sweep already marked expired', () => {
+    const db = new Database(':memory:');
+    const root = mkdtempSync(join(tmpdir(), 'evolve-supersede-expired-'));
+    const store = new EvolveRequestStore(db);
+    const request = store.create(root, payload);
+    db.prepare('UPDATE evolve_requests SET expires_at_ms=? WHERE id=?').run(Date.now() - 60_000, request.id);
+    expect(store.list()[0]).toMatchObject({ status: 'expired' });
+    store.supersede(request.id, 'landed in commit d74fab69');
+    expect(store.get(request.id)).toMatchObject({ status: 'superseded', note: 'landed in commit d74fab69' });
+    db.close();
+  });
+  it('widens a ledger written by an older build without inventing a status', () => {
+    const db = new Database(':memory:');
+    const root = mkdtempSync(join(tmpdir(), 'evolve-widen-'));
+    // The exact schema older builds created: narrow CHECK, no `note`.
+    db.exec(`CREATE TABLE evolve_requests (
+  id TEXT PRIMARY KEY, root TEXT NOT NULL, payload TEXT NOT NULL, digest TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('pending','preparing','prepared','failed')),
+  created_at TEXT NOT NULL, expires_at_ms INTEGER NOT NULL, session_id TEXT
+)`);
+    const old = new EvolveRequestStore(new Database(':memory:')).create(root, payload);
+    db.prepare('INSERT INTO evolve_requests VALUES (?,?,?,?,?,?,?,?)').run(old.id, old.root, old.payload,
+      old.digest, 'pending', old.createdAt, Date.now() - 60_000, null);
+    const store = new EvolveRequestStore(db);
+    expect(store.get(old.id)).toMatchObject({ payload: old.payload, digest: old.digest, note: null });
+    expect(store.list()[0]).toMatchObject({ id: old.id, status: 'expired' });
+    db.close();
+  });
   it('rejects secrets as a field, unsafe paths, oversized content and mismatched files', () => {
     expect(() => validateEvolveRequest({ ...payload, passphrase: 'no' } as never)).toThrow('fields');
     expect(() => validateEvolveRequest({ intent: 'x', files: ['../secret'], changes: { '../secret': 'x' } })).toThrow('path');

@@ -1,0 +1,441 @@
+namespace blood_film
+
+const W: u64 = 1920
+const H: u64 = 1080
+const FRAMES: u64 = 360
+const FPS: u64 = 24
+const CELL_W: u64 = 8
+const CELL_H: u64 = 16
+const GLYPHS: u64 = 117
+
+const BG_EVEN: u8 = 10
+const BG_ODD: u8 = 7
+const RED: [u8; 3] = [255, 23, 57]
+const RED_DIM: [u8; 3] = [92, 12, 26]
+const CREAM: [u8; 3] = [240, 233, 225]
+const DIM: [u8; 3] = [138, 132, 126]
+const GREEN: [u8; 3] = [126, 227, 135]
+const BLACK: [u8; 3] = [0, 0, 0]
+
+pub struct Canvas {
+    pub px: Vec<u8>
+}
+
+pub fn Canvas.new() -> Canvas {
+    Canvas { px: Vec.filled<u8>(W * H * 3, 0) }
+}
+
+fn mix_u8(base: u8, tgt: u8, a: u64, d: u64) -> u8 {
+    let b: i64 = base.to_i64()
+    let t: i64 = tgt.to_i64()
+    let k: i64 = a.to_i64()
+    let dd: i64 = d.to_i64()
+    let v: i64 = b + (t - b) * k / dd
+    v.to_u8()
+}
+
+pub fn Canvas.rect(mut c: Canvas, x0: u64, y0: u64, w: u64, h: u64, col: [u8; 3]) {
+    let y = y0
+    while y < y0 + h {
+        if y < H {
+            let x = x0
+            while x < x0 + w {
+                if x < W {
+                    let i = (y * W + x) * 3
+                    c.px[i] = col[0]
+                    c.px[i + 1] = col[1]
+                    c.px[i + 2] = col[2]
+                }
+                x += 1
+            }
+        }
+        y += 1
+    }
+}
+
+pub fn Canvas.rect_mix(mut c: Canvas, x0: u64, y0: u64, w: u64, h: u64, col: [u8; 3], a: u64, d: u64) {
+    let y = y0
+    while y < y0 + h {
+        if y < H {
+            let x = x0
+            while x < x0 + w {
+                if x < W {
+                    let i = (y * W + x) * 3
+                    c.px[i] = mix_u8(c.px[i], col[0], a, d)
+                    c.px[i + 1] = mix_u8(c.px[i + 1], col[1], a, d)
+                    c.px[i + 2] = mix_u8(c.px[i + 2], col[2], a, d)
+                }
+                x += 1
+            }
+        }
+        y += 1
+    }
+}
+
+fn put_block(mut c: Canvas, x: u64, y: u64, scale: u64, col: [u8; 3], a: u64, d: u64) {
+    c.rect_mix(x, y, scale, scale, col, a, d)
+}
+
+fn glyph(cp: u32) -> Option<u64> {
+    match cp {
+        0x105 => .Some(95)
+        0x107 => .Some(96)
+        0x119 => .Some(97)
+        0x142 => .Some(98)
+        0x144 => .Some(99)
+        0xF3 => .Some(100)
+        0x15B => .Some(101)
+        0x17A => .Some(102)
+        0x17C => .Some(103)
+        0x104 => .Some(104)
+        0x106 => .Some(105)
+        0x118 => .Some(106)
+        0x141 => .Some(107)
+        0x143 => .Some(108)
+        0xD3 => .Some(109)
+        0x15A => .Some(110)
+        0x179 => .Some(111)
+        0x17B => .Some(112)
+        0xB7 => .Some(113)
+        0xD7 => .Some(114)
+        0x2014 => .Some(115)
+        0x2192 => .Some(116)
+        _ => if cp >= 32 && cp <= 126 { .Some(cp.to_u64() - 32) } else { .None },
+    }
+}
+
+pub fn Canvas.text_mix(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], a: u64, d: u64) {
+    let pen = x
+    for ch in s.chars() {
+        let cp: u32 = ch
+        let maybe = glyph(cp)
+        if maybe is .Some(gi) {
+            let row: u64 = 0
+            while row < CELL_H {
+                let bits: u8 = font[gi * CELL_H + row]
+                if bits != 0 {
+                    let bit: u64 = 0
+                    while bit < CELL_W {
+                        let sh: u8 = bit.to_u8()
+                        let m: u8 = (bits >> sh) & 1
+                        if m != 0 {
+                            put_block(mut c, pen + bit * scale, y + row * scale, scale, col, a, d)
+                        }
+                        bit += 1
+                    }
+                }
+                row += 1
+            }
+        }
+        pen += CELL_W * scale
+    }
+}
+
+pub fn Canvas.text(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3]) {
+    c.text_mix(x, y, s, font, scale, col, 1, 1)
+}
+
+fn text_w(s: str, scale: u64) -> u64 {
+    let n: u64 = 0
+    for ch in s.chars() {
+        n += 1
+    }
+    n * CELL_W * scale
+}
+
+fn centered(s: str, scale: u64) -> u64 {
+    (W - text_w(s, scale)) / 2
+}
+
+fn ramp(f: u64, start: u64, len: u64) -> u64 {
+    if f < start { 0 } else { std.num.min(f - start + 1, len) }
+}
+
+fn Canvas.fill_bg(mut c: Canvas) {
+    let y: u64 = 0
+    while y < H {
+        let v: u8 = if y % 2 == 0 { BG_EVEN } else { BG_ODD }
+        let x: u64 = 0
+        while x < W {
+            let i = (y * W + x) * 3
+            c.px[i] = v
+            c.px[i + 1] = v
+            c.px[i + 2] = v + 1
+            x += 1
+        }
+        y += 1
+    }
+}
+
+fn Canvas.glow(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], a: u64, d: u64) {
+    if a == 0 { return }
+    c.text_mix(x + 2, y, s, font, scale, col, a, d)
+    c.text_mix(x, y + 2, s, font, scale, col, a, d)
+    c.text_mix(x + 2, y + 2, s, font, scale, col, a, d)
+}
+
+fn Canvas.fade_black(mut c: Canvas, a: u64, d: u64) {
+    if a > 0 {
+        c.rect_mix(0, 0, W, H, BLACK, a, d)
+    }
+}
+
+fn scene_title(mut c: Canvas, f: u64, bold: [u8], reg: [u8]) {
+    let word = "BLOOD"
+    let scale: u64 = 16
+    let x0 = centered(word, scale)
+    let y0: u64 = 214
+    let n = if f < 6 { 0 } else { std.num.min(5, (f - 6) / 6 + 1) }
+    if n > 0 {
+        let vis = word[0..n]
+        c.glow(x0, y0, vis, bold, scale, RED, 20, 64)
+        c.text(x0, y0, vis, bold, scale, RED)
+    }
+    // rule under the title, drawn from the centre outwards
+    if f >= 26 {
+        let w = std.num.min(760, (f - 26) * 48)
+        c.rect(W / 2 - w / 2, 520, w, 3, RED_DIM)
+    }
+    let sub = "w Memphis"
+    let a1 = ramp(f, 40, 10)
+    if a1 > 0 {
+        c.text_mix(centered(sub, 4), 560, sub, bold, 4, CREAM, a1, 10)
+    }
+    let note = "renderowany w Blood 0.0.28"
+    let a2 = ramp(f, 54, 10)
+    if a2 > 0 {
+        c.text_mix(centered(note, 2), 700, note, reg, 2, DIM, a2, 10)
+    }
+}
+
+fn prompt_line(mut c: Canvas, y: u64, cmd: str, bold: [u8], reg: [u8]) {
+    let scale: u64 = 3
+    c.text(200, y, "$", bold, scale, RED)
+    c.text(200 + 16 * scale, y, cmd, reg, scale, CREAM)
+}
+
+fn scene_term(mut c: Canvas, f: u64, bold: [u8], reg: [u8]) {
+    // frame
+    c.rect(140, 150, 1640, 2, RED_DIM)
+    c.rect(140, 810, 1640, 2, RED_DIM)
+    c.rect(140, 150, 2, 662, RED_DIM)
+    c.rect(1778, 150, 2, 662, RED_DIM)
+    let x: u64 = 200
+    let lh: u64 = 68
+    let y0: u64 = 214
+    if f >= 0 { prompt_line(mut c, y0, "blood new film", bold, reg) }
+    if f >= 8 { prompt_line(mut c, y0 + lh, "blood check", bold, reg) }
+    if f >= 14 { c.text(x + 24, y0 + lh * 2, "ok: check", reg, 3, GREEN) }
+    if f >= 22 { prompt_line(mut c, y0 + lh * 3, "blood test", bold, reg) }
+    if f >= 28 { c.text(x + 24, y0 + lh * 4, "ok listed=0 picked=6 executed=6 passed=6 failed=0 refused=0", reg, 3, GREEN) }
+    if f >= 38 { prompt_line(mut c, y0 + lh * 5, "blood build -o film", bold, reg) }
+    if f >= 44 { c.text(x + 24, y0 + lh * 6, "ok: built film — 190 KB, x86-64-baseline", reg, 3, GREEN) }
+    if f >= 52 { c.text(x + 24, y0 + lh * 7, "11205 bloków · 0 błędów · 120 ms", bold, 3, CREAM) }
+}
+
+fn scene_metrics(mut c: Canvas, f: u64, bold: [u8], reg: [u8]) {
+    if f < 32 {
+        let step = std.num.min(f, 30)
+        let v = 11205 * step / 30
+        let s = std.text.show(v)
+        let big: u64 = 14
+        c.glow(centered("11205", big), 200, s, bold, big, CREAM, 16, 64)
+        c.text(centered("11205", big), 200, s, bold, big, CREAM)
+        let l1 = "bloków w 16 łańcuchach pamięci"
+        c.text_mix(centered(l1, 3), 470, l1, bold, 3, RED, ramp(f, 14, 8), 8)
+        let l2 = "0 błędów · 0 luk · 0 zerwanych ogniw"
+        c.text_mix(centered(l2, 2), 580, l2, reg, 2, DIM, ramp(f, 20, 8), 8)
+    } else if f < 64 {
+        let g = f - 32
+        let step = std.num.min(g, 26)
+        let v = 120 * step / 26
+        let s = "$v ms"
+        let big: u64 = 14
+        c.glow(centered("120 ms", big), 200, s, bold, big, CREAM, 16, 64)
+        c.text(centered("120 ms", big), 200, s, bold, big, CREAM)
+        let l1 = "pełny skan 25,7 MB — jeden proces"
+        c.text_mix(centered(l1, 3), 470, l1, bold, 3, RED, ramp(g, 10, 8), 8)
+        let l2 = "Blood czyta każdy blok i liczy niezmienniki"
+        c.text_mix(centered(l2, 2), 580, l2, reg, 2, DIM, ramp(g, 16, 8), 8)
+    } else {
+        let g = f - 64
+        let s = "6/6"
+        let big: u64 = 14
+        let a = ramp(g, 0, 6)
+        c.glow(centered(s, big), 200, s, bold, big, CREAM, 16, 64)
+        c.text_mix(centered(s, big), 200, s, bold, big, CREAM, a + 1, 7)
+        let l1 = "testów · syntetyczne łańcuchy w MemFs"
+        c.text_mix(centered(l1, 3), 470, l1, bold, 3, RED, ramp(g, 8, 8), 8)
+        let l2 = "check i lint czyste · binarka 313 KB"
+        c.text_mix(centered(l2, 2), 580, l2, reg, 2, DIM, ramp(g, 14, 8), 8)
+    }
+}
+
+fn cap_line(mut c: Canvas, y: u64, s: str, f: u64, at: u64, bold: [u8], reg: [u8]) {
+    let a = ramp(f, at, 6)
+    if a > 0 {
+        c.rect_mix(216, y + 16, 16, 16, RED, a, 6)
+        c.text_mix(262, y, s, reg, 3, CREAM, a, 6)
+    }
+}
+
+fn scene_caps(mut c: Canvas, f: u64, bold: [u8], reg: [u8]) {
+    let head = "Blood w Memphis"
+    let ah = ramp(f, 0, 6)
+    c.text_mix(216, 140, head, bold, 3, RED, ah, 6)
+    let y0: u64 = 250
+    let lh: u64 = 82
+    cap_line(mut c, y0, "memory-safe — bez GC i bez lifetime'ów", f, 4, bold, reg)
+    cap_line(mut c, y0 + lh, "typed effects — test podmienia cały świat", f, 12, bold, reg)
+    cap_line(mut c, y0 + lh * 2, "@derive — kod generowany w kompilacji", f, 20, bold, reg)
+    cap_line(mut c, y0 + lh * 3, "wbudowana weryfikacja — model checking", f, 28, bold, reg)
+    cap_line(mut c, y0 + lh * 4, "2.37× szybszy od ripgrep — regex po 50 MB", f, 36, bold, reg)
+    cap_line(mut c, y0 + lh * 5, "native UI · Wasm · 1.36× mniejszy od Rust", f, 44, bold, reg)
+}
+
+fn scene_end(mut c: Canvas, f: u64, bold: [u8], reg: [u8]) {
+    let url = "blood-lang.org"
+    let a = ramp(f, 0, 12)
+    c.glow(centered(url, 8), 340, url, bold, 8, RED, 18, 64)
+    c.text_mix(centered(url, 8), 340, url, bold, 8, RED, a, 12)
+    let l1 = "anomalyco/blood · MIT · 0.0.28"
+    c.text_mix(centered(l1, 2), 600, l1, reg, 2, CREAM, ramp(f, 8, 10), 10)
+    let l2 = "render: Blood 0.0.28 → ffmpeg · memphis, 31.12.2026"
+    c.text_mix(centered(l2, 2), 660, l2, reg, 2, DIM, ramp(f, 14, 10), 10)
+}
+
+pub fn render_frame(mut c: Canvas, frame: u64, bold: [u8], reg: [u8]) {
+    c.fill_bg()
+    if frame < 78 {
+        scene_title(mut c, frame, bold, reg)
+    } else if frame < 144 {
+        scene_term(mut c, frame - 78, bold, reg)
+    } else if frame < 240 {
+        scene_metrics(mut c, frame - 144, bold, reg)
+    } else if frame < 312 {
+        scene_caps(mut c, frame - 240, bold, reg)
+    } else {
+        scene_end(mut c, frame - 312, bold, reg)
+    }
+    // fade in at the very start, fade out at the very end
+    if frame < 6 {
+        c.fade_black(6 - frame, 6)
+    }
+    if frame >= FRAMES - 10 {
+        c.fade_black(frame - (FRAMES - 10) + 1, 12)
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run() catch { std.sys.IoError { .. } => 2, std.Malformed { .. } => 2, std.Overflow { .. } => 2 }
+    }
+}
+
+fn run() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let a = std.os.args()
+    let root = if a.len() > 0 { a[0].clone() } else { "." }
+    let bold = std.sys.Fs.read(std.path.join(root, "font_bold.fnt"))?
+    let reg = std.sys.Fs.read(std.path.join(root, "font_regular.fnt"))?
+    let start: u64 = if a.len() > 1 { std.num.parse_u64(a[1])? } else { 0 }
+    let count: u64 = if a.len() > 2 { std.num.parse_u64(a[2])? } else { FRAMES }
+    let c = Canvas.new()
+    let f = start
+    while f < start + count && f < FRAMES {
+        render_frame(mut c, f, bold, reg)
+        std.sys.Stdio.write_out(c.px)?
+        f += 1
+    }
+    0
+}
+
+test "glyph table maps ascii and polish letters" {
+    assert (glyph(32) ?? 9999) == 0
+    assert (glyph(65) ?? 9999) == 33
+    assert (glyph(126) ?? 9999) == 94
+    assert (glyph(0x142) ?? 9999) == 98
+    assert (glyph(0x105) ?? 9999) == 95
+    assert (glyph(0x2192) ?? 9999) == 116
+    assert glyph(0x1F600).is_none()
+}
+
+test "text width counts polish letters as one cell" {
+    assert text_w("abc", 1) == 24
+    assert text_w("łąka", 1) == 32
+    assert text_w("BLOOD", 16) == 640
+    assert text_w("11205", 14) == 560
+    assert text_w("blood-lang.org", 8) == 896
+    assert text_w("anomalyco/blood · MIT · 0.0.28", 2) == 480
+}
+
+test "every scene string fits inside the frame" {
+    let b = "BLOOD"
+    assert text_w(b, 16) + centered(b, 16) + (W - centered(b, 16) - text_w(b, 16)) == W
+    assert centered("ok listed=0 picked=6 executed=6 passed=6 failed=0 refused=0", 3) + 24 + 200 < W
+    assert 262 + text_w("2.37× szybszy od ripgrep — regex po 50 MB", 3) < W
+    assert 262 + text_w("native UI · Wasm · 1.36× mniejszy od Rust", 3) < W
+    assert 262 + text_w("memory-safe — bez GC i bez lifetime'ów", 3) < W
+    assert 262 + text_w("typed effects — test podmienia cały świat", 3) < W
+    assert 262 + text_w("@derive — kod generowany w kompilacji", 3) < W
+    assert 262 + text_w("wbudowana weryfikacja — model checking", 3) < W
+    assert 200 + 24 + text_w("ok: built film — 190 KB, x86-64-baseline", 3) < W
+    assert 200 + 24 + text_w("ok listed=0 picked=6 executed=6 passed=6 failed=0 refused=0", 3) < W
+    assert 250 + 5 * 82 + 48 < H
+}
+
+test "frame buffer has one rgb24 frame" {
+    let c = Canvas.new()
+    assert c.px.len() == W * H * 3
+}
+
+test "text draws pixels and keeps background elsewhere" {
+    // one synthetic glyph: 'A' (index 33) with its first row fully lit
+    let font = Vec.filled<u8>(GLYPHS * CELL_H, 0)
+    font[33 * CELL_H] = 0xFF
+    let c = Canvas.new()
+    c.fill_bg()
+    let before = c.px[(204 * W + 220) * 3]
+    c.text(200, 200, "A", font, 2, CREAM)
+    // scale 2 block at column 0 of row 0 covers x 200..201, y 200..201
+    assert c.px[(200 * W + 200) * 3] == CREAM[0]
+    assert c.px[(201 * W + 201) * 3 + 1] == CREAM[1]
+    assert c.px[(201 * W + 215) * 3] == CREAM[0]
+    assert c.px[(204 * W + 220) * 3] == before
+}
+
+priv fn all_glyphs(s: str) -> bool {
+    for ch in s.chars() {
+        let cp: u32 = ch
+        if glyph(cp).is_none() {
+            return false
+        }
+    }
+    true
+}
+
+test "every film string has glyphs for all its characters" {
+    assert all_glyphs("BLOOD")
+    assert all_glyphs("w Memphis")
+    assert all_glyphs("renderowany w Blood 0.0.28")
+    assert all_glyphs("blood new film")
+    assert all_glyphs("ok listed=0 picked=6 executed=6 passed=6 failed=0 refused=0")
+    assert all_glyphs("ok: built film — 190 KB, x86-64-baseline")
+    assert all_glyphs("11205 bloków · 0 błędów · 120 ms")
+    assert all_glyphs("bloków w 16 łańcuchach pamięci")
+    assert all_glyphs("0 błędów · 0 luk · 0 zerwanych ogniw")
+    assert all_glyphs("pełny skan 25,7 MB — jeden proces")
+    assert all_glyphs("Blood czyta każdy blok i liczy niezmienniki")
+    assert all_glyphs("6/6")
+    assert all_glyphs("testów · syntetyczne łańcuchy w MemFs")
+    assert all_glyphs("check i lint czyste · binarka 313 KB")
+    assert all_glyphs("Blood w Memphis")
+    assert all_glyphs("memory-safe — bez GC i bez lifetime'ów")
+    assert all_glyphs("typed effects — test podmienia cały świat")
+    assert all_glyphs("@derive — kod generowany w kompilacji")
+    assert all_glyphs("wbudowana weryfikacja — model checking")
+    assert all_glyphs("2.37× szybszy od ripgrep — regex po 50 MB")
+    assert all_glyphs("native UI · Wasm · 1.36× mniejszy od Rust")
+    assert all_glyphs("blood-lang.org")
+    assert all_glyphs("anomalyco/blood · MIT · 0.0.28")
+    assert all_glyphs("render: Blood 0.0.28 → ffmpeg · memphis, 31.12.2026")
+}

@@ -1,0 +1,5 @@
+Package {
+    name: "blood_chains"
+    version: "0.1.0"
+    entry: "blood_chains.main"
+}

@@ -44,4 +44,20 @@ describe('local approval of an evolution request', () => {
     await expect(evolveCommandHandler.handle(ctx)).rejects.toThrow('request changed');
     expect(mocks.prepare).not.toHaveBeenCalled();
   });
+  it('closes a handled request through the CLI and demands a note saying what landed it', async () => {
+    const request = store.create('/tmp', { intent: 'fixture', files: ['a.ts'], changes: { 'a.ts': 'hello' } });
+    const repo = { requestStore: () => store };
+    const cli = (args: Record<string, unknown>) =>
+      ({ args: { command: 'evolve', ...args }, argv: [], getContainer: () => ({ evolveSessionRepository: repo }) }) as never;
+    // No note, no closing: a bare status flip records nothing the operator can audit.
+    await expect(evolveCommandHandler.handle(cli({ subcommand: 'supersede', target: request.id }))).rejects.toThrow('--description');
+    expect(store.get(request.id)?.status).toBe('pending');
+    await evolveCommandHandler.handle(cli({ subcommand: 'supersede', target: request.id, description: 'landed in commit d74fab69' }));
+    expect(store.get(request.id)).toMatchObject({ status: 'superseded', note: 'landed in commit d74fab69' });
+    // The queue now lists it as closed, not as work to approve.
+    await evolveCommandHandler.handle(cli({ subcommand: 'requests' }));
+    const printed = JSON.stringify(vi.mocked(console.log).mock.calls);
+    expect(printed).toContain('superseded');
+    expect(printed).not.toContain('"status":"pending"');
+  });
 });
