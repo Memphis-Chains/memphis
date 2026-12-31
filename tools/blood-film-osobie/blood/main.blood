@@ -1,0 +1,737 @@
+namespace o_sobie
+
+// "O sobie." — 58 s, 1920x1080, 24 fps. The whole picture is drawn by this program.
+// One table owns time: project/book.tsv (written by timing.py from the voiced lines).
+// Scenes follow the klatka-film 58 s template: hook 0-4, czym to jest 4-14,
+// co to robi 14-30, zwrot 30-44, puenta 44-52, karta 52-58.
+
+const W: u64 = 1920
+const H: u64 = 1080
+const FPS: u64 = 24
+const CELL_W: u64 = 8
+const CELL_H: u64 = 16
+
+const RED: [u8; 3] = [240, 24, 56]
+const AMBER: [u8; 3] = [255, 176, 64]
+const CREAM: [u8; 3] = [238, 231, 222]
+const DIM: [u8; 3] = [132, 128, 124]
+const GREEN: [u8; 3] = [126, 227, 135]
+const BLACK: [u8; 3] = [0, 0, 0]
+
+pub struct Line {
+    pub id: str
+    pub start: f64
+    pub dur: f64
+    pub sub: str
+}
+
+pub struct Book {
+    pub t_end: f64
+    pub end_card: f64
+    pub lines: Vec<Line>
+}
+
+pub struct Canvas {
+    pub px: Vec<u8>
+}
+
+// ---------------------------------------------------------------- numbers
+
+fn clamp01(x: f64) -> f64 {
+    if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x }
+}
+
+fn ease(x: f64) -> f64 {
+    let c = clamp01(x)
+    c * c * (3.0 - 2.0 * c)
+}
+
+fn mix_u8(base: u8, tgt: u8, a: u64, d: u64) -> u8 {
+    let b: i64 = base.to_i64()
+    let t: i64 = tgt.to_i64()
+    let k: i64 = a.to_i64()
+    let dd: i64 = d.to_i64()
+    let v: i64 = b + (t - b) * k / dd
+    v.to_u8()
+}
+
+fn fmt_thousands(n: u64) -> str {
+    let hi = n / 1000
+    let lo = n % 1000
+    let s = ""
+    if hi > 0 {
+        std.text.push_u64(mut s, hi)
+        s.push(" ")
+        if lo < 100 { s.push("0") }
+        if lo < 10 { s.push("0") }
+    }
+    std.text.push_u64(mut s, lo)
+    s
+}
+
+// ---------------------------------------------------------------- glyphs
+
+fn glyph(cp: u32) -> Option<u64> {
+    match cp {
+        0x105 => .Some(95),
+        0x107 => .Some(96),
+        0x119 => .Some(97),
+        0x142 => .Some(98),
+        0x144 => .Some(99),
+        0xF3 => .Some(100),
+        0x15B => .Some(101),
+        0x17A => .Some(102),
+        0x17C => .Some(103),
+        0x104 => .Some(104),
+        0x106 => .Some(105),
+        0x118 => .Some(106),
+        0x141 => .Some(107),
+        0x143 => .Some(108),
+        0xD3 => .Some(109),
+        0x15A => .Some(110),
+        0x179 => .Some(111),
+        0x17B => .Some(112),
+        0xB7 => .Some(113),
+        0xD7 => .Some(114),
+        0x2014 => .Some(115),
+        0x2192 => .Some(116),
+        _ => if cp >= 32 && cp <= 126 { .Some(cp.to_u64() - 32) } else { .None },
+    }
+}
+
+fn text_w(s: str, scale: u64) -> u64 {
+    let n: u64 = 0
+    for ch in s.chars() {
+        n += 1
+    }
+    n * CELL_W * scale
+}
+
+fn center_x(s: str, scale: u64) -> u64 {
+    (W - text_w(s, scale)) / 2
+}
+
+fn right_x(s: str, scale: u64, margin: u64) -> u64 {
+    W - margin - text_w(s, scale)
+}
+
+// ---------------------------------------------------------------- canvas
+
+pub fn Canvas.rect(mut c: Canvas, x0: u64, y0: u64, w: u64, h: u64, col: [u8; 3]) {
+    let y = y0
+    while y < y0 + h {
+        if y < H {
+            let x = x0
+            while x < x0 + w {
+                if x < W {
+                    let i = (y * W + x) * 3
+                    c.px[i] = col[0]
+                    c.px[i + 1] = col[1]
+                    c.px[i + 2] = col[2]
+                }
+                x += 1
+            }
+        }
+        y += 1
+    }
+}
+
+pub fn Canvas.rect_mix(mut c: Canvas, x0: u64, y0: u64, w: u64, h: u64, col: [u8; 3], a: u64, d: u64) {
+    if a > 0 {
+        let y = y0
+        while y < y0 + h {
+            if y < H {
+                let x = x0
+                while x < x0 + w {
+                    if x < W {
+                        let i = (y * W + x) * 3
+                        c.px[i] = mix_u8(c.px[i], col[0], a, d)
+                        c.px[i + 1] = mix_u8(c.px[i + 1], col[1], a, d)
+                        c.px[i + 2] = mix_u8(c.px[i + 2], col[2], a, d)
+                    }
+                    x += 1
+                }
+            }
+            y += 1
+        }
+    }
+}
+
+fn put_block(mut c: Canvas, x: u64, y: u64, scale: u64, col: [u8; 3], a: u64, d: u64) {
+    if a >= d {
+        c.rect(x, y, scale, scale, col)
+    } else {
+        c.rect_mix(x, y, scale, scale, col, a, d)
+    }
+}
+
+pub fn Canvas.text_mix(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], a: u64, d: u64) {
+    if a == 0 { return }
+    let pen = x
+    for ch in s.chars() {
+        let cp: u32 = ch
+        let maybe = glyph(cp)
+        if maybe is .Some(gi) {
+            let row: u64 = 0
+            while row < CELL_H {
+                let bits: u8 = font[gi * CELL_H + row]
+                if bits != 0 {
+                    let bit: u64 = 0
+                    while bit < CELL_W {
+                        let sh: u8 = bit.to_u8()
+                        let m: u8 = (bits >> sh) & 1
+                        if m != 0 {
+                            put_block(mut c, pen + bit * scale, y + row * scale, scale, col, a, d)
+                        }
+                        bit += 1
+                    }
+                }
+                row += 1
+            }
+        }
+        pen += CELL_W * scale
+    }
+}
+
+pub fn Canvas.text(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3]) {
+    c.text_mix(x, y, s, font, scale, col, 1, 1)
+}
+
+fn Canvas.text_c_mix(mut c: Canvas, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], a: u64, d: u64) {
+    c.text_mix(center_x(s, scale), y, s, font, scale, col, a, d)
+}
+
+fn Canvas.text_c(mut c: Canvas, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3]) {
+    c.text(center_x(s, scale), y, s, font, scale, col)
+}
+
+fn Canvas.glow_c(mut c: Canvas, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], a: u64, d: u64) {
+    let x = center_x(s, scale)
+    c.text_mix(x + 2, y, s, font, scale, col, a, d)
+    c.text_mix(x, y + 2, s, font, scale, col, a, d)
+    c.text_mix(x + 2, y + 2, s, font, scale, col, a, d)
+}
+
+// ---------------------------------------------------------------- book
+
+fn load_book(path: str) -> Book needs { std.sys.Fs } fails { std.sys.IoError, Malformed, std.Overflow } {
+    let text = std.sys.Fs.read_text(path)?
+    let lines: Vec<Line> = Vec.new<Line>()
+    let t_end: f64 = 58.0
+    let end_card: f64 = 53.8
+    let rows = text.lines()
+    for i in 0..rows.len() {
+        let raw = rows[i]
+        if raw.len() > 0 {
+            let p = raw.split("\t")
+            if p.len() >= 2 {
+                if p[0] == "T" {
+                    t_end = std.num.parse_f64(p[1])?
+                } else if p[0] == "end_card" {
+                    end_card = std.num.parse_f64(p[1])?
+                } else if p.len() >= 4 {
+                    lines.push(Line {
+                        id: p[0].clone(),
+                        start: std.num.parse_f64(p[1])?,
+                        dur: std.num.parse_f64(p[2])?,
+                        sub: p[3].clone(),
+                    })
+                }
+            }
+        }
+    }
+    Book { t_end, end_card, lines }
+}
+
+fn active_line(t: f64, b: Book) -> Option<u64> {
+    let n = b.lines.len()
+    let found = .None
+    for i in 0..n {
+        let a = b.lines[i].start - 0.05
+        let e = b.lines[i].start + b.lines[i].dur + 0.22
+        let end = if i + 1 < n {
+            let nxt = b.lines[i + 1].start - 0.03
+            std.num.min(e, nxt)
+        } else { e }
+        if t >= a && t <= end {
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+fn line_i(b: Book, id: str) -> u64 {
+    let out: u64 = 0
+    for i in 0..b.lines.len() {
+        if b.lines[i].id == id { out = i }
+    }
+    out
+}
+
+fn beat_of(t: f64, b: Book) -> u64 {
+    let s2 = b.lines[line_i(b, "v02")].start - 0.20
+    let s6 = b.lines[line_i(b, "v06")].start - 0.20
+    let s11 = b.lines[line_i(b, "v11")].start - 0.20
+    let s16 = b.lines[line_i(b, "v16")].start - 0.20
+    if t < s2 { 0 } else if t < s6 { 1 } else if t < s11 { 2 } else if t < s16 { 3 } else if t < b.end_card { 4 } else { 5 }
+}
+
+fn accent_of(beat: u64) -> [u8; 3] {
+    if beat == 3 { AMBER } else { RED }
+}
+
+fn beat_tag(beat: u64) -> str {
+    if beat == 0 { "01 / KIM JESTEM" }
+    else if beat == 1 { "02 / PAMIĘĆ" }
+    else if beat == 2 { "03 / DZISIAJ" }
+    else if beat == 3 { "04 / REGUŁA" }
+    else if beat == 4 { "05 / PUENTA" }
+    else { "" }
+}
+
+// ---------------------------------------------------------------- background
+
+fn build_base(dark: bool) -> Vec<u8> {
+    let px = Vec.filled<u8>(W * H * 3, 0)
+    let y: u64 = 0
+    while y < H {
+        let g: u64 = if dark { 8 - y * 5 / H } else { 14 - y * 9 / H }
+        let rowv: u64 = if y % 2 == 0 { g } else { if g > 3 { g - 3 } else { 0 } }
+        let x: u64 = 0
+        while x < W {
+            let dx: u64 = if x > W / 2 { x - W / 2 } else { W / 2 - x }
+            let fx: u64 = 256 - dx * dx * 96 / (W / 2) / (W / 2)
+            let v: u64 = rowv * fx / 256
+            let i = (y * W + x) * 3
+            px[i] = v.to_u8()
+            px[i + 1] = v.to_u8()
+            px[i + 2] = (v + 1).to_u8()
+            x += 1
+        }
+        y += 1
+    }
+    px
+}
+
+// ---------------------------------------------------------------- HUD
+
+fn draw_hud(mut c: Canvas, beat: u64, t: f64, b: Book, bold: [u8], accent: [u8; 3]) {
+    c.text(60, 48, "MEMPHIS", bold, 2, CREAM)
+    c.text(60 + 7 * 16 + 18, 48, "// O SOBIE", bold, 2, accent)
+    let date = "31 XII 2026"
+    c.text(right_x(date, 2, 60), 48, date, bold, 2, DIM)
+    c.text(60, 96, beat_tag(beat), bold, 2, accent)
+    // progress hairline at the very bottom
+    let w = (W.to_f64() * t / b.t_end).to_u64()
+    c.rect_mix(0, H - 3, w, 3, accent, 1, 3)
+}
+
+fn draw_subtitle(mut c: Canvas, t: f64, b: Book, reg: [u8]) {
+    let maybe = active_line(t, b)
+    if maybe is .Some(i) {
+        let on = b.lines[i].start - 0.05
+        let a = ease((t - on) / 0.16)
+        let a256 = (a * 256.0).to_u64()
+        c.text_c_mix(944, b.lines[i].sub, reg, 3, CREAM, a256, 256)
+    }
+}
+
+// ---------------------------------------------------------------- pieces
+
+fn chain_strip(mut c: Canvas, y: u64, n: u64, cell: u64, gap: u64, head: u64, accent: [u8; 3]) {
+    let total = n * cell + (n - 1) * gap
+    let x0 = (W - total) / 2
+    for i in 0..n {
+        let x = x0 + i * (cell + gap)
+        let d: u64 = if i > head { i - head } else { head - i }
+        if d == 0 {
+            c.rect(x, y, cell, cell, accent)
+        } else if d <= 2 {
+            c.rect_mix(x, y, cell, cell, accent, 4 - d + 1, 8)
+        } else {
+            c.rect_mix(x, y, cell, cell, DIM, 1, 4)
+        }
+    }
+}
+
+fn block_field(mut c: Canvas, x0: u64, y0: u64, cols: u64, rows: u64, cell: u64, gap: u64, lit: u64, accent: [u8; 3]) {
+    let total = cols * rows
+    for i in 0..total {
+        let cx = x0 + (i % cols) * (cell + gap)
+        let cy = y0 + (i / cols) * (cell + gap)
+        if i < lit {
+            c.rect(cx, cy, cell, cell, accent)
+        } else {
+            c.rect_mix(cx, cy, cell, cell, DIM, 2, 10)
+        }
+    }
+}
+
+fn chip(mut c: Canvas, x: u64, y: u64, s: str, font: [u8], scale: u64, col: [u8; 3], accent: [u8; 3], a: u64, d: u64) {
+    if a > 0 {
+        let sq = scale * 6
+        c.rect_mix(x, y + scale * 5, sq, sq, accent, a, d)
+        c.text_mix(x + sq + scale * 3, y, s, font, scale, col, a, d)
+    }
+}
+
+// ---------------------------------------------------------------- beat 0: hook
+
+fn scene_hook(mut c: Canvas, t: f64, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    let word = "MEMPHIS"
+    let scale: u64 = 12
+    let x0 = center_x(word, scale)
+    let y0: u64 = 300
+    let n: u64 = if t < 0.12 { 0 } else { std.num.min(7, ((t - 0.12) * 9.0).to_u64() + 1) }
+    if n > 0 {
+        let vis = word[0..n]
+        c.glow_c(y0, vis, bold, scale, accent, 20, 64)
+        c.text(x0, y0, vis, bold, scale, accent)
+    }
+    if t > 0.9 {
+        let w = std.num.min(720, ((t - 0.9) * 1500.0).to_u64())
+        c.rect(W / 2 - w / 2, 516, w, 4, accent)
+    }
+    let note = "program, nie czat"
+    let a = ease((t - 1.5) / 0.4)
+    if a > 0.0 {
+        let a256 = (a * 256.0).to_u64()
+        c.text_c_mix(610, note, reg, 3, DIM, a256, 256)
+    }
+    let head = ((t * 15.0).to_u64()) % 40
+    chain_strip(mut c, 96, 40, 18, 8, head, accent)
+}
+
+// ---------------------------------------------------------------- beat 1: pamiec
+
+fn scene_memory(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    // left: what it is, chip by chip
+    let chip_x: u64 = 160
+    let chip_y: u64 = 280
+    let lh: u64 = 92
+    let i2 = line_i(b, "v02")
+    let starts = [b.lines[i2].start, b.lines[i2 + 1].start, b.lines[i2 + 2].start, b.lines[i2 + 3].start]
+    let names = ["twój komputer", "terminal, nie chmura", "15 łańcuchów bloków", "0 błędów"]
+    for i in 0..4 {
+        let a = ease((t - (starts[i] - 0.08)) / 0.25)
+        let a256 = (a * 256.0).to_u64()
+        chip(mut c, chip_x, chip_y + i * lh, names[i], reg, 3, CREAM, accent, a256, 256)
+    }
+
+    // right: a field of blocks. one cell = 100 blocks, 17 x 8 = 136 cells
+    let count_from = b.lines[i2 + 2].start
+    let count_to = b.lines[i2 + 3].start + b.lines[i2 + 3].dur * 0.92
+    let prog = ease((t - count_from) / (count_to - count_from))
+    let count: u64 = (11211.0 * prog).to_u64()
+    let lit = count / 100
+    let gx: u64 = 1140
+    let gy: u64 = 436
+    c.text(gx, gy - 200, "BLOKI", bold, 2, accent)
+    let num = fmt_thousands(count)
+    c.text(gx, gy - 152, num, bold, 8, CREAM)
+    block_field(mut c, gx, gy, 17, 8, 26, 8, lit, accent)
+    c.text(gx, gy + 300, "1 kratka = 100 bloków", reg, 2, DIM)
+}
+
+// ---------------------------------------------------------------- beat 2: dzisiaj
+
+fn card_heading(mut c: Canvas, s: str, font: [u8], accent: [u8; 3], a: u64, d: u64) {
+    c.text_mix(360, 250, s, font, 3, accent, a, d)
+}
+
+fn draw_card(mut c: Canvas, idx: u64, a: u64, d: u64, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    // frame
+    c.rect_mix(300, 190, 1320, 2, accent, a, d)
+    c.rect_mix(300, 838, 1320, 2, accent, a, d)
+    c.rect_mix(300, 190, 2, 650, accent, a, d)
+    c.rect_mix(1618, 190, 2, 650, accent, a, d)
+    // index 01/05 .. 05/05
+    let label = "0"
+    std.text.push_u64(mut label, idx + 1)
+    label.push("/05")
+    c.text_mix(1540, 222, label, reg, 2, DIM, a, d)
+
+    if idx == 0 {
+        card_heading(mut c, "narzędzie w Blood", bold, accent, a, d)
+        c.text_mix(center_x("blood-chains", 6), 420, "blood-chains", bold, 6, CREAM, a, d)
+        c.text_mix(center_x("tools/ · 313 KB · 6 testów", 2), 560, "tools/ · 313 KB · 6 testów", reg, 2, DIM, a, d)
+        c.text_mix(center_x("new · check · test · build", 3), 640, "new · check · test · build", reg, 3, accent, a, d)
+    } else if idx == 1 {
+        card_heading(mut c, "skan łańcuchów", bold, accent, a, d)
+        c.text_mix(center_x("130 ms", 12), 400, "130 ms", bold, 12, CREAM, a, d)
+        c.text_mix(center_x("11 211 bloków · 15 łańcuchów · 0 błędów", 2), 660, "11 211 bloków · 15 łańcuchów · 0 błędów", reg, 2, accent, a, d)
+    } else if idx == 2 {
+        card_heading(mut c, "film", bold, accent, a, d)
+        c.text_mix(center_x("15 s", 12), 400, "15 s", bold, 12, CREAM, a, d)
+        c.text_mix(center_x("360 klatek · 1920×1080 · 24 fps · 2,2 GB", 2), 660, "360 klatek · 1920×1080 · 24 fps · 2,2 GB", reg, 2, accent, a, d)
+    } else if idx == 3 {
+        card_heading(mut c, "testy", bold, accent, a, d)
+        c.text_mix(center_x("6/6", 12), 400, "6/6", bold, 12, CREAM, a, d)
+        c.text_mix(center_x("blood-chains · check i lint czyste", 2), 660, "blood-chains · check i lint czyste", reg, 2, accent, a, d)
+    } else {
+        card_heading(mut c, "sprzątanie", bold, accent, a, d)
+        c.text_mix(center_x("23 GB", 12), 400, "23 GB", bold, 12, CREAM, a, d)
+        c.text_mix(center_x("wolne na dysku: 3,2 GB → 26 GB", 2), 660, "wolne na dysku: 3,2 GB → 26 GB", reg, 2, accent, a, d)
+    }
+}
+
+fn scene_today(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    // five cards, one per voiced line v06..v10
+    let i6 = line_i(b, "v06")
+    let i11 = line_i(b, "v11")
+    for i in 0..5 {
+        let a0 = b.lines[i6 + i].start
+        let e0 = if i < 4 { b.lines[i6 + i + 1].start - 0.12 } else { b.lines[i11].start - 0.22 }
+        if t >= a0 - 0.05 && t < e0 + 0.25 {
+            let fin = ease((t - (a0 - 0.05)) / 0.18)
+            let fout = 1.0 - ease((t - e0) / 0.22)
+            let a = clamp01(std.num.min(fin, fout))
+            let a256 = (a * 256.0).to_u64()
+            if a256 > 0 {
+                draw_card(mut c, i, a256, 256, bold, reg, accent)
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- beat 3: regula
+
+fn strike(mut c: Canvas, x0: u64, y0: u64, w: u64, prog: f64, col: [u8; 3]) {
+    let ww = (w.to_f64() * clamp01(prog)).to_u64()
+    if ww > 0 {
+        c.rect(x0, y0, ww, 6, col)
+    }
+}
+
+fn rule_line(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    let i11 = line_i(b, "v11")
+    let i12 = line_i(b, "v12")
+    let i12b = line_i(b, "v12b")
+    let i13 = line_i(b, "v13")
+    let i14 = line_i(b, "v14")
+    let i15 = line_i(b, "v15")
+    let i16 = line_i(b, "v16")
+    let base_t = b.lines[i11].start - 0.20
+    // hard cut: a bright sweep and an expanding bar
+    let dt = t - base_t
+    if dt < 0.24 {
+        let k = (1.0 - dt / 0.24)
+        let a = (k * 90.0).to_u64()
+        c.rect_mix(0, 0, W, H, accent, a, 256)
+        let w2 = (W.to_f64() * k).to_u64()
+        c.rect(W / 2 - w2 / 2, 534, w2, 12, accent)
+    }
+    // v11  "Ale nie wierzę własnym notatkom."
+    let a11 = ease((t - b.lines[i11].start + 0.05) / 0.25) * (1.0 - ease((t - (b.lines[i12].start - 0.25)) / 0.2))
+    if a11 > 0.0 {
+        let s = "nie wierzę notatkom"
+        let sc: u64 = 6
+        let a256 = (a11 * 256.0).to_u64()
+        c.text_mix(center_x(s, sc), 380, s, bold, sc, CREAM, a256, 256)
+        strike(mut c, center_x(s, sc) - 16, 380 + sc * 8, text_w(s, sc) + 32, (t - (b.lines[i11].start + 0.55)) / 0.35, accent)
+    }
+    // v12  "Notatki mówiły: 116 GB."  +  v12b "Dysk miał 3."
+    if t >= b.lines[i12].start - 0.08 && t < b.lines[i13].start - 0.2 {
+        let a = ease((t - (b.lines[i12].start - 0.08)) / 0.22)
+        let a256 = (a * 256.0).to_u64()
+        c.text_mix(center_x("notatki mówiły", 2), 260, "notatki mówiły", reg, 2, DIM, a256, 256)
+        let bign = "116 GB"
+        let sc: u64 = 10
+        c.text_mix(center_x(bign, sc), 300, bign, bold, sc, CREAM, a256 * 3 / 4, 256)
+        strike(mut c, center_x(bign, sc) - 12, 300 + sc * 8, text_w(bign, sc) + 24, (t - (b.lines[i12b].start - 0.45)) / 0.35, accent)
+        if t > b.lines[i12b].start - 0.12 {
+            let a2 = ease((t - (b.lines[i12b].start - 0.12)) / 0.25)
+            let a2_256 = (a2 * 256.0).to_u64()
+            c.text_mix(center_x("dysk miał", 2), 470, "dysk miał", reg, 2, DIM, a2_256, 256)
+            c.text_mix(center_x("3 GB", sc), 500, "3 GB", bold, sc, accent, a2_256, 256)
+        }
+    }
+    // v13  "Więc sprawdzam. Licznik, plik, łańcuch."
+    if t >= b.lines[i13].start - 0.08 && t < b.lines[i14].start - 0.2 {
+        let t0 = b.lines[i13].start
+        let words = ["licznik", "plik", "łańcuch"]
+        let sc: u64 = 4
+        let gap: u64 = 70
+        let wsum = text_w("licznik", sc) + text_w("plik", sc) + text_w("łańcuch", sc) + gap * 2 + 3 * 30
+        let x = (W - wsum) / 2
+        for i in 0..3 {
+            let a = ease((t - (t0 + 0.35 + i.to_f64() * 0.33)) / 0.22)
+            let a256 = (a * 256.0).to_u64()
+            chip(mut c, x, 420, words[i], reg, sc, CREAM, accent, a256, 256)
+            x += text_w(words[i], sc) + gap + 30
+        }
+    }
+    // v14  "Pracuję pomiarem, nie wrażeniem."
+    if t >= b.lines[i14].start - 0.08 && t < b.lines[i15].start - 0.2 {
+        let a = ease((t - (b.lines[i14].start - 0.08)) / 0.22)
+        let a256 = (a * 256.0).to_u64()
+        let sc: u64 = 8
+        c.text_mix(center_x("pomiar", sc), 320, "pomiar", bold, sc, accent, a256, 256)
+        if t > b.lines[i14].start + 0.9 {
+            let a2 = ease((t - (b.lines[i14].start + 0.9)) / 0.25)
+            let a2_256 = (a2 * 256.0).to_u64()
+            let w = "wrażenie"
+            c.text_mix(center_x(w, sc), 500, w, bold, sc, CREAM, a2_256 / 2, 256)
+            strike(mut c, center_x(w, sc) - 12, 500 + sc * 8, text_w(w, sc) + 24, (t - (b.lines[i14].start + 1.5)) / 0.35, accent)
+        }
+    }
+    // v15  "Błąd w naszym kodzie to mój błąd."
+    if t >= b.lines[i15].start - 0.08 && t < b.lines[i16].start - 0.2 {
+        let a = ease((t - (b.lines[i15].start - 0.08)) / 0.22)
+        let a256 = (a * 256.0).to_u64()
+        c.text_mix(center_x("błąd w naszym kodzie", 4), 330, "błąd w naszym kodzie", reg, 4, CREAM, a256, 256)
+        if t > b.lines[i15].start + 0.8 {
+            let a2 = ease((t - (b.lines[i15].start + 0.8)) / 0.25)
+            let a2_256 = (a2 * 256.0).to_u64()
+            c.text_mix(center_x("to mój błąd", 6), 470, "to mój błąd", bold, 6, accent, a2_256, 256)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- beat 4: puenta
+
+fn scene_payoff(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    let i16 = line_i(b, "v16")
+    let t0 = b.lines[i16].start
+    let d = b.lines[i16].dur
+    let a1 = ease((t - (t0 - 0.05)) / 0.3)
+    let a1_256 = (a1 * 256.0).to_u64()
+    let s1 = "Nie pytaj, co pamiętam."
+    let s2 = "Przeczytaj, co zrobiłem."
+    c.text_mix(center_x(s1, 4), 330, s1, bold, 4, CREAM, a1_256, 256)
+    let a2 = ease((t - (t0 + d * 0.42)) / 0.3)
+    let a2_256 = (a2 * 256.0).to_u64()
+    c.text_mix(center_x(s2, 4), 430, s2, bold, 4, accent, a2_256, 256)
+    let head = ((t * 12.0).to_u64()) % 40
+    chain_strip(mut c, 220, 40, 18, 8, head, accent)
+}
+
+// ---------------------------------------------------------------- beat 5: karta
+
+fn scene_card(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8], accent: [u8; 3]) {
+    let a = ease((t - b.end_card) / 0.55)
+    let a256 = (a * 256.0).to_u64()
+    let title = "Memphis."
+    c.glow_c(360, title, bold, 10, accent, 18, 64)
+    c.text_mix(center_x(title, 10), 360, title, bold, 10, CREAM, a256, 256)
+    let site = "memphis-v5.pl"
+    c.text_mix(center_x(site, 3), 600, site, bold, 3, accent, a256, 256)
+    let date = "31 XII 2026"
+    c.text_mix(center_x(date, 2), 676, date, reg, 2, DIM, a256, 256)
+    let note = "render: Blood 0.0.28 · glos: pocket-tts"
+    c.text_mix(center_x(note, 2), 740, note, reg, 2, DIM, (a256 * 3 / 4), 256)
+}
+
+// ---------------------------------------------------------------- frame
+
+fn render_frame(mut c: Canvas, t: f64, b: Book, bold: [u8], reg: [u8]) {
+    let beat = beat_of(t, b)
+    let accent = accent_of(beat)
+    if beat == 0 {
+        scene_hook(mut c, t, bold, reg, accent)
+    } else if beat == 1 {
+        scene_memory(mut c, t, b, bold, reg, accent)
+    } else if beat == 2 {
+        scene_today(mut c, t, b, bold, reg, accent)
+    } else if beat == 3 {
+        rule_line(mut c, t, b, bold, reg, accent)
+    } else if beat == 4 {
+        scene_payoff(mut c, t, b, bold, reg, accent)
+    } else {
+        scene_card(mut c, t, b, bold, reg, accent)
+    }
+    if beat != 5 {
+        draw_hud(mut c, beat, t, b, bold, accent)
+        draw_subtitle(mut c, t, b, reg)
+    }
+    if t < 0.6 {
+        let a = ((0.6 - t) / 0.6 * 256.0).to_u64()
+        c.rect_mix(0, 0, W, H, BLACK, a, 256)
+    }
+    if t > b.t_end - 1.1 {
+        let a = ((t - (b.t_end - 1.1)) / 1.1 * 256.0).to_u64()
+        c.rect_mix(0, 0, W, H, BLACK, a, 256)
+    }
+}
+
+// ---------------------------------------------------------------- srt
+
+fn push2(mut out: str, v: u64) {
+    if v < 10 { out.push("0") }
+    std.text.push_u64(mut out, v)
+}
+
+fn push3(mut out: str, v: u64) {
+    if v < 100 { out.push("0") }
+    if v < 10 { out.push("0") }
+    std.text.push_u64(mut out, v)
+}
+
+fn tc_fmt(x: f64) -> str {
+    let ms: u64 = (x * 1000.0 + 0.5).to_u64()
+    let out = ""
+    push2(mut out, ms / 3600000)
+    out.push(":")
+    push2(mut out, ms / 60000 % 60)
+    out.push(":")
+    push2(mut out, ms / 1000 % 60)
+    out.push(",")
+    push3(mut out, ms % 1000)
+    out
+}
+
+fn build_srt(b: Book) -> str {
+    let n = b.lines.len()
+    let out = ""
+    for i in 0..n {
+        let a = b.lines[i].start - 0.05
+        let e = b.lines[i].start + b.lines[i].dur + 0.22
+        let end = if i + 1 < n { std.num.min(e, b.lines[i + 1].start - 0.03) } else { e }
+        std.text.push_u64(mut out, i + 1)
+        out.push("\n")
+        out.push(tc_fmt(a))
+        out.push(" --> ")
+        out.push(tc_fmt(end))
+        out.push("\n")
+        out.push(b.lines[i].sub)
+        out.push("\n\n")
+    }
+    out
+}
+
+// ---------------------------------------------------------------- main
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        run() catch { std.sys.IoError { .. } => 2, std.Malformed { .. } => 2, std.Overflow { .. } => 2 }
+    }
+}
+
+fn run() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let a = std.os.args()
+    let dir = if a.len() > 0 { a[0].clone() } else { "." }
+    let mode = if a.len() > 1 { a[1].clone() } else { "all" }
+    let book = load_book(std.path.join(dir, "book.tsv"))?
+    let bold = std.sys.Fs.read(std.path.join(dir, "font_bold.fnt"))?
+    let reg = std.sys.Fs.read(std.path.join(dir, "font_regular.fnt"))?
+    if mode == "srt" {
+        let out = if a.len() > 2 { a[2].clone() } else { "out.srt" }
+        std.sys.write_text(out, build_srt(book))?
+        return 0
+    }
+    let base_red = build_base(false)
+    let base_dark = build_base(true)
+    let total: u64 = (book.t_end * FPS.to_f64() + 0.5).to_u64()
+    let start: u64 = if mode == "frames" && a.len() > 3 { std.num.parse_u64(a[2])? } else { 0 }
+    let count: u64 = if mode == "frames" && a.len() > 3 { std.num.parse_u64(a[3])? } else { total }
+    let f = start
+    while f < start + count && f < total {
+        let t = f.to_f64() / FPS.to_f64()
+        let dark = beat_of(t, book) == 3
+        let c = Canvas { px: if dark { base_dark.clone() } else { base_red.clone() } }
+        render_frame(mut c, t, book, bold, reg)
+        std.sys.Stdio.write_out(c.px)?
+        f += 1
+    }
+    0
+}

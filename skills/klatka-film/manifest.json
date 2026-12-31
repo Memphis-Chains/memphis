@@ -53,10 +53,15 @@
     {
       "prompt": "57-58 s film: what Memphis became; how I help and how I remove whoever gets in the way",
       "outcome": "STOPNIE: raymarched staircase of 4 tiers, pocket-tts narration (22 lines), music with tier bells and cut hits, 58.0 s, 1392 frames, decode 0, Drive 98 MB."
+    },
+    {
+      "prompt": "wez i ten skill co mielismy wypusc wideo w ktorym bedziesz opowiadac o sobie, tak z 60 sekund, uzyj naszego skilla, ale zrob to teraz w blood",
+      "outcome": "O sobie. — 58,0 s, 1392 klatki rysowane przez Blood 0.0.28, lektor pocket-tts (18 zdań, 0 flag po Whisper), muzyka numpy, Drive: 1_gwUKlVzI9Kji_Tj1-h8MRqQwHgcQED5"
     }
   ],
   "notes": [
     "v1.0 2026-12-30: created from the making of 'Dalej.' (84 s, 1920x1080, 24 fps, 2016 frames, ~140 s render on GTX 960).",
-    "v1.1 2026-12-30: 57-58 s format, pocket-tts narration + timing.py + mix.py, raymarch recipe and pitfalls, toy inventory (ffmpeg 8, moderngl, fluidsynth, piper, whisper, pocket-tts)."
+    "v1.1 2026-12-30: 57-58 s format, pocket-tts narration + timing.py + mix.py, raymarch recipe and pitfalls, toy inventory (ffmpeg 8, moderngl, fluidsynth, piper, whisper, pocket-tts).",
+    "v1.2 2026-12-31: wariant Blood — obraz rysuje program Blood 0.0.28 (bez moderngl/PIL), timing.py pisze book.tsv + ściska wewnętrzne cisze (pieces), film O sobie. 58 s / 1392 klatki, render 36,8 s."
   ]
 }

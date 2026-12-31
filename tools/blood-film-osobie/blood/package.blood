@@ -1,0 +1,5 @@
+Package {
+    name: "o_sobie"
+    version: "0.1.0"
+    entry: "o_sobie.main"
+}

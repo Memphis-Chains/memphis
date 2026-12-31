@@ -233,3 +233,34 @@ ffmpeg + PIL + moderngl + numpy/scipy pokrywają wszystko.
   - Kadr „z frontu" chowa dolne stopnie za wyższymi; highlight kroku 0–2 musi być
     widziany z boku/z góry (`(9.5,3.2,2.6) → (0,.9,2.8)`).
   - `fbo.read(components=3, dtype='f4')` daje wiersze od dołu → `[::-1]`.
+
+## Wariant: obraz w Blood (v1.2, 31.12.2026)
+
+Zamiast moderngl/PIL obraz może rysować **Blood 0.0.28** (program `main.blood`
+w `project/blood/`): bufor rgb24 (`Vec<u8>`), tło z liniami skanowania i winietą
+zrobione raz w `build_base()`, `rect_mix` z alfą, renderer tekstu 8×16 z tabelą
+glifów ASCII + polskie znaki (`font_*.fnt`, wypiekane raz z DejaVuSansMono 13 px),
+sceny z blokami `if beat == n`, liczniki i pasek postępu. Klatki lecą na stdout
+tak samo jak z `visual.py` — reszta pipeline'u (ffmpeg, master, SRT, bramki) bez zmian.
+
+- **Tabela czasu:** `timing.py` pisze `timing.json` ORAZ `blood/book.tsv`
+  (`id\tstart\tdur\tsub`); Blood czyta TSV, nie JSON — mniej kodu, zero zależności.
+  SRT też pisze Blood (`memphis-bfilm-style: <bin> <dir> srt <path>`) z tej samej tabeli.
+- **Wewnętrzne cisze:** pocket-tts wstawia 1–2 s przerwy między zdaniami w jednym
+  jobie (v03 2,18 s, v09 1,50 s, v08 1,12 s, v05 1,07 s). `timing.py` tnie wav na
+  kawałki (`pieces`) i ściska przerwy > 0,35 s do 0,22 s; `mix.py` skleja kawałki.
+  Bez tego 47,4 s mowy nie wchodzi w 58 s z odstępami; z tym wchodzi 43,6 s.
+- **Twarde indeksy w Blood:** nie numeruj `b.lines[11]`; miej `line_i(b, "v12")`
+  po id — dodanie linii (v12b) nie przesuwa scen.
+- **Wydajność:** 1392 klatki 1920×1080: `base.clone()` (memcpy) na klatkę, nie
+  pętla po pikselach tła; Blood pisze 8,6 GB rgb24; razem z x264 veryfast crf 16.4
+  **36,8 s** na i3-2120 (4 wątki). Płaskie kolory: 1080p = 3,2 MB.
+- **Składnia Blood, na której się potknąłem:** `let mut` nie istnieje; literał bez
+  typu w `x += 1` → `let x: u64 = 0`; brak prelude'owego `min` → `std.num.min`;
+  `std.text.push_u64(mut s, v)` wymaga `mut` w wywołaniu i `mut s: str` w parametrze;
+  `.to_owned()` tylko na `view str` (na `str` jest `.clone()`); `parse_u64` dodaje
+  `std.Overflow` do `fails`; `Option` nie ma `?` w asercie (`?? 9999`); glify `.bin`
+  w repo są ignorowane przez root `.gitignore` → fonty jako `.fnt`.
+
+Przykład: `~/Videos/Memphis/OSobie.T35aWQW8/` → `Memphis-OSobie-1080p.mp4`,
+źródła w `~/memphis/tools/blood-film-osobie/` (README z liczbami i bramkami).
