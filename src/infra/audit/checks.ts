@@ -282,45 +282,93 @@ export function checkHealthReporting(input: HealthReportingInput): AuditCheckRes
 /* ------------------------------------------------------------------ */
 
 export interface DeploymentFreshnessInput {
-  /** Commits on `main` that are newer than the newest built file. Null when unknown. */
+  /**
+   * Commits on `main` newer than the newest built file. Informational only.
+   *
+   * Measured 2026-12-31: this number was the verdict, and it was a
+   * measurement of ORDER, not of content — a commit landing seconds after a
+   * build turned the check red while the build already carried the change
+   * (the build reads the working tree). The verdict is now the stamp diff.
+   */
   readonly commitsBehind: number | null;
   /** Commands the source registers and the build does not know. */
   readonly missingCommands: readonly string[];
   readonly distNewestIso: string | null;
   readonly mainHead: string | null;
+  /**
+   * Files whose content differs between the source trees the last build
+   * consumed and the tree on disk now. Null when there is no stamp to
+   * compare against — a missing stamp is not a pass.
+   */
+  readonly sourceChangedSinceBuild: readonly string[] | null;
+  /** Same, for the TUI release binary against the Rust sources. */
+  readonly cratesChangedSinceTuiBuild: readonly string[] | null;
 }
 
 export function checkDeploymentFreshness(input: DeploymentFreshnessInput): AuditCheckResult {
   const title = 'the running artifact is the repository';
-  if (input.commitsBehind === null && input.missingCommands.length === 0) {
+  const unmeasured =
+    input.sourceChangedSinceBuild === null &&
+    input.cratesChangedSinceTuiBuild === null &&
+    input.missingCommands.length === 0;
+  if (unmeasured) {
     return {
       id: 'deployment-freshness',
       title,
       verdict: UNKNOWN,
-      summary: 'neither the build age nor the command list could be measured',
+      summary: 'no build stamp and no command list — nothing could be compared with the source',
       details: [],
     };
   }
 
-  const behind = input.commitsBehind ?? 0;
-  const stale = behind > 0 || input.missingCommands.length > 0;
+  const sourceChanged = input.sourceChangedSinceBuild ?? [];
+  const cratesChanged = input.cratesChangedSinceTuiBuild ?? [];
+  const stale =
+    sourceChanged.length > 0 || cratesChanged.length > 0 || input.missingCommands.length > 0;
+  // An unmeasured side is not a pass: with nothing known to be wrong but a
+  // stamp missing, the honest verdict is `unknown`, so the check cannot go
+  // green over a binary nobody compared with its source.
+  const unmeasuredSide =
+    input.sourceChangedSinceBuild === null || input.cratesChangedSinceTuiBuild === null;
 
   const details: string[] = [];
-  if (input.commitsBehind !== null) {
-    details.push(`newest built file: ${input.distNewestIso ?? 'unknown'}`);
-    details.push(`main head: ${input.mainHead ?? 'unknown'}`);
+  if (sourceChanged.length > 0) {
+    details.push(`changed since the last build: ${changedList(sourceChanged)}`);
+  }
+  if (input.sourceChangedSinceBuild === null) {
+    details.push('no dist/.build-stamp.json — run `npm run build` (or `npm run build:stamp`)');
+  }
+  if (cratesChanged.length > 0) {
+    details.push(`changed since the last TUI build: ${changedList(cratesChanged)}`);
+  }
+  if (input.cratesChangedSinceTuiBuild === null) {
+    details.push(
+      'no target/release/memphis-tui.build-stamp.json — the TUI binary is unmeasured, run `npm run build:tui`',
+    );
   }
   if (input.missingCommands.length > 0) {
     details.push(`missing from the build: ${input.missingCommands.join(', ')}`);
+  }
+  if (input.commitsBehind !== null) {
+    details.push(
+      `informational: ${input.commitsBehind} commit(s) on main are newer than the newest built file ` +
+        `(newest built file: ${input.distNewestIso ?? 'unknown'}, main head: ${input.mainHead ?? 'unknown'})`,
+    );
   }
 
   return {
     id: 'deployment-freshness',
     title,
-    verdict: stale ? FAIL : PASS,
-    summary: `dist is ${behind} commit(s) behind main; ${input.missingCommands.length} cli command(s) missing`,
+    verdict: stale ? FAIL : unmeasuredSide ? UNKNOWN : PASS,
+    summary: `${sourceChanged.length} source file(s) changed since the build, ${cratesChanged.length} since the TUI build; ${input.missingCommands.length} cli command(s) missing`,
     details,
   };
+}
+
+/** Name up to five files; the count says how many were left out. */
+function changedList(files: readonly string[]): string {
+  const shown = files.slice(0, 5).join(', ');
+  return files.length > 5 ? `${shown} (+${files.length - 5} more)` : shown;
 }
 
 /* ------------------------------------------------------------------ */
