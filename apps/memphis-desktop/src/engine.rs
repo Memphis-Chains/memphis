@@ -14,8 +14,8 @@ pub type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Clone, Serialize, PartialEq)]
 pub struct Model {
-    provider: String,
-    model: Option<String>,
+    pub(crate) provider: String,
+    pub(crate) model: Option<String>,
     levels: Vec<&'static str>,
     effort: Option<&'static str>,
 }
@@ -329,6 +329,47 @@ fn turn_error(error: OperatorError) -> &'static str {
     }
 }
 
+// The GUI receives a turn-local sequence number. Provider IDs, arguments
+// and tool output stay in the operator, including on failure.
+#[derive(Default)]
+struct Activity {
+    serial: usize,
+    pending: Option<String>,
+}
+
+impl Activity {
+    fn project(&mut self, event: ChatStreamEvent) -> Option<Value> {
+        Some(match event {
+            ChatStreamEvent::ModelStarted => json!({"phase":"waiting"}),
+            ChatStreamEvent::Thinking => json!({"phase":"thinking"}),
+            ChatStreamEvent::Text(text) => json!({"text": text}),
+            ChatStreamEvent::Truncated { .. } => json!({"phase":"partial"}),
+            ChatStreamEvent::ToolStarted { id, name, detail } => {
+                self.serial += 1;
+                self.pending = Some(id);
+                let known = memphis_operator::native_tool_catalog()
+                    .iter()
+                    .any(|t| t.name == name);
+                let tool = if known { name.as_str() } else { "narzędzie" };
+                json!({"phase":"start","tool":tool,"call":self.serial,"detail":detail})
+            }
+            ChatStreamEvent::Tool {
+                id,
+                failed,
+                elapsed_ms,
+                ..
+            } => {
+                if self.pending.as_ref() != Some(&id) {
+                    return None;
+                }
+                self.pending = None;
+                json!({"phase":"end","call":self.serial,"failed":failed,"ms":elapsed_ms})
+            }
+            ChatStreamEvent::Usage(_) | ChatStreamEvent::StreamStats(_) => return None,
+        })
+    }
+}
+
 pub fn generate(
     mut runtime: OperatorRuntime,
     turn: Turn,
@@ -347,6 +388,7 @@ pub fn generate(
     if flag.load(Ordering::Acquire) {
         return Err("Zatrzymano generowanie.");
     }
+    let mut activity = Activity::default();
     let result = runtime
         .chat_stream_with_cancel(
             Some(&turn.session),
@@ -354,10 +396,10 @@ pub fn generate(
             Some(&choice.provider),
             choice.model.as_deref(),
             Some(flag),
-            |event| match event {
-                ChatStreamEvent::Text(text) => stream(json!({"text":text})),
-                ChatStreamEvent::ToolStarted { name, .. } => stream(json!({"tool":name})),
-                _ => {}
+            |event| {
+                if let Some(update) = activity.project(event) {
+                    stream(update);
+                }
             },
         )
         .map_err(turn_error)?;
@@ -372,6 +414,38 @@ pub fn generate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn activity_only_exposes_matched_outcomes_and_public_metadata() {
+        let mut a = Activity::default();
+        assert_eq!(
+            a.project(ChatStreamEvent::Thinking),
+            Some(json!({"phase":"thinking"}))
+        );
+        let start = a
+            .project(ChatStreamEvent::ToolStarted {
+                id: "private-id".into(),
+                name: "private-name".into(),
+                detail: String::new(),
+            })
+            .unwrap();
+        assert_eq!(
+            start,
+            json!({"phase":"start","call":1,"tool":"narzędzie","detail":""})
+        );
+        let end = |id: &str| ChatStreamEvent::Tool {
+            id: id.into(),
+            name: "secret".into(),
+            display: "private-output".into(),
+            failed: true,
+            elapsed_ms: 42,
+        };
+        assert_eq!(a.project(end("different")), None);
+        assert_eq!(
+            a.project(end("private-id")),
+            Some(json!({"phase":"end","call":1,"failed":true,"ms":42}))
+        );
+        assert_eq!(a.project(end("private-id")), None);
+    }
     #[test]
     fn deepseek_and_m31_use_the_operators_distinct_effort_contracts() {
         let deep = Model::new("minimax", Some("DeepSeek-V4.1"), None);

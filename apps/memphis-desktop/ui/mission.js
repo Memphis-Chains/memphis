@@ -1,4 +1,4 @@
-/* global $, button, dialog, invoke, node, notify, recent, state, title, Channel, busy, cancel, controls, drafts, levels, model, modelName, openSession, providerName, refresh, resize, select, icon */
+/* global $, button, dialog, invoke, node, notify, recent, state, title, Channel, busy, cancel, controls, drafts, levels, model, modelName, openSession, providerName, refresh, resize, select, icon, turnActivity */
 /* exported mission */
 'use strict';
 
@@ -15,7 +15,7 @@ const mission = (() => {
     gen = 0;
   let section = 'tasks',
     running = null,
-    events = 0,
+    activity = null,
     initError = false,
     saving = false;
   const versions = new Map(),
@@ -333,28 +333,22 @@ const mission = (() => {
   async function run(t, seen, tier) {
     running = t.id;
     state.busy = true;
-    events = 0;
+    const trace = turnActivity();
+    activity = { id: t.id, panel: trace.panel };
     controls();
     $('progress').hidden = false;
-    const progress = (text) => {
-      $('progress').textContent = text;
-      if ($('mc-progress')) $('mc-progress').textContent = text;
-    };
     render();
-    progress('Czekam na silnik…');
     const updates = new Channel();
     updates.onmessage = (e) => {
       if (running !== t.id) return;
-      if (e.tool) progress('Narzędzie · ' + e.tool);
-      else if (e.text) {
-        events += e.text.length;
-        progress('Odebrano znaków · ' + events);
-      }
+      trace.update(e);
     };
     try {
       await invoke('desk_run', { revision: seen, id: t.id, tier, updates });
+      trace.finish(true);
       notify('Zakończono turę. Sprawdź wynik zadania.');
     } catch (e) {
+      trace.finish(false);
       error(e);
     } finally {
       running = null;
@@ -408,9 +402,10 @@ const mission = (() => {
       );
     const actions = node('div', 'mc-row');
     row.append(actions);
+    if (activity?.id === t.id && (running === t.id || activity.panel.querySelector('li'))) {
+      row.append(activity.panel);
+    }
     if (running === t.id) {
-      row.append(node('small', '', 'Praca silnika…'));
-      row.lastChild.id = 'mc-progress';
       action(actions, 'Zatrzymaj', 'stop', cancel);
     } else {
       action(actions, 'Treść', null, () =>

@@ -11,6 +11,7 @@ import time
 
 APP = Path(__file__).resolve().parent
 INSTALLED = "--installed" in sys.argv
+BLOOD = "--blood" in sys.argv
 LAUNCH = [str(Path.home() / ".local/bin/memphis-desktop")] if INSTALLED else ["node", str(APP / "launch.mjs")]
 PROMPT = "Memphis Linux GUI test"
 
@@ -47,10 +48,11 @@ def enter_prompt():
 
 
 def run_window():
-    proc = sp.Popen(LAUNCH)
+    proc = sp.Popen(LAUNCH + (["--blood"] if BLOOD else []))
     try:
         window = sp.check_output(
-            ["xdotool", "search", "--sync", "--onlyvisible", "--name", "^Memphis$"],
+            ["xdotool", "search", "--sync", "--onlyvisible", "--name",
+             "^Memphis .*Blood$" if BLOOD else "^Memphis$"],
             text=True, timeout=25,
         ).splitlines()[0]
         sp.run(["xdotool", "windowfocus", "--sync", window], check=True, timeout=5)
@@ -72,7 +74,9 @@ def run_window():
                         assert first[0].startswith("desktop-") and second[0] == first[0]
                         assert first[1:3] == ("user", PROMPT)
                         assert second[1] == "assistant" and second[2] and second[3] == "local-fallback"
-                        print("OK — desktop IPC, local engine, saved conversation")
+                        if BLOOD:
+                            assert first[0].startswith("desktop-blood-")
+                        print("OK —", "Blood" if BLOOD else "WebKit", "IPC, local engine, saved conversation")
                         return
                 time.sleep(0.5)
             raise RuntimeError("No complete turn in the isolated database")
@@ -148,8 +152,14 @@ def mission_window():
         stop(proc)
     proc = start()
     try:
-        key("ctrl+a")
-        assert Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY).wait_for_text() == draft, "Draft not restored"
+        # A visible WebKit window can still be waiting for its persisted draft.
+        selection = Gtk.Clipboard.get(Gdk.SELECTION_PRIMARY)
+        for _ in range(12):
+            key("ctrl+a")
+            if selection.wait_for_text() == draft:
+                break
+        else:
+            raise RuntimeError("Draft not restored")
         key("alt+d")
         time.sleep(1.5)
         key("ctrl+shift+p")
@@ -181,9 +191,11 @@ def main():
         for folder in ("home", "run", "data/config", "tmp"):
             (root / folder).mkdir(parents=True, mode=0o700)
         if INSTALLED:
-            # The launcher resolves both executables relative to HOME. Only
-            # expose those two files to the otherwise disposable test profile.
-            for name in (".local/bin/memphis-desktop", ".local/lib/memphis-desktop/memphis-desktop"):
+            # Only expose the selected executables to the disposable test profile.
+            files = [".local/bin/memphis-desktop", ".local/lib/memphis-desktop/memphis-desktop"]
+            if BLOOD:
+                files.append(".local/lib/memphis-desktop/memphis-blood")
+            for name in files:
                 source = Path.home() / name
                 if not source.is_file():
                     raise RuntimeError("Run npm run desktop:install before testing --installed")
@@ -223,6 +235,7 @@ def main():
             sp.run(["xvfb-run", "-a", "-s", "-screen 0 1366x920x24", "dbus-run-session", "--",
                     sys.executable, str(Path(__file__).resolve()), "--window",
                     *(["--installed"] if INSTALLED else []),
+                    *(["--blood"] if BLOOD else []),
                     *(["--mission"] if "--mission" in sys.argv else [])],
                    env={**env, "MEMPHIS_DESKTOP_XVFB_TEST": "1"}, cwd=root, check=True, timeout=150 if "--mission" in sys.argv else 85)
         finally:
@@ -238,6 +251,8 @@ def main():
 
 
 if __name__ == "__main__":
+    if BLOOD and (not INSTALLED or "--mission" in sys.argv):
+        sys.exit("Use --blood with --installed, in chat mode.")
     if "--window" in sys.argv:
         if "--mission" in sys.argv:
             mission_window()

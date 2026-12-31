@@ -34,6 +34,7 @@ import { dirname, join } from 'node:path';
 
 import { LOG_LEVEL } from '../../config/env-registry.js';
 import { getDataDir } from '../../config/paths.js';
+import { RecoverySourcesChanged } from '../backup/source-change.js';
 import type { BackupDrillResult } from '../cli/commands/backup.js';
 import { writePrivateAtomicFile } from '../config/private-atomic-file.js';
 import { createPinoLogger } from '../logging/pino.js';
@@ -273,7 +274,14 @@ export function startScheduledBackupLoop(
       // Re-read on each tick so hot-reload via /config set picks up.
       const drillEveryN = readDrillEveryN(rawEnv);
       log.info({ event: 'backup.scheduled.start' }, 'scheduled backup starting');
-      const result = await createBackupFn();
+      // The discarded partial archive has already been cleaned up. Keep the
+      // same in-flight guard and never repeat a drill, cleanup or publication.
+      const result = await createBackupFn().catch(async (err: unknown) => {
+        if (!cron || !(err instanceof RecoverySourcesChanged)) throw err;
+        log.warn({ event: 'backup.scheduled.source_changed' }, 'Retrying a fresh snapshot once');
+        await new Promise<void>((done) => setTimeout(done, 5_000));
+        return createBackupFn();
+      });
       state.lastSuccessAt = new Date().toISOString();
       state.lastSuccessFile = result.file;
       state.lastSuccessSizeBytes = result.size;

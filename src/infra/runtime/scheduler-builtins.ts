@@ -16,6 +16,7 @@ import {
   decideInformationalHomeostat,
   describeHomeostatRequest,
   homeostatActivityStatus,
+  skillEvidence,
   readHomeostatPolicy,
   runInformationalHomeostat,
   type HomeostatActionResult,
@@ -249,6 +250,7 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
   });
   const statePath = join(getConfigPath('scheduler'), 'runtime-watch-state.json');
   let prior: {
+    skillEvidence?: Record<string, number[]>;
     failureKey?: string;
     lastAlertAt?: string;
     homeostat?: {
@@ -264,6 +266,14 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
   } catch {
     // First run has no transition state.
   }
+  prior.skillEvidence = skillEvidence(
+    prior.skillEvidence,
+    current.map(({ name }) => ({
+      name,
+      at: Date.parse(recent.recent[HOMEIOSTAT_SLO_ACTIVITY[name]]?.ts ?? ''),
+    })),
+    nowMs,
+  );
   const saved = prior.homeostat;
   const previousIds = Array.isArray(saved?.shedTaskIds) ? saved.shedTaskIds : [];
   let shedTaskIds = HOMEIOSTAT_DEGRADABLE_TASK_IDS.filter((id) => previousIds.includes(id));
@@ -306,7 +316,11 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
     const recovered = saved
       ? { homeostat: { action: saved.action, slo: saved.slo, at: saved.at } }
       : {};
-    writeFileSync(statePath, JSON.stringify(recovered, null, 2) + '\n', { mode: 0o600 });
+    writeFileSync(
+      statePath,
+      JSON.stringify({ ...recovered, skillEvidence: prior.skillEvidence }, null, 2) + '\n',
+      { mode: 0o600 },
+    );
     if (gated.status !== 'pass') {
       return {
         success: true,
@@ -380,6 +394,7 @@ async function runtimeWatch(rawEnv: NodeJS.ProcessEnv): Promise<BuiltinJobResult
     `${JSON.stringify(
       {
         failureKey,
+        skillEvidence: prior.skillEvidence,
         lastAlertAt: alertDue ? new Date().toISOString() : prior.lastAlertAt,
         homeostat:
           outcome.action === 'none'

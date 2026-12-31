@@ -54,6 +54,9 @@ class ModelHandler(BaseHTTPRequestHandler):
         if PROMPT in json.dumps(data["messages"], ensure_ascii=False):
             self.server.received.set()
         self.begin(stream=True)
+        self.send_json({"model": MODEL, "done": False,
+                        "message": {"role": "assistant", "thinking": "PRIVATE_MODEL_MARKER"}})
+        time.sleep(0.65)
         for i in range(120):
             try:
                 self.send_json({"model": MODEL, "done": i == 119,
@@ -111,6 +114,8 @@ def exercise(exe, runtime, root, server):
         submit(PROMPT)
         pump(18, lambda: b"TESTFRAGMENT" in out)
         assert server.received.is_set(), "Unicode prompt did not reach provider"
+        assert b"analizuje" in out, "no model activity signal"
+        assert b"PRIVATE_MODEL_MARKER" not in out, "unexpected model payload"
         assert b"TESTFRAGMENT" in out, "no streamed data"
         out.clear()
         os.write(master, b"\x03")
@@ -167,7 +172,7 @@ def main():
             finally:
                 server.shutdown()
                 thread.join(timeout=3)
-        print(f"PASS {i + 1}/{args.cycles} Unicode, resize, stream, cancel, HTTP failure, terminal and exit", flush=True)
+        print(f"PASS {i + 1}/{args.cycles} Unicode, resize, model activity, stream, cancel, HTTP failure, terminal and exit", flush=True)
 
 
 if __name__ == "__main__":

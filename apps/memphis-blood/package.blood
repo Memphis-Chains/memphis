@@ -1,0 +1,12 @@
+Package {
+    name: "memphis_blood"
+    version: "0.1.0"
+    entry: "memphis_blood.main"
+    ffi: Ffi {
+        symbols: ["desk_*"]
+        linux: Link {
+            c_sources: ["gtk.c"]
+            libs: ["gtk-3", "gdk-3", "gdk_pixbuf-2.0", "gobject-2.0", "glib-2.0", "gio-2.0"]
+        }
+    }
+}

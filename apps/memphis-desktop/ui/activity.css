@@ -1,0 +1,123 @@
+.turn-activity {
+  --signal: #b7adff;
+  color: #dedbf8;
+  margin: 8px 0 15px 32px;
+  max-width: 46rem;
+  background: #1b1b2b;
+  border: 1px solid #393657;
+  border-radius: 12px;
+  white-space: normal;
+  font-size: 13px;
+  text-align: left;
+}
+.turn-activity summary,
+.turn-activity li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 13px;
+}
+.turn-activity summary {
+  cursor: pointer;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+}
+.turn-activity summary::-webkit-details-marker {
+  display: none;
+}
+.turn-activity summary::after {
+  content: '⌄';
+  color: var(--dim);
+}
+.turn-activity[open] summary::after {
+  transform: rotate(180deg);
+}
+.turn-activity summary i,
+.turn-phase {
+  color: var(--signal);
+}
+.turn-activity:not([data-result]) summary i {
+  animation: turn-tick 1.4s ease-in-out infinite alternate;
+}
+.turn-activity[data-result='review'] {
+  --signal: #ffca88;
+}
+.turn-activity[data-result='done'] {
+  --signal: #96ddbf;
+}
+.turn-count,
+.turn-activity time {
+  color: #b4b1ce;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.turn-activity ol {
+  padding: 5px 0;
+  margin: 0;
+  border-top: 1px solid #33314c;
+  max-height: 15rem;
+  overflow: auto;
+}
+.turn-activity li {
+  padding-block: 5px;
+  color: #bdb2ff;
+  font-size: 12px;
+}
+.turn-activity li::before {
+  content: '◌';
+  display: inline-block;
+  width: 16px;
+  text-align: center;
+}
+.turn-activity .turn-label {
+  color: #e0e0ef;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.turn-activity li[data-state='done'] {
+  color: #8fdbba;
+}
+.turn-activity li[data-state='done']::before {
+  content: '✓';
+}
+.turn-activity li[data-state='failed'],
+.turn-activity li[data-state='unknown'] {
+  color: #ffbc83;
+}
+.turn-activity li[data-state='failed']::before {
+  content: '!';
+}
+.turn-activity li[data-state='unknown']::before {
+  content: '?';
+}
+.turn-activity li[data-state='model']::before {
+  content: '✦';
+}
+.turn-activity li time {
+  min-width: 52px;
+  text-align: right;
+}
+@keyframes turn-tick {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .turn-activity:not([data-result]) summary i {
+    animation: none;
+  }
+}
+@media (max-width: 640px) {
+  .turn-activity {
+    margin-left: 0;
+  }
+  .turn-activity summary,
+  .turn-activity li {
+    padding-inline: 7px;
+    gap: 6px;
+  }
+}

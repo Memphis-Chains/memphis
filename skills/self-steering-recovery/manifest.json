@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "self-steering-recovery",
+  "name": "Kontrola kopii i harmonogramu",
+  "description": "Sprawdź świeżość i próbę odtworzenia kopii Memphisa oraz działanie zadań nadzoru, kopii i diagnostyki.",
+  "tags": ["backup", "homeostat", "scheduler"],
+  "tools": ["memphis_health", "memphis_self_governance_status"],
+  "workflow": [
+    "Uruchom w repozytorium `bash crons/recovery-check.sh`. Do sprawdzenia ogólnej kondycji usługi użyj memphis_health.",
+    "Podaj wiek kopii, stan jej weryfikacji oraz status każdego zadania. Za zdrową uznaj wyłącznie świeżą kopię z udaną próbą odtworzenia tej samej wersji.",
+    "Rozróżnij ostatni wynik zadania od stanu archiwum. Po ręcznej weryfikacji ostatnie uruchomienie z harmonogramu nadal może być nieudane. Przy braku danych zgłoś niepewność."
+  ],
+  "promptHints": [
+    "Raportuj wyłącznie lokalnie. Pomiń treści rozmów, surowe błędy i ścieżki. Każdą naprawę zostaw do decyzji operatora."
+  ],
+  "examples": [],
+  "notes": []
+}

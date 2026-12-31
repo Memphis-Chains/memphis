@@ -1,0 +1,4 @@
+interface:
+  display_name: "Memphis · Blood"
+  short_description: "Budowanie i testy pakietów Blood w Memphis"
+  default_prompt: "Użyj $memphis-build-blood, przeczytaj początek kodu i zbuduj wskazany pakiet."

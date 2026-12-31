@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RecoverySourcesChanged } from '../../src/infra/backup/source-change.js';
 import {
   __resetScheduledBackupForTests,
   getScheduledBackupState,
@@ -20,6 +21,44 @@ describe('scheduled backup loop (Phase 1.2 production sprint)', () => {
   afterEach(() => {
     vi.useRealTimers();
     __resetScheduledBackupForTests();
+  });
+
+  it('discards a changing snapshot, waits, then drills and cleans exactly once', async () => {
+    const createBackupFn = vi
+      .fn()
+      .mockRejectedValueOnce(new RecoverySourcesChanged())
+      .mockResolvedValueOnce({ backupPath: '/tmp/fresh', file: 'fresh', size: 12 });
+    const drillFn = vi.fn(async () => {});
+    const cleanFn = vi.fn(async () => {});
+    const job = startScheduledBackupLoop({
+      schedule: 'cron',
+      rawEnv: {},
+      createBackupFn,
+      drillFn,
+      cleanFn,
+    });
+    const run = job.tickNow({ forceDrill: true });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(createBackupFn).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await run).toMatchObject({ totalSuccess: 1, totalFailures: 0, lastDrillOk: true });
+    expect(createBackupFn).toHaveBeenCalledTimes(2);
+    expect(drillFn).toHaveBeenCalledOnce();
+    expect(cleanFn).toHaveBeenCalledOnce();
+    job.stop();
+  });
+
+  it.each([
+    [new RecoverySourcesChanged(), 2],
+    [new Error('other failure'), 1],
+  ] as const)('bounds the retry and reports the final failure for %s', async (error, expected) => {
+    const createBackupFn = vi.fn().mockRejectedValue(error);
+    const job = startScheduledBackupLoop({ schedule: 'cron', rawEnv: {}, createBackupFn });
+    const run = job.tickNow();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await run).lastError).toBe(error.message);
+    expect(createBackupFn).toHaveBeenCalledTimes(expected);
+    job.stop();
   });
 
   it('retains success and drill evidence across restart for a cron schedule without an interval timer', async () => {

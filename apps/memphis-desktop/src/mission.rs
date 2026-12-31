@@ -8,6 +8,8 @@ use std::fs::{self, OpenOptions};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
+pub mod skills;
+
 const STORE: &str = "Nie można odczytać lub zapisać lokalnego obszaru pracy.";
 const STALE: &str = "Dane zmieniły się w innym oknie. Odśwież obszar pracy.";
 const MISSING: &str = "Nie znaleziono elementu projektu.";
@@ -323,6 +325,7 @@ impl Desk {
             .map_err(|_| STORE)?;
         db.execute_batch("PRAGMA secure_delete=ON;
           CREATE TABLE IF NOT EXISTS boards(profile TEXT PRIMARY KEY, rev INTEGER NOT NULL, content TEXT NOT NULL);
+          CREATE TABLE IF NOT EXISTS skill_lab(profile TEXT PRIMARY KEY, rev INTEGER NOT NULL, content TEXT NOT NULL);
           CREATE TABLE IF NOT EXISTS notes(profile TEXT NOT NULL, session TEXT NOT NULL, rev INTEGER NOT NULL,
             title TEXT NOT NULL,draft TEXT NOT NULL,PRIMARY KEY(profile,session));").map_err(|_|STORE)?;
         Ok(Self {
@@ -478,7 +481,7 @@ impl Desk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn fixture(name: &str, f: impl FnOnce(&Path)) {
+    pub(super) fn fixture(name: &str, f: impl FnOnce(&Path)) {
         let path =
             std::env::temp_dir().join(format!("memphis-mission-{name}-{}", std::process::id()));
         fs::create_dir(&path).unwrap();

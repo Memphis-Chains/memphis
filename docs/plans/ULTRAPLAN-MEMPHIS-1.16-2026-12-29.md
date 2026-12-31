@@ -8,7 +8,15 @@ Punkt wyjścia 29.12.2026 · lokalne 1.15.0, baza f4466a90 z pracami w toku. Num
 
 **Wykonanie** — Memphis z DeepSeek V4.1 Flash przez MiniMax opracowuje implementacje i testy w wydzielonych porcjach. Codex przegląda zmiany względem aktualnych plików, integruje, odtwarza testy i rejestruje faktyczne wyniki. Operator decyduje o migracji hosta i publikacji, prowadzi Agorę i Workera. Każdy etap kończy się wskazaniem wersji, plików, dowodów, pominiętych prób i następnej decyzji. Odpowiedź modelu nie wystarcza do zaliczenia próby.
 
-## Granice wykonania
+## Aktualizacja z 31.12.2026
+
+Na osobne polecenie operatora uruchomiono ponownie lokalną usługę 1.15.0. Stan po starcie to `healthy`. Harmonogram ma aktywne [kontrole SLO, odtwarzania i zgodności skilli](../runbooks/SKILL-MONITORS.md). Tworzenie umiejętności w Desktop pozostaje świadomą decyzją użytkownika. Samo odczytanie podpowiedzi nie wysyła zadania.
+
+TUI, Desktop z Mission Control i [opcjonalne okno GTK](../../apps/memphis-blood/README.md) pokazują fazę pracy modelu oraz przebieg narzędzi. Przerwanie tury bez wyniku pozostawia akcję do sprawdzenia. Publiczny czat zna jedynie czas oczekiwania oraz metadane otrzymane po odpowiedzi. Publikacja źródeł na GitHubie ma oddzielną zgodę operatora. Wydanie pakietu i wdrożenie strony pozostają osobne.
+
+Równolegle trwa [B0 dla Memphis 2.0](memphis-2.0/RDZEN.md#6-pierwsza-próba-b0-na-blokach-1x). Pierwsza próba odczytu syntetycznego nie zmienia formatu ani ścieżki zapisu 1.x.
+
+## Granice pierwotnego planu z 29.12.2026
 
 - Tylko lokalne zmiany w wybranych źródłach, praca na danych syntetycznych w osobnym HOME. Bez odczytu prywatnych rozmów i poświadczeń, bez przekazywania konfiguracji hosta dostawcy. Chronić istniejące zmiany, nie nadpisywać równoległej pracy.
 - Bez rejestracji produkcyjnej, zmian praw katalogów hosta, restartu usługi, utraty danych, kasowania, commitów, publikacji, PAT, push i PR. Bez zmian w repozytoriach Agory i Workera oraz w polityce narzędzi. Bez płatnych prób innych dostawców.

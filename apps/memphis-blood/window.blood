@@ -1,0 +1,55 @@
+namespace memphis_blood
+
+// Platform interface. Only the implementation of these primitives depends on GTK.
+extern service Window {
+    fn open(title: [u8], css: [u8]) -> bool = "desk_open"
+    fn add(id: u32, parent: u32, kind: u32, title: [u8], style: [u8], expand: bool, gap: i32) = "desk_add"
+    fn shortcut(id: u32, binding: [u8]) = "desk_shortcut"
+    fn icon(id: u32, name: [u8]) = "desk_icon"
+    fn text(id: u32, value: [u8]) = "desk_text"
+    fn reset(id: u32) = "desk_reset"
+    fn visible(id: u32, enabled: bool) = "desk_visible"
+    fn enabled(id: u32, enabled: bool) = "desk_enabled"
+    fn active(id: u32, value: bool) = "desk_active"
+    fn focus(id: u32) = "desk_focus"
+    fn choose(id: u32, index: u32) = "desk_choose"
+    fn index(id: u32) -> u32 = "desk_index"
+    fn next() -> u32 = "desk_next"
+    fn read(id: u32, mut dst: [u8]) -> u64 = "desk_read"
+    fn write(value: [u8]) = "desk_write"
+}
+
+fn col(id: u32, parent: u32, style: str, expand: bool, gap: i32) needs { Window } {
+    Window.add(id, parent, 1, "", style, expand, gap)
+}
+
+fn row(id: u32, parent: u32, style: str, expand: bool, gap: i32) needs { Window } {
+    Window.add(id, parent, 2, "", style, expand, gap)
+}
+
+fn label(id: u32, parent: u32, title: str, style: str, expand: bool) needs { Window } {
+    Window.add(id, parent, 3, title, style, expand, 0)
+}
+
+fn button(id: u32, parent: u32, title: str, style: str) needs { Window } {
+    Window.add(id, parent, 4, title, style, false, 0)
+}
+
+fn entry(id: u32, parent: u32, placeholder: str, limit: i32) needs { Window } {
+    Window.add(id, parent, 5, placeholder, "input", true, limit)
+}
+
+fn picker(id: u32, parent: u32, width: i32, expand: bool) needs { Window } {
+    Window.add(id, parent, 6, "", "picker", expand, width)
+}
+
+fn scroll(id: u32, parent: u32, content: u32, follow: i32) needs { Window } {
+    Window.add(id, parent, 7, "", "scroll", true, follow)
+    col(content, id, "feed", false, 10)
+}
+
+fn read_text(id: u32) -> str needs { Window } {
+    let buf = Vec.filled<u8>(2097152, 0)
+    let size = Window.read(id, mut buf.view_of_mut())
+    std.text.from_utf8_lossy(buf[0..size])
+}

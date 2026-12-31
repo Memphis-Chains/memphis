@@ -1,0 +1,188 @@
+namespace memphis_blood
+
+const CHAT: u32 = 10
+const MEMORY: u32 = 11
+const SYSTEM: u32 = 12
+const NEW_CHAT: u32 = 14
+const STATUS: u32 = 16
+const VERSION: u32 = 17
+const HISTORY: u32 = 18
+const RESUME: u32 = 19
+const TITLE: u32 = 21
+const REFRESH: u32 = 22
+const MESSAGES: u32 = 31
+const MODEL: u32 = 33
+const EFFORT: u32 = 34
+const DISCOVER: u32 = 35
+const INPUT: u32 = 37
+const SUBMIT: u32 = 38
+const RESULTS: u32 = 41
+const QUERY: u32 = 43
+const SEARCH: u32 = 44
+const OVERVIEW: u32 = 51
+const INTRO: u32 = 70
+const PLAN: u32 = 74
+const CODE: u32 = 75
+const RECALL: u32 = 76
+const INCOMING: u32 = 255
+
+fn theme() -> str {
+    r#"
+    * { font-family: Inter, Lato, sans-serif; font-size: 15px; color: #efeffb; }
+    window, #root, viewport { background: #101119; }
+    #sidebar { min-width: 216px; padding: 18px 14px; background: #181923; border-right: 1px solid #2e3041; }
+    #hero { font-size: 30px; font-weight: 800; color: #f0eeff; }
+    #intro { padding: 18px; background: linear-gradient(165deg, #151625, #101119); }
+    #brand { font-size: 24px; font-weight: 800; padding: 4px 9px 18px; }
+    #tag { color: #ff9aab; background: #412131; padding: 4px 9px; border-radius: 7px; margin-bottom: 12px; font-size: 12px; font-weight: bold; }
+    #small, #version, #hint { color: #acafc9; font-size: 13px; padding: 5px 8px; }
+    #section { margin-top: 15px; padding: 6px 9px; font-size: 11px; font-weight: bold; letter-spacing: 1.4px; color: #a0a5bc; }
+    #bar { padding: 14px 22px; border-bottom: 1px solid #282a38; }
+    #heading { font-size: 19px; font-weight: bold; }
+    #status { font-size: 13px; color: #9ce7cd; }
+    #feed { padding: 22px 26px; }
+    #welcome { font-size: 29px; font-weight: 800; color: #f0eeff; padding: 16px 0 0; }
+    #lead { font-size: 16px; color: #b7bbd5; padding-bottom: 20px; }
+    #who { margin-top: 8px; font-size: 13px; font-weight: bold; color: #bbb0ff; }
+    #actionhead, #actionnote { border-left: 3px solid #9683fa; padding: 5px 12px; background: #211f36; color: #d3cbff; font-size: 13px; }
+    #actionnote { color: #b6b9d1; border-color: #676882; }
+    #body, #question, #item, #error { padding: 14px 18px; border-radius: 13px; }
+    #body, #item { background: #1b1d2b; border: 1px solid #31344a; }
+    #question { background: #2a2646; border: 1px solid #48416e; }
+    #error { background: #38212d; color: #ffb7bb; }
+    #composer { padding: 12px; margin: 0 22px 19px; border: 1px solid #4d496c; border-radius: 17px; background: #1c1e2b; }
+    #chooser { margin: 0 22px 9px; }
+    entry { background: #131521; border-radius: 10px; min-height: 36px; border: 1px solid #40435c; box-shadow: none; padding: 3px 12px; caret-color: #ccc2ff; }
+    button { background: #222435; box-shadow: none; text-shadow: none; border: 1px solid #37394e; border-radius: 9px; padding: 8px 13px; min-height: 19px; }
+    button label, combobox cellview { font-size: 14px; }
+    button#nav { background: transparent; border: 1px solid transparent; padding: 9px 13px; }
+    button:hover, button#nav:hover { background: #303248; }
+    button#nav.active { background: #322e51; box-shadow: inset 3px 0 #b1a4ff; }
+    button#primary { background: #b2a5ff; border: 1px solid #bcafff; }
+    button#primary label { color: #17142a; font-weight: 800; }
+    button#primary:hover { background: #cabfff; }
+    button:disabled, entry:disabled { opacity: 0.52; }
+    entry:focus, button:focus { border-color: #a99cff; }
+    menu, menuitem, popover { background: #242637; color: #f2f1ff; }
+    menuitem:hover, menuitem:selected { background: #423c69; }
+    selection { background: #615590; color: white; }
+    "#
+}
+
+fn heading(view: u32) -> str {
+    if view == MEMORY { return "Pamięć" }
+    if view == SYSTEM { return "Silnik Memphis" }
+    "Rozmowa"
+}
+
+fn navigate(view: u32, started: bool) needs { Window } {
+    Window.visible(30, view == CHAT && started)
+    Window.visible(INTRO, view == CHAT && !started)
+    Window.visible(32, view == CHAT)
+    Window.visible(36, view == CHAT)
+    Window.visible(40, view == MEMORY)
+    Window.visible(42, view == MEMORY)
+    Window.visible(50, view == SYSTEM)
+    Window.active(CHAT, view == CHAT)
+    Window.active(MEMORY, view == MEMORY)
+    Window.active(SYSTEM, view == SYSTEM)
+    Window.text(TITLE, heading(view))
+    if view == CHAT { Window.focus(INPUT) }
+    if view == MEMORY { Window.focus(QUERY) }
+}
+
+fn artwork() -> str {
+    let image = r#"<svg xmlns='http://www.w3.org/2000/svg' width='384' height='132' viewBox='0 0 384 132'>
+        <defs>
+            <linearGradient id='wave'><stop stop-color='#6fd1ed' stop-opacity='0'/>
+                <stop offset='.25' stop-color='#73adff'/><stop offset='.65' stop-color='#b595ff'/>
+                <stop offset='1' stop-color='#e48ad9' stop-opacity='0'/></linearGradient>
+            <linearGradient id='mark' x2='.8' y2='1'><stop stop-color='#dcd1ff'/><stop offset='1' stop-color='#7c6fff'/></linearGradient>
+        </defs><g stroke='url(#wave)' fill='none' stroke-width='.8' opacity='.55'>"#
+    for i in 0..28 {
+        let n = i.to_i64()
+        image.push("<path d='M0 67 C82 ${140-5*n} 116 ${-33+7*n} 190 64 C238 ${117-4*n} 308 ${0+5*n} 384 66'/>")
+    }
+    image.push(r#"</g><rect x='152' y='26' width='80' height='80' rx='26' fill='#262545' stroke='#6b64ab'/>
+        <g transform='translate(162 36) scale(.94)'>
+            <path fill='url(#mark)' d='M5 51V16l11-6 16 21 16-21 11 6-27 36-16-21v14Z'/>
+            <path fill='#8aa7ff' d='M32 31l16-21 11 6-27 36ZM48 38l11-15v28l-11-6z'/>
+        </g></svg>"#)
+    image
+}
+
+fn introduction() needs { Window } {
+    Window.reset(MESSAGES)
+    Window.visible(30, false)
+    Window.visible(INTRO, true)
+}
+
+fn welcome() needs { Window } {
+    col(INTRO, 9, "intro", true, 12)
+    col(71, INTRO, "space", true, 0)
+    Window.add(72, INTRO, 8, artwork(), "wave", false, 0)
+    label(73, INTRO, "W czym mogę pomóc?", "hero", false)
+    row(77, INTRO, "center", false, 8)
+    button(PLAN, 77, "Ułóż plan", "action")
+    button(CODE, 77, "Przejrzyj kod", "action")
+    button(RECALL, 77, "Pamięć", "action")
+    col(78, INTRO, "space", true, 0)
+}
+
+fn layout() needs { Window } {
+    row(2, 1, "root", true, 0)
+    col(3, 2, "sidebar", false, 5)
+    row(4, 3, "brandline", false, 7)
+    label(5, 4, "Memphis", "brand", true)
+    label(6, 4, "Blood", "tag", false)
+    button(NEW_CHAT, 3, "＋   Nowa rozmowa", "primary")
+    button(CHAT, 3, heading(CHAT), "nav")
+    button(MEMORY, 3, heading(MEMORY), "nav")
+    button(SYSTEM, 3, heading(SYSTEM), "nav")
+    Window.shortcut(NEW_CHAT, "<Control>n")
+    Window.shortcut(MEMORY, "<Control>m")
+    Window.shortcut(CHAT, "<Alt>c")
+    Window.icon(CHAT, "user-available-symbolic")
+    Window.icon(MEMORY, "system-search-symbolic")
+    Window.icon(SYSTEM, "preferences-system-symbolic")
+    label(7, 3, "OSTATNIE ROZMOWY", "section", false)
+    label(15, 3, "Brak zapisanych rozmów", "hint", false)
+    picker(HISTORY, 3, 14, false)
+    button(RESUME, 3, "Otwórz rozmowę", "action")
+    Window.visible(HISTORY, false)
+    Window.visible(RESUME, false)
+    Window.enabled(RESUME, false)
+    col(8, 3, "space", true, 0)
+    label(VERSION, 3, "Łączenie…", "version", false)
+
+    col(9, 2, "content", true, 0)
+    row(20, 9, "bar", false, 14)
+    label(TITLE, 20, heading(CHAT), "heading", true)
+    label(STATUS, 20, "Łączenie…", "status", false)
+    button(REFRESH, 20, "Odśwież", "action")
+    Window.shortcut(REFRESH, "F5")
+
+    welcome()
+    scroll(30, 9, MESSAGES, 1)
+    row(32, 9, "chooser", false, 8)
+    picker(MODEL, 32, 12, true)
+    picker(EFFORT, 32, 10, false)
+    button(DISCOVER, 32, "Szukaj modeli", "action")
+    row(36, 9, "composer", false, 10)
+    entry(INPUT, 36, "Napisz do Memphis…", 32000)
+    button(SUBMIT, 36, "Wyślij", "primary")
+    Window.enabled(SUBMIT, false)
+    Window.visible(EFFORT, false)
+    introduction()
+
+    scroll(40, 9, RESULTS, 0)
+    label(0, RESULTS, "Przeszukaj pamięć", "welcome", false)
+    label(0, RESULTS, "Wyszukiwanie dokładne w lokalnym indeksie Memphis.", "lead", false)
+    row(42, 9, "composer", false, 10)
+    entry(QUERY, 42, "Szukaj słowa lub frazy…", 256)
+    button(SEARCH, 42, "Szukaj", "primary")
+    scroll(50, 9, OVERVIEW, 0)
+    navigate(CHAT, false)
+    Window.visible(1, true)
+    Window.focus(INPUT)
+}

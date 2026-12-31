@@ -22,10 +22,17 @@ if (installed) args.shift();
 const binary = installed
   ? join(homedir(), '.local/lib/memphis-desktop/memphis-desktop')
   : join(root, 'apps/memphis-desktop/target/release/memphis-desktop');
-const FLAGS = ['--version', '--check-only', '--check-api', '--check-tools', '--check-chat'];
+const FLAGS = [
+  '--version',
+  '--check-only',
+  '--check-api',
+  '--check-tools',
+  '--check-chat',
+  '--blood',
+];
 if (args.length > 1 || (args.length && !FLAGS.includes(args[0]))) {
   console.error(
-    'memphis-desktop [--check-only | --check-api | --check-tools | --check-chat | --version]',
+    'memphis-desktop [--blood | --check-only | --check-api | --check-tools | --check-chat | --version]',
   );
   process.exit(2);
 }
@@ -34,6 +41,12 @@ if (!existsSync(binary)) {
   process.exit(1);
 }
 const versionOnly = args[0] === '--version';
+if (args[0] === '--blood' && (!installed || !existsSync(join(binary, '../memphis-blood')))) {
+  console.error(
+    'Zainstaluj okno przez npm run desktop:install -- --blood i użyj memphis-desktop --blood.',
+  );
+  process.exit(1);
+}
 if (!versionOnly) loadDotEnvFromInstallRoot();
 const snapshot = resolveRuntimeConfigSnapshot(process.env, {
   rootHint: { path: root, source: 'binary-path' },

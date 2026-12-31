@@ -18,7 +18,9 @@ import * as gate from '../../src/infra/auth/operator-gate.js';
 import {
   captureRecoveryWatermark,
   compareRecoveryWatermarks,
+  hashRegularFileBounded,
 } from '../../src/infra/backup/recovery-format.js';
+import * as tar from '../../src/infra/cli/commands/backup-tar.js';
 import {
   handleBackupCommand,
   cleanBackups,
@@ -44,8 +46,50 @@ beforeEach(() => {
   mkdirSync(data, { mode: 0o700 });
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   __resetScheduledBackupForTests();
   rmSync(root, { recursive: true, force: true });
+});
+
+it('archives a WAL case index while the live writer checkpoints a later row', async () => {
+  await appendBlock('journal', { type: 'journal', content: 'fixture' }, { MEMPHIS_DATA_DIR: data });
+  const index = new Database(join(data, 'case-index.sqlite'));
+  try {
+    index.exec('PRAGMA journal_mode=WAL; CREATE TABLE cases(id); INSERT INTO cases VALUES(1)');
+    const archive = tar.tarCreateArchive;
+    vi.spyOn(tar, 'tarCreateArchive').mockImplementationOnce(async (...args) => {
+      index.exec('INSERT INTO cases VALUES(2); PRAGMA wal_checkpoint(TRUNCATE)');
+      return archive(...args);
+    });
+    const backup = await createBackup({ memphisRoot: data, showProgress: false });
+    const restored = await restoreBackupInto({ memphisRoot: data, file: backup.backupPath, into });
+    const path = join(restored.dataDir, 'case-index.sqlite');
+    const coverage = JSON.parse(readFileSync(backup.backupPath + '.coverage.json', 'utf8'));
+    expect(coverage.projections.caseIndex).toMatchObject(hashRegularFileBounded(path));
+    const copy = new Database(path, { readonly: true });
+    try {
+      expect(copy.prepare('SELECT * FROM cases').all()).toEqual([{ id: 1 }]);
+      expect(index.prepare('SELECT * FROM cases').all()).toHaveLength(2);
+    } finally {
+      copy.close();
+    }
+  } finally {
+    index.close();
+  }
+});
+
+it('rejects a changed embedding during archive creation even with a staged case index', async () => {
+  const index = new Database(join(data, 'case-index.sqlite'));
+  index.exec('CREATE TABLE cases(id)');
+  index.close();
+  const archive = tar.tarCreateArchive;
+  vi.spyOn(tar, 'tarCreateArchive').mockImplementationOnce(async (...args) => {
+    writeFileSync(join(data, 'embed-index.json'), '{}');
+    return archive(...args);
+  });
+  await expect(createBackup({ memphisRoot: data, showProgress: false })).rejects.toThrow(
+    'Recovery sources changed',
+  );
 });
 
 it('recovers committed WAL and memory into a new tree, independently of live database paths', async () => {

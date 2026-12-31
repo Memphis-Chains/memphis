@@ -702,6 +702,7 @@ struct ActiveCommand {
 #[derive(Debug)]
 #[allow(dead_code)]
 enum WorkerEvent {
+    ChatPhase(&'static str),
     ChatChunk {
         tone: LineTone,
         chunk: String,
@@ -800,6 +801,8 @@ pub struct AppState {
     /// per call, with the outcome and the duration. The raw payload
     /// is never in this list — it lives in the transcript.
     pub tool_activity: Vec<ToolActivity>,
+    phase: &'static str,
+    turn_started: Option<std::time::Instant>,
     /// Keep each model's session override separate. In particular, "none"
     /// belongs to DeepSeek and must never carry over to M3.1.
     pub configured_effort: Option<String>,
@@ -875,6 +878,8 @@ impl AppState {
             last_search_query: String::new(),
             last_assistant_answer: None,
             tool_activity: Vec::new(),
+            phase: "",
+            turn_started: None,
             configured_effort: None,
             effort_overrides: HashMap::new(),
             turn_truncated: false,
@@ -1864,6 +1869,10 @@ impl AppState {
         }
 
         if terminal_seen || disconnected {
+            if self.active_native_chat_running() {
+                self.settle_pending_tool_activity_unknown();
+                self.turn_started = None;
+            }
             if disconnected && !terminal_seen {
                 self.append_line(error_line(format!(
                     "{} stopped without a terminal event",
@@ -1919,7 +1928,16 @@ impl AppState {
         }
     }
 
+    pub fn live_phase(&self) -> Option<(&'static str, u64)> {
+        let started = self.turn_started?;
+        let cancelling = self.active_command.as_ref().is_some_and(|c| c.cancel_requested);
+        Some((if cancelling { "Zatrzymywanie" } else { self.phase }, started.elapsed().as_secs()))
+    }
+
     fn start_chat_task(&mut self, mut client: MemphisClient, prompt_text: String) {
+        self.turn_started = Some(std::time::Instant::now());
+        self.phase = "Przygotowanie";
+        self.tool_activity.clear();
         self.turn_truncated = false;
         if let Some((flash, level)) = self.active_effort() {
             client.set_turn_effort(flash, level);
@@ -1943,6 +1961,8 @@ impl AppState {
                     Arc::clone(&cancel_flag),
                     move |event| {
                         let worker_event = match event {
+                            ChatStreamEvent::ModelStarted => WorkerEvent::ChatPhase("Czekam na model"),
+                            ChatStreamEvent::Thinking => WorkerEvent::ChatPhase("Model analizuje"),
                             ChatStreamEvent::Text(chunk) => WorkerEvent::ChatChunk {
                                 tone: LineTone::Plain,
                                 chunk,
@@ -2594,7 +2614,12 @@ impl AppState {
 
     fn apply_worker_event(&mut self, event: WorkerEvent) -> bool {
         match event {
+            WorkerEvent::ChatPhase(phase) => {
+                self.phase = phase;
+                false
+            }
             WorkerEvent::ChatChunk { tone, chunk } => {
+                self.phase = "Pisanie odpowiedzi";
                 if self.active_native_chat_running() {
                     let next_chars = self
                         .live_output_chars
@@ -2610,6 +2635,7 @@ impl AppState {
                 false
             }
             WorkerEvent::ChatToolStarted { id, name, detail } => {
+                self.phase = "Wywołanie narzędzia";
                 self.begin_tool_activity(&id, &name);
                 if let Some(entry) = self.tool_activity.last_mut() { entry.display = detail; }
                 false
@@ -2622,6 +2648,7 @@ impl AppState {
                 elapsed_ms,
             } => {
                 self.complete_tool_activity(&id, &name, &display, failed, elapsed_ms);
+                self.phase = "Wynik narzędzia";
                 false
             }
             WorkerEvent::Truncated { reason } => {

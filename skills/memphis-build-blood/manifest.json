@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "memphis-build-blood",
+  "name": "Memphis Build Blood",
+  "description": "Buduj i testuj pakiety Blood w Memphis. Obejmuje rdzeń, profil B0, okno GTK, skaner i narzędzia filmowe.",
+  "tags": ["blood", "build", "gtk", "qemu"],
+  "tools": ["memphis_exec"],
+  "workflow": [
+    "Zacznij od katalogu głównego repozytorium. Za każdym razem przeczytaj początek kodu przez bash skills/memphis-build-blood/scripts/build.sh core read. Wybierz właściwy cel spośród core, gtk, chains, film i osobie.",
+    "Porównaj manifest, punkt wejścia, efekty i lokalne zmiany. Sprawdź wersję blood oraz tryb natywny lub QEMU.",
+    "Po odczycie użyj tego samego polecenia z build zamiast read. Dla próby syntetycznej wybierz core b0.",
+    "Zgłoś pierwszy błąd lub ścieżkę gotowego programu i wynik testów. Nie instaluj i nie restartuj w ramach kompilacji."
+  ],
+  "promptHints": [
+    "Przy SIGILL sprawdź shim z PATH i AVX2. Dla GTK używaj build-linux.sh z właściwym Clang i SDK."
+  ],
+  "examples": [
+    {
+      "prompt": "Zbuduj i sprawdź rdzeń Blood",
+      "outcome": "Odczyt źródeł, kompilacja i porównanie historii z Pythonem na danych syntetycznych."
+    }
+  ],
+  "notes": ["Skrypt jest w repozytorium Memphis. Zachowaj uprawnienia narzędzia i ochronę HALT."]
+}
