@@ -79,7 +79,7 @@ fn regular(path: &Path) -> Result<Option<std::fs::File>> {
         _ => Err(IO_ERROR),
     }
 }
-fn document(path: &Path) -> Result<Option<Value>> {
+pub(crate) fn document(path: &Path) -> Result<Option<Value>> {
     const LIMIT: u64 = 2 * 1024 * 1024;
     let Some(file) = regular(path)? else {
         return Ok(None);

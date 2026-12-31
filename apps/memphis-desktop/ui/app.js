@@ -1,4 +1,4 @@
-/* global mission, showUsage */
+/* global mission, showUsage, skillLab */
 'use strict';
 const $ = (id) => document.getElementById(id);
 const { invoke, Channel } = window.__TAURI__.core;
@@ -317,7 +317,14 @@ function message(role, text, modelId, target = $('thread')) {
   const finish = (answer, extra) => {
     renderText(body, answer);
     meta.textContent = extra || '';
-    if (answer) block.append(button('Kopiuj', 'copy', () => copy(answer), 'copy'));
+    if (answer) {
+      const options = node('div', 'reply-actions');
+      options.append(
+        button('Kopiuj', 'copy', () => copy(answer), 'copy'),
+        button('Utwórz umiejętność', 'plus', () => skillLab(null, answer), 'copy'),
+      );
+      block.append(options);
+    }
   };
   if (text) finish(text, modelId);
   return { body, finish, block };

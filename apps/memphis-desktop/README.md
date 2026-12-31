@@ -79,7 +79,23 @@ Otwórz **Szkice profilu**, aby wrócić do przerwanej wiadomości. Nowa rozmowa
 | Audyt                    | Liczniki maksymalnie 100 wpisów z ostatnich 256 KiB bieżącego dziennika bezpieczeństwa, bez adresów i szczegółów zdarzeń                                                                                          |
 | System                   | Odczyt stanu jednostki użytkownika `memphis.service`, pamięć RAM, architektura, wątki CPU oraz stan węzłów według rejestru federacji                                                                              |
 
-Zakładki zarządzania służą do odczytu. Przyciski **Polecenia CLI** otwierają opis dostępnych poleceń. Panel samodzielnie nie uruchamia zadań, weryfikacji archiwów ani zmian w usługach.
+Rejestry instalacji służą do odczytu. Przyciski **Polecenia CLI** otwierają opis dostępnych poleceń. Panel samodzielnie nie uruchamia zadań, weryfikacji archiwów ani zmian w usługach.
+
+### Umiejętności homeostatu
+
+![Podgląd treści i skutków przed zapisaniem umiejętności na profilu testowym](./skill-review.png)
+
+**Alt+S → Umiejętności** otwiera bibliotekę lokalną nad rejestrem instalacji. Wybierz **Utwórz własną** albo **Utwórz umiejętność** pod odpowiedzią w rozmowie. Odpowiedź trafia do edytora jako zwykły tekst. Usuń dane prywatne, sprawdź polecenia i zostaw od jednego do ośmiu kroków. Wybierz **Sprawdź skutki**. Na tym etapie możesz wrócić do edycji albo anulować bez zapisu.
+
+Gdy działa harmonogram `runtime-watch`, homeostat może podsunąć wzór instrukcji po dwóch różnych pomiarach błędu narzędzi lub dostawcy w ciągu 24 godzin. Każdy pomiar musi przejść kontrolę świeżości przy przekroczonym progu danej klasy. Pole `skillEvidence` w `config/scheduler/runtime-watch-state.json` zawiera najwyżej dwa czasy na klasę w milisekundach UTC. Ponowny odczyt tego samego pomiaru się nie liczy. Dwa błędy z tej samej klasy mogą mieć różne przyczyny. **Odrzuć na dobę** wycisza propozycje tej klasy w profilu, pozostawiając alarmy aktywne.
+
+| Decyzja | Skutek |
+| --- | --- |
+| Zapisz w tym profilu | Instrukcja i ewentualne źródło pomiaru trafiają do lokalnej bazy obszaru pracy. Limit wynosi 64 umiejętności. Brak automatycznej instalacji, nowych uprawnień i kosztu modelu. |
+| Wstaw do szkicu rozmowy | Dołącza instrukcję do bieżącego szkicu. Sprawdź treść, model i uprawnienia. Wysłanie może przekazać dane zewnętrznemu dostawcy, zwiększyć koszt tokenów i spowodować użycie dostępnych narzędzi. |
+| Pomogła / Nie pomogła | Zostaje ostatnia ocena użytkownika. Negatywna ocena dodatkowo wstrzymuje wstawianie i eksport do ręcznego wznowienia. **Utwórz wariant** pozwala poprawić kroki i zapisać osobny wpis, zachowując poprzednią ocenę przy oryginale. |
+| Eksportuj pakiet | Po potwierdzeniu przy Tier 2 powstają `manifest.json` i `SKILL.md` w `$XDG_DATA_HOME/memphis-desktop/skill-drafts/<id>/`. Pakiet nie deklaruje narzędzi i nie zawiera ocen ani czasów pomiarów. Istniejący katalog blokuje nadpisanie. Instalacja w katalogu Memphis jest osobną operacją. |
+| Usuń z profilu | Usuwa wpis i ocenę. Wysłane wiadomości, szkice, wyeksportowane pliki i skutki działań pozostają. Dla propozycji homeostatu zaczyna się doba wyciszenia. |
 
 ## Budowa i instalacja z repozytorium
 

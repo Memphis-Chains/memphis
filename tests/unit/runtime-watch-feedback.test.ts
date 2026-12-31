@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -74,6 +74,29 @@ afterEach(() => {
 });
 
 describe('runtime watch feedback', () => {
+  it('retains only two distinct gated failure times across recovery for the skill review', async () => {
+    const evidence = () =>
+      JSON.parse(readFileSync(join(dataDir, 'config/scheduler/runtime-watch-state.json'), 'utf8'))
+        .skillEvidence;
+    measure('error', 3600001);
+    await watch();
+    expect(evidence()).toEqual({});
+    measure('error', 100, true, true);
+    await watch();
+    await watch();
+    expect(evidence()).toEqual({ tool_error_rate: [now - 100] });
+    for (const offset of [1, 2, 3, 4]) {
+      vi.setSystemTime(now + offset * 1000);
+      measure(offset <= 2 ? 'error' : 'ok', 0);
+      await watch();
+    }
+    expect(evidence()).toEqual({ tool_error_rate: [now + 1000, now + 2000] });
+    vi.setSystemTime(now + 86_402_000);
+    measure('ok');
+    await watch();
+    expect(evidence()).toEqual({});
+  });
+
   it('sees a fresh tool incident even with a healthy turn and a passing weekly report', async () => {
     measure('error');
     expect((await watch()).output).toContain('degrade-mode');

@@ -81,8 +81,11 @@ import { withNetworkEgressDisabled } from '../../backup/network-egress.js';
 import {
   captureRecoveryWatermark,
   compareRecoveryWatermarks,
+  hashRegularFileBounded,
   isCredentialArchivePath,
+  type RecoveryWatermark,
 } from '../../backup/recovery-format.js';
+import { RecoverySourcesChanged } from '../../backup/source-change.js';
 import { resolveDotEnvPath } from '../../config/dotenv-file.js';
 import { classifyField } from '../../config/mutability.js';
 import type { CliContext } from '../context.js';
@@ -1280,6 +1283,24 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
     // reach the backups directory, not even as a partial file.
     assertRuntimeDatabaseSnapshotted(snapshot, runtimeDatabasePath);
 
+    // Measure the exact bytes tar reads, including committed WAL data.
+    // A checkpoint on the live index after the snapshot is harmless. A
+    // disappearing index, changed snapshot, chain or embedding still fails.
+    const stagedIndex = snapshot.snapshotted.find((db) => db.archivePath === 'case-index.sqlite');
+    const measureIndex = (mark: RecoveryWatermark) => {
+      if (Boolean(mark.projections.caseIndex) !== Boolean(stagedIndex)) {
+        throw new RecoverySourcesChanged();
+      }
+      if (stagedIndex) {
+        mark.projections.caseIndex = {
+          path: stagedIndex.archivePath,
+          ...hashRegularFileBounded(join(snapshot.snapshotDir, stagedIndex.stagedPath)),
+        };
+      }
+      return mark;
+    };
+    measureIndex(before);
+
     await withProgress('Creating backup', options.showProgress ?? true, () =>
       createArchive(memphisRoot, partialPath, snapshot),
     );
@@ -1303,7 +1324,10 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
     }
 
     // Verify DERIVED_PATHS are included in the archive
-    const normalizedContents = contents.map((c) => c.replace(/^\.\//, ''));
+    const normalizedContents = [
+      ...contents.map((c) => c.replace(/^\.\//, '')),
+      ...snapshot.snapshotted.map((db) => db.archivePath),
+    ];
     const missingDerived: string[] = [];
     for (const derived of DERIVED_PATHS) {
       const derivedExists = derived.endsWith('/')
@@ -1324,9 +1348,11 @@ export async function createBackup(options: BackupOptions = {}): Promise<{
       );
     }
 
-    const stability = compareRecoveryWatermarks(before, captureRecoveryWatermark(memphisRoot));
-    if (!stability.stable)
-      throw new Error('Recovery sources changed during backup. Retry during a quiet interval.');
+    const stability = compareRecoveryWatermarks(
+      before,
+      measureIndex(captureRecoveryWatermark(memphisRoot)),
+    );
+    if (!stability.stable) throw new RecoverySourcesChanged();
     const checksumHex = await sha256ForFile(partialPath);
     // Keep an explicit inventory for the archive that was captured. A
     // checksum detects damage but is not proof of authenticity.

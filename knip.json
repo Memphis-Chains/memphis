@@ -24,10 +24,12 @@
     "scripts/public-chat-gateway.mjs",
     "apps/memphis-desktop/ui/app.js",
     "apps/memphis-desktop/ui/management.js",
+    "apps/memphis-desktop/ui/skills.js",
     "apps/memphis-desktop/ui/mission.js",
     "apps/memphis-desktop/ui/panel.js",
     "apps/memphis-desktop/ui/workspace.js",
     "scripts/bootstrap-dotenv.mts",
+    "src/infra/runtime/skill-monitor.ts",
     "scripts/check-linux-profile.mjs",
     "scripts/check-linux-rollback.mjs"
   ],

@@ -23,10 +23,23 @@ for tool in tools:
 transport = """
 window.calls = [];
 window.testTier = 0;
+const lab = {revision:0,measured:true,skills:[],proposals:[{signal:'tool_error_rate',times:[1700000000000,1700000060000]}]};
 const fixture={revision:0,board:{projects:[],tasks:[],timeline:[],sources:[]},notes:[]};
 window.__TAURI__ = {event:{listen: async()=>{}},core:{Channel:class {},invoke:async(name,args)=>{
     window.calls.push({name,args});
     switch(name){
+    case 'skill_lab':{
+      const c=args.change;
+      if(c){
+        if(args.revision!==lab.revision)throw Error('wrong lab revision');
+        if(c.kind==='prepare')return {text:'Umiejętność: '+lab.skills[0].name};
+        if(c.kind==='save'){lab.skills.push({...c,id:'desktop-test',paused:false,helpful:null});lab.proposals=[];}
+        else if(c.kind==='feedback'){lab.skills[0].helpful=c.helpful;lab.skills[0].paused=!c.helpful;}
+        else throw Error('unexpected change');
+        lab.revision++;
+      }
+      return JSON.parse(JSON.stringify(lab));
+    }
     case 'desk':return JSON.parse(JSON.stringify(fixture));
     case 'requests':return [];
     case 'listen_close':return;
@@ -191,6 +204,34 @@ checks = """
   click('[data-section="tasks"]');
   assert(document.querySelector('#missionView').scrollWidth<=document.querySelector('#missionView').clientWidth+1,'compact width');
   assert(!calls.some(v=>v.name==='review_terminal'),'no automatic acknowledgement');
+  window.show('chat');
+  message('assistant','Oceń <img> i pomiary.');click('.reply-actions button:last-child');await tick();
+  assert(document.querySelector('.skill-pane textarea').value==='Oceń <img> i pomiary.' && !$('options').querySelector('img'),'reply as untrusted text');
+  $('modal').close();
+  shortcut('s');await tick();click('[data-area="skills"]');await tick();
+  const changes=()=>calls.filter(v=>v.name==='skill_lab' && v.args.change);
+  const option=label=>{const b=[...document.querySelectorAll('#options button')].find(v=>v.textContent.startsWith(label));assert(b,label);b.click()};
+  click('.skill-proposal button');option('Sprawdź skutki');option('Anuluj');
+  assert(!changes().length,'preview wrote data');
+  click('.skill-proposal button');document.querySelector('.skill-pane input').value='Pomoc <img>';
+  option('Sprawdź skutki');
+  assert(!$('options').querySelector('img') && $('options').textContent.includes('bez dodatkowego szyfrowania'),'plain preview');
+  option('Zapisz w tym profilu');await tick();
+  assert(changes().length===1 && document.querySelector('.skill-row'),'save once');
+  const before=$('prompt').value;
+  const dispatched=()=>calls.filter(v=>['run_tool','chat','desk_run'].includes(v.name)).length;
+  const old=dispatched();
+  click('.skill-row button');option('Wstaw do szkicu');await tick();
+  assert($('prompt').value.startsWith(before)&&$('prompt').value.includes('Pomoc <img>') && old===dispatched(),'no implicit dispatch');
+  shortcut('s');await tick();click('[data-area="skills"]');await tick();
+  click('.skill-row button');option('Nie pomogła');option('Oceń i wstrzymaj');await tick();
+  click('.skill-row button');
+  assert(!$('options').textContent.includes('Wstaw do szkicu') && !$('options').textContent.includes('Eksportuj'),'paused skill');
+  assert($('modal').scrollWidth <= $('modal').clientWidth+1,'compact skill dialog');
+  option('Utwórz wariant');
+  assert(!document.querySelector('.skill-pane input').value && document.querySelector('.skill-pane textarea').value.includes('potwierdzony wynik'),'new variant keeps steps and needs a new name');
+  option('Anuluj');
+  assert(changes().length===3 && old===dispatched(),'no implicit save on fork or send on feedback');
   document.title='PASS';
 })().catch(err=>{document.title='FAIL '+err.message});
 """.replace("NATIVE_COUNT", str(len(tools)))

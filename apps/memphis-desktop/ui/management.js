@@ -2,12 +2,17 @@
 /* exported areas, displayArea */
 'use strict';
 
-// Each tab has one read-only IPC route. The CLI link goes to the syntax guide.
+// Registry projections stay read-only. The Desktop skill editor has a separate route.
 const areas = {
   overview: ['Przegląd', 'activity'],
   tasks: ['Zadania', 'plan', 'Harmonogram i ostatni wynik', 'schedule'],
   backups: ['Kopie', 'layers', 'Lokalne archiwa i pliki sum kontrolnych', 'backup'],
-  skills: ['Umiejętności', 'box', 'Rejestr instalacji i liczba narzędzi', 'skills'],
+  skills: [
+    'Umiejętności',
+    'box',
+    'Homeostat, tworzenie umiejętności i rejestr instalacji',
+    'skills',
+  ],
   apps: ['Aplikacje', 'grid', 'Stan zapisany w rejestrze aplikacji', 'apps'],
   budget: ['Budżety', 'reason', 'Rezerwacje tokenów według dostawcy', 'budget'],
   audit: ['Audyt', 'lock', 'Ostatnie zdarzenia bezpieczeństwa', 'audit'],
@@ -51,7 +56,15 @@ function displayArea(area, data, grid, card, find) {
   );
   grid.append(info);
   if (data == null) {
-    grid.append(node('p', 'info', 'Brak lokalnego źródła danych dla tej zakładki.'));
+    grid.append(
+      node(
+        'p',
+        'info',
+        area === 'skills'
+          ? 'Brak rejestru instalacji. Biblioteka Desktop działa niezależnie.'
+          : 'Brak lokalnego źródła danych dla tej zakładki.',
+      ),
+    );
     return;
   }
   if (area === 'system') {

@@ -234,6 +234,29 @@ async fn desk(state: State<'_, Desktop>) -> Result<Value> {
 }
 
 #[tauri::command]
+async fn skill_lab(
+    state: State<'_, Desktop>,
+    policy: State<'_, Policy>,
+    revision: i64,
+    change: Option<mission::skills::Change>,
+) -> Result<Value> {
+    let runtime = state.runtime.clone();
+    let permission = policy.request()?;
+    work(move || {
+        engine::admitted(&runtime)?;
+        let config = runtime.config();
+        let mut desk = mission::Desk::open(&config.database_path)?;
+        let evidence = management::document(
+            &config
+                .data_dir
+                .join("config/scheduler/runtime-watch-state.json"),
+        );
+        desk.skills(revision, change, evidence, permission)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn desk_note(
     state: State<'_, Desktop>,
     session: String,
@@ -570,6 +593,7 @@ fn run() -> Result<()> {
             desk,
             desk_note,
             desk_edit,
+            skill_lab,
             desk_run,
             review_details,
             review_terminal,

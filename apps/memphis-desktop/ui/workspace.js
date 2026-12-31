@@ -1,4 +1,4 @@
-/* global button, dialog, icon, invoke, node, state, areas, displayArea, mission */
+/* global button, dialog, icon, invoke, node, state, areas, displayArea, mission, skillLab */
 /* exported showUsage, createWorkspace, desktopViews, toolTitles */
 'use strict';
 
@@ -469,6 +469,11 @@ function createWorkspace(page, backButton, openTool) {
     }
     try {
       if (area !== 'overview') {
+        if (area === 'skills') {
+          const lab = node('section', 'skill-lab');
+          body.append(lab);
+          void skillLab(lab);
+        }
         const data = await invoke('management', { area });
         if (current !== generation) return;
         displayArea(area, data, body, card, find);
@@ -548,6 +553,7 @@ function createWorkspace(page, backButton, openTool) {
         [
           ['Zdarzenia', () => openTool('memphis_case_query')],
           ['Propozycje', () => show('evolve')],
+          ['Umiejętności homeostatu', () => openArea('skills')],
         ],
       );
       card(
@@ -572,7 +578,7 @@ function createWorkspace(page, backButton, openTool) {
       );
     } catch (error) {
       if (current === generation) {
-        body.replaceChildren();
+        if (area !== 'skills') body.replaceChildren();
         freshness.textContent =
           typeof error === 'string' ? error : 'Nie udało się odczytać stanu. Spróbuj ponownie.';
       }
