@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 priv fn pulse_example(history: str) -> PulseInput {
     let names: Vec<str> = ["heartbeat", "read", "write", "integrity", "slo", "scheduler", "worker", "backup", "restore"]

@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 priv fn feed(mut s: State, line: str) -> str fails { Invalid } {
     let event = parse_event(line)?

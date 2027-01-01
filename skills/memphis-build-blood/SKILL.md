@@ -9,12 +9,12 @@ Pracuj w katalogu głównym właściwego checkoutu Memphis. Za każdym razem zac
 
 | Cel | Pakiet | Co sprawdzić |
 | --- | --- | --- |
-| `core` | `engine/blood` | Czyste reguły w `state.blood`, wejście i błędy w `main.blood`, próbka B0 w `snapshot.blood`. |
+| `core` | `engine/blood` | Pakiet `core/` bez urządzeń, wejście w `main.blood`, host testowy Linuksa w `p2.blood`. |
 | `gtk` | `apps/memphis-blood` | GTK 3, Clang i symbole `desk_*`. Skrypt pakietu przekazuje ścieżki SDK do kompilatora przez wrapper. |
 | `chains` | `tools/blood-chains` | Skaner sprawdza strukturę. Do walidacji skrótów używaj weryfikatora 1.x. |
 | `film` lub `osobie` | `tools/blood-film` lub `tools/blood-film-osobie/blood` | Sama kompilacja programu bez renderowania. Pakiet `osobie` nie ma jeszcze testów. Raportuj ten brak osobno. |
 
-Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacją, sprawdza HALT, wykonuje check, lint, test i build oraz wypisuje ścieżkę wyniku. Dla rdzenia porównuje też historie z Pythonem. `core b0` dodatkowo sprawdza profil syntetyczny. Potrzebuje gotowego `crates/memphis-napi/index.node`, tsx i lokalnego środowiska do testów. Przy błędzie przerwij ten przebieg i diagnozuj pierwsze nieudane polecenie. Poprzedni plik wykonywalny może wciąż istnieć.
+Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacją, sprawdza HALT, wykonuje check, lint, test i build oraz wypisuje ścieżkę wyniku. Dla rdzenia porównuje też historie z Pythonem. `core b0` dodatkowo sprawdza na Linuksie profil syntetyczny, odmowy P2 przed połączeniem z magazynem oraz graf wywołań z czterema mutacjami w katalogu tymczasowym. Potrzebuje gotowego `crates/memphis-napi/index.node`, tsx i lokalnego środowiska do testów. Przy błędzie przerwij ten przebieg i diagnozuj pierwsze nieudane polecenie. Poprzedni plik wykonywalny może wciąż istnieć.
 
 Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilator pod QEMU TCG i emituje kod generic x86-64. Przy SIGILL sprawdź `command -v blood` i obsługę AVX2. Przy braku nagłówków sprawdź SDK z `build-linux.sh` oraz `BLOOD_CC`. Nie zastępuj shimu bezpośrednim wywołaniem pliku wymagającego x86-64-v3.
 

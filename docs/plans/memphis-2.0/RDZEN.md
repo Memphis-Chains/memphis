@@ -28,7 +28,7 @@ Domyślna granica świeżości dla działania to godzina, odstęp między takimi
 
 ## 3. Blood · zakres symulacji
 
-[Stan i reguły](../../../engine/blood/state.blood) · [Wejście i wyjście](../../../engine/blood/main.blood) · [Testy](../../../engine/blood/state_tests.blood)
+[Stan i reguły](../../../engine/blood/core/state.blood) · [Wejście i wyjście](../../../engine/blood/main.blood) · [Testy](../../../engine/blood/core/state_tests.blood)
 
 `step` przyjmuje bieżący stan oraz jedno zdarzenie. Sprawdza je przed zmianą stanu, po czym zwraca przyczynę decyzji. `recall` wybiera widok dozwolony zaufanemu wywołującemu. Funkcje nie wymagają zegara, sieci, dysku, SDK modelu, FFI ani środowiska JS. Program obsługujący stdin i stdout też jest w Blood. W tym przebiegu Python służy do niezależnego odbioru.
 
@@ -101,13 +101,13 @@ bash skills/memphis-build-blood/scripts/build.sh core b0
 
 [Generator i sprawdziany](../../../tools/blood-core/b0.mts) składają 9998 bloków dziennika i dwie decyzje. Pierwszych 5000 bloków przechodzi przez archiwum JSONL gzip oraz weryfikator rotacji 1.x. Walidator TS sprawdza ciągłość po połączeniu z resztą. Rust przez `chain_validate` weryfikuje każdy blok z poprzednikiem. Wejście dla każdego procesu to świeża kopia JSONL z końcowym LF o SHA-256 `8d9ae6df960a4df99cc21224b66bd329cca92d599175ace0db57e6fa3b7db994`.
 
-- [Blood](../../../engine/blood/snapshot.blood) w dwóch procesach oraz [niezależny Python](../../../tools/blood-core/recover_snapshot.py) odtworzyły tę samą pierwszą wiadomość, uporządkowane identyfikatory 101 wiadomości mimo równych czasów, wpis prywatny właściciela, poprzedni limit 40 zł, nowy 30 zł oraz powód. Zmianę modelu oznaczają tagi. Test nie uruchamia dostawcy. Numer źródła w symulatorze to indeks decyzji plus jeden, więc źródło 2 zastępuje 1.
+- [Blood](../../../engine/blood/core/snapshot.blood) w dwóch procesach oraz [niezależny Python](../../../tools/blood-core/recover_snapshot.py) odtworzyły tę samą pierwszą wiadomość, uporządkowane identyfikatory 101 wiadomości mimo równych czasów, wpis prywatny właściciela, poprzedni limit 40 zł, nowy 30 zł oraz powód. Zmianę modelu oznaczają tagi. Test nie uruchamia dostawcy. Numer źródła w symulatorze to indeks decyzji plus jeden, więc źródło 2 zastępuje 1.
 - `b0` przyjmuje do 8 MiB zweryfikowanego, niesygnowanego eksportu w układzie tej próby. `b0-denied` zwraca `null` przed odczytem także dla pustego lub błędnego wejścia. To symulacja decyzji zaufanego wywołującego. Wybór argumentu CLI nie zapewnia uwierzytelnienia.
 - Uszkodzoną treść, zmianę powiązania po rotacji oraz przerwę wykryły TS, Rust i Python. Blood odrzucił błędne powiązanie, przerwę i uciętą końcówkę bez częściowego wyniku. Weryfikacja skrótów nadal należy do 1.x. Powtórzenie pozycji w modelowym indeksie dało `rebuild`. Oryginał pozostał niezmieniony.
 
 ## 7. P1 · dwie sprawy i PULSE
 
-**1.01.2027 · próba lokalna B0.** Wejście programu w [main.blood](../../../engine/blood/main.blood) obsługuje argumenty i strumienie. [Historia](../../../engine/blood/history.blood), [reguły](../../../engine/blood/state.blood), [zakres](../../../engine/blood/scope.blood), [projekcja](../../../engine/blood/projection.blood) i [PULSE](../../../engine/blood/pulse.blood) działają bez odczytu zegara, plików i sieci. Po kompilacji do ich uruchomienia wystarcza binarka i wejście. Pełny sprawdzian B0 wymaga także walidatorów 1.x oraz Pythona.
+**1.01.2027 · próba lokalna B0.** Wejście programu w [main.blood](../../../engine/blood/main.blood) obsługuje argumenty i strumienie. [Historia](../../../engine/blood/core/history.blood), [reguły](../../../engine/blood/core/state.blood), [zakres](../../../engine/blood/core/scope.blood), [projekcja](../../../engine/blood/core/projection.blood) i [PULSE](../../../engine/blood/core/pulse.blood) działają bez odczytu zegara, plików i sieci. Po kompilacji do ich uruchomienia wystarcza binarka i wejście. Pełny sprawdzian B0 wymaga także walidatorów 1.x oraz Pythona.
 
 ```sh
 bash skills/memphis-build-blood/scripts/build.sh core read
@@ -134,7 +134,7 @@ engine/blood/memphis pulse < tools/blood-core/example.pulse
 
 **Granica zaufania.** Ten wąski format używa pól `type`, `tags`, `content` objętych [skrótem danych 1.x](../../../src/core/chain-hash.ts). [Generator](../../../tools/blood-core/b0.mts) weryfikuje skróty w TS i Rust. Python liczy je niezależnie. Blood zakłada zweryfikowane wejście, kontroluje kształt, łącza, wersje i przynależność korekty. Zmiana treści z zachowaniem skrótu wymaga odrzucenia przed wywołaniem Blood. Nagłówek wykrywa utratę końca przy zachowanych licznikach. Nie uwierzytelnia danych. Błędne wejście właściciela daje kod 2 bez częściowego widoku, również przy błędzie w ostatnim bloku innej sprawy.
 
-Argument CLI symuluje grant testowy. Właściciel przekazuje cały zweryfikowany eksport, a Blood odczytuje także obce bloki w celu kontroli spójności. To stanowisko dla jednego właściciela. P2 ma wprowadzić zaufane wiązanie tożsamości i zakresu przed pobraniem prywatnych danych. B0 nadal nie obsługuje dowolnego profilu ani wszystkich form [decyzji 1.x](../../../src/core/decision-chain.ts).
+Argument CLI symuluje grant testowy. Właściciel przekazuje cały zweryfikowany eksport, a Blood odczytuje także obce bloki w celu kontroli spójności. To stanowisko dla jednego właściciela. Oddzielna próba P2 wiąże tożsamość z zakresem przed połączeniem z magazynem. B0 nadal nie obsługuje dowolnego profilu ani wszystkich form [decyzji 1.x](../../../src/core/decision-chain.ts).
 
 ### PULSE jako wynik oceny
 
@@ -161,4 +161,37 @@ To profil testowy z obowiązkowym lokalnym Workerem. Czasy są parametrami ekspe
 
 1.01.2027, i3-2120 bez AVX2, kompilatory Blood 0.0.28 i 0.0.30 przez QEMU TCG, kod generic x86-64 uruchomiony natywnie. Oba przebiegi z `BLOOD_NO_VERDICT_CACHE=1`. Na każdym 13 wykonanych i zaliczonych testów Blood, 0 uwag lint, 51 prefiksów, 17 błędnych historii i 10 000 zdarzeń. [Sprawdzian PULSE](../../../tools/blood-core/verify.py) objął m.in. każdą brakującą obserwację, granicę świeżości, odmowę przy duplikacie i brak potwierdzenia po interwencji.
 
-Skrót starego eksportu 10 000 bloków z punktu 6 pozostał zgodny i jest teraz sprawdzany podczas próby. Nowa rodzina P1 obejmuje trzy profile, siedem widoków porównanych dwukrotnie z niezależnym Pythonem, dziewięć odmów z kontrolą pozycji deskryptora i siedemnaście odrzuconych wejść. Wśród nich jest korekta B/2 wskazująca A/1 mimo prawidłowych skrótów bloków. Na 0.0.30 osobna kopia sześciu plików `history`, `state`, `scope`, `snapshot`, `projection` i `pulse` przeszła `blood check` jako `Package { name: "memphis", src: ".", caps: [] }` bez `main.blood`. To próba wydzielenia biblioteki. [Kontrola dozwolonych wywołań P2](B0-2027-01-01.md#trzy-mutacje-reguły) pozostaje do wykonania.
+Skrót starego eksportu 10 000 bloków z punktu 6 pozostał zgodny i jest teraz sprawdzany podczas próby. Nowa rodzina P1 obejmuje trzy profile, siedem widoków porównanych dwukrotnie z niezależnym Pythonem, dziewięć odmów z kontrolą pozycji deskryptora i siedemnaście odrzuconych wejść. Wśród nich jest korekta B/2 wskazująca A/1 mimo prawidłowych skrótów bloków. Na 0.0.30 osobna kopia sześciu plików `history`, `state`, `scope`, `snapshot`, `projection` i `pulse` przeszła `blood check` jako `Package { name: "memphis", src: ".", caps: [] }` bez `main.blood`. Była to próba wydzielenia biblioteki przed P2.
+
+## 8. P2 · dostęp przed odczytem
+
+**1.01.2027 · próba na Linuksie.** Właściciel pyta o limit sprawy A. W kanale lokalnym otrzymuje `{"value":30,"source":2,"supersedes":1}`. Przy tych samych prawach w kanale modelu otrzymuje `null`. Dopiero po dodaniu `export_limit` model może dostać ten sam wąski wynik. Próba nie wywołuje modelu ani nie przesyła telemetrii. Zmiana odbiorcy to decyzja zaufanego hosta.
+
+1. [Program testowy](../../../tools/blood-core/access.py) tworzy prywatny katalog 0700, uruchamia jeden proces na żądanie i przekazuje na stdin syntetyczny grant, bieżącą politykę urządzenia oraz adres i tożsamość magazynu. [Host Blood](../../../engine/blood/p2.blood) przyjmuje klienta przez osobne gniazdo Unix 0600. Tożsamość procesu pochodzi z jądra Linuksa.
+2. Klient wysyła `{"schema":1,"op":"limit","case_id":"A"}`. Każdy dokument wejściowy mieści się w 4096 bajtach UTF-8 i kończy wraz ze strumieniem. Powtórzone i dodatkowe pola, nieznana operacja i niepoprawne identyfikatory powodują odmowę. Ten jednorazowy format służy wyłącznie P2. [Plan protokołu wielożądaniowego](MAKSIMUM-BLOOD.md#host-blood-i-interfejsy-klientów) pozostaje do realizacji.
+3. [Reguła authorize](../../../engine/blood/core/admission.blood) porównuje UID, PID, profil, sprawę, urządzenie, generację, odwołanie, czas wygaśnięcia w sekundach Unix, rolę, prawo odczytu i prawo eksportu do modelu. Pozytywna decyzja daje klucz złożony z profilu i sprawy. Dopiero wtedy host łączy się z magazynem. Przed przekazaniem klucza kontroluje tożsamość drugiego końca i ponownie czas. Po pobraniu sprawdza czas, klucz i kolejność rewizji.
+4. Magazyn przechowuje wyłącznie bieżące limity. Dla A i B wylicza je [niezależny czytnik P1](../../../tools/blood-core/recover_snapshot.py). Dodatkowy profil ma własną sprawę A z limitem 77. W odpowiedzi nie ma treści wiadomości, przyczyny decyzji ani danych o sesji. Odmowa i brak rekordu zwracają te same bajty `null` z LF.
+
+| Próba | Oczekiwany kontakt z magazynem |
+| --- | --- |
+| 51 odmów, m.in. gość, inny profil, odwołanie, zmiana generacji, drugi proces o tym samym UID, brak zgody na eksport, wadliwe dane | Zero połączeń, pusty stdout i stderr hosta, w katalogu testu tylko dwa gniazda |
+| Uprawniony odczyt A, B lub brakującej C | Jedno zapytanie tylko o właściwy klucz |
+| Niezgodny PID magazynu | Jedno połączenie, zero wysłanych bajtów klucza |
+| Cudzy klucz, błędna rewizja, nadmiarowe pole, błędne kodowanie lub rozmiar odpowiedzi | Jedno zapytanie, zero ujawnionych danych |
+
+**Granica próby.** Test ufa rodzicowi i zawartości przygotowanej projekcji. PID może zostać ponownie użyty. Nie ma jeszcze wystawcy sesji produkcyjnych, ciągłego sprawdzania odwołań, izolacji wrogiego adaptera ani ochrony przed klientem blokującym odczyt. Limit czasu procesu wymusza program testowy. Sprawdzamy bajty i ślady w badanych kanałach. Nie sprawdzamy stałości czasu odpowiedzi. Polecenia P1 pozostają narzędziami do pracy na własnym eksporcie.
+
+### Kontrola wywołań
+
+[Skrypt](../../../tools/blood-core/check_effects.py) sprawdza manifest `caps: []` i niedozwolone deklaracje, następnie analizuje wywołania w LLVM IR programu. Zaczyna od wszystkich wyemitowanych funkcji pakietu, także pomocniczych, i wymaga obecności ośmiu wskazanych wejść. Porównuje rozstrzygnięte symbole z listą dozwolonych wywołań biblioteki standardowej. Śledzi je do operacji pierwotnych, zarządzania pamięcią i pułapek kompilatora. Odrzuca nierozpoznane wywołania pośrednie. Ufa przypiętemu kompilatorowi i wymienionym operacjom wykonawczym. Funkcje pominięte przez kompilator nie trafiają do grafu. Zmiana wersji i sposobu generowania IR wymaga ponownego przeglądu.
+
+Na obu kompilatorach `blood check` odrzucił zegar i plik przez `service_wiring`. Dwa wywołania ukryte w dodatkowej funkcji przeszły do IR. Kontrola odrzuciła `std.perf.now_ns` jako `std.rt.monotonic_ns` oraz `std.dbg` pod własną nazwą. Zmiana sekundy zegara hosta w trakcie ważności grantu nie zmieniła bajtów odpowiedzi.
+
+### Odtworzenie P2
+
+```sh
+bash skills/memphis-build-blood/scripts/build.sh core read
+BLOOD_NO_VERDICT_CACHE=1 bash skills/memphis-build-blood/scripts/build.sh core b0
+```
+
+Na i3-2120 pod QEMU TCG z Clang 21 i natywnie uruchamianym wynikiem generic x86-64 wersje 0.0.28 i 0.0.30 zaliczyły po 14 testów Blood bez pamięci wyników, 0 uwag lint, 51 prefiksów, 17 błędnych historii i 10 000 zdarzeń. Zgodne wyniki P1 i PULSE oraz skrót eksportu z punktu 6. Graf zawierał 43 funkcje rdzenia, po uwzględnieniu biblioteki standardowej odpowiednio 364 i 365 ciał funkcji. [CI](../../../.github/workflows/blood-core.yml) używa zweryfikowanego archiwum 0.0.30 i osobnej kompilacji `--dev`. Pełne porównanie B0 obejmuje dodatkowo TS i Rust N-API.

@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 // P1 receives an injected grant from a trusted host. The request never
 // determines the grant. An empty answer is identical for absent and denied.

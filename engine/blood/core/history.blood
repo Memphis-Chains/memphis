@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 pub fn number(word: str) -> u64 fails { Invalid } {
     let n = std.num.parse_u64(word) ?? 0

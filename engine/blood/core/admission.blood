@@ -1,0 +1,72 @@
+namespace memphis.core
+
+// The client chooses a case. Only the trusted host chooses the audience,
+// active profile and device policy. No caller-supplied role or destination.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Query {
+    pub schema: u64
+    pub op: str
+    pub case_id: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Grant {
+    pub uid: u32
+    pub pid: i32
+    pub profile: str
+    pub device: str
+    pub epoch: u64
+    pub expires: i64
+    pub case_id: str
+    pub owner: bool
+    pub read_limit: bool
+    pub export_limit: bool
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Policy {
+    pub profile: str
+    pub device: str
+    pub epoch: u64
+    pub revoked: bool
+    pub audience: str
+}
+
+// A lookup is specific to one projection. Never send the grant to the store.
+@derive(std.Json)
+pub struct Lookup {
+    pub profile: str
+    pub case_id: str
+}
+
+pub fn authorize(q: Query, g: Grant, p: Policy, uid: u32, pid: i32, now: i64) -> Option<Lookup> {
+    if q.schema != 1 || q.op != "limit" || !valid_id(q.case_id) || g.case_id != q.case_id { return .None }
+    if pid <= 0 || pid != g.pid || uid != g.uid || now <= 0 || now >= g.expires { return .None }
+    if !valid_id(p.profile) || g.profile != p.profile || !valid_id(p.device) || g.device != p.device { return .None }
+    if p.revoked || p.epoch == 0 || g.epoch != p.epoch || !g.owner || !g.read_limit { return .None }
+    if p.audience != "local" && !(p.audience == "model" && g.export_limit) { return .None }
+    .Some(Lookup { profile: p.profile.clone(), case_id: q.case_id.clone() })
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Row {
+    pub profile: str
+    pub case_id: str
+    pub value: u64
+    pub source: u64
+    pub supersedes: u64
+}
+
+// The P2 fixture store holds only the current P1 limit for each case.
+// Check the returned key and consecutive case-local revisions before release.
+pub fn limit_reply(key: Lookup, text: str) -> Option<Limit> {
+    let decoded = try std.json.decode<Row>(text)
+    let .Some(row) = decoded.ok() else { return .None }
+    if row.profile != key.profile || row.case_id != key.case_id { return .None }
+    if row.source == 0 || row.source - 1 != row.supersedes { return .None }
+    .Some(Limit { value: row.value, source: row.source, supersedes: row.supersedes })
+}
