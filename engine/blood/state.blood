@@ -63,6 +63,13 @@ pub struct Event {
 @derive(Copy)
 pub struct Invalid {}
 
+// A replay event uses its sequence as source. In the case projection the
+// same rule uses a case-local revision, never the global block index.
+pub fn corrected_limit(prior: u64, source: u64, expected: u64, value: u64) -> Limit fails { Invalid } {
+    if expected != prior || source <= prior { fail Invalid {} }
+    Limit { value: value, source: source, supersedes: expected }
+}
+
 // Reject invalid events before mutating state. A receipt describes a fact,
 // even if HALT arrived after the proposal. Only the matching id can settle it.
 pub fn step(mut s: State, e: Event) -> str fails { Invalid } {
@@ -78,18 +85,16 @@ pub fn step(mut s: State, e: Event) -> str fails { Invalid } {
                 fail Invalid {}
             }
         }
-        .SetLimit { expected, .. } => {
-            if s.halted || expected != s.limit.source { fail Invalid {} }
+        .SetLimit { expected, value } => {
+            if s.halted { fail Invalid {} }
+            s.limit = corrected_limit(s.limit.source, e.seq, expected, value)?
         }
         .Halt | .Resume => {}
     }
     s.seq = e.seq
     s.now = e.now
     match e.signal {
-        .SetLimit { expected, value } => {
-            s.limit = Limit { value: value, source: e.seq, supersedes: expected }
-            "limit_recorded"
-        }
+        .SetLimit { .. } => "limit_recorded",
         .Halt => {
             s.halted = true
             s.first_good = 0

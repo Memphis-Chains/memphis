@@ -2,7 +2,7 @@
 
 **[Ultraplan 0.5 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
 
-**Następna zmiana P1** ma zastąpić założenie o jednej testowej sesji odczytem dwóch niezależnych spraw. Najpierw czysta biblioteka decyzji, uprawnień i pamięci w Blood, potem lokalny host i wymienne aplikacje klienckie. [Publiczny fork języka](https://github.com/Memphis-Chains/blood) pozwala przypinać i sprawdzać źródła. Kod silnika zostaje w [engine/blood](../../../engine/blood).
+**[P1 działa na danych syntetycznych](RDZEN.md#7-p1--dwie-sprawy-i-pulse).** Dwie niezależne sprawy, korekty ze źródłem i ocena PULSE w Blood. Następny krok P2 obejmuje zaufane wejście hosta oraz kontrolę zależności czystej biblioteki. [Publiczny fork języka](https://github.com/Memphis-Chains/blood) pozwala przypinać i sprawdzać źródła. Kod silnika zostaje w [engine/blood](../../../engine/blood).
 
 **Nazwa publiczna** — memphis-v5. **Wersja techniczna** — Memphis 2.0. Numer pakietu, nazwy repozytoriów i instalacja 1.x pozostają bez zmian. Ten dokument przedstawia propozycję do oceny. Nie przyznaje uprawnień do migracji, publikacji, transakcji ani zmiany profilu.
 
@@ -16,7 +16,7 @@
 
 **1.x · uruchomienie lokalne.** Po restarcie usługi 1.15.0 działają harmonogram i trzy [kontrole](../../runbooks/SKILL-MONITORS.md). W TUI i Desktop użytkownik widzi fazę analizy, gdy model ją sygnalizuje, oraz rozpoczęte czynności i ich wyniki. [Ultraplan 1.x](../ULTRAPLAN-MEMPHIS-1.16-2026-12-29.md) rozróżnia uruchomienie lokalne i wydanie.
 
-**Blood · prototyp pętli homeostatu nad strumieniem zdarzeń.** [Symulator](RDZEN.md) odtwarza ograniczony stan jednej sprawy z tekstu podanego przez właściciela. Na syntetycznym eksporcie 1.x Blood i Python odtworzyły zgodny widok sesji i korektę decyzji. **B0 pozostaje otwarte.** Do B1 brakuje m.in. natywnego pomiaru na maszynie z AVX2. Pełny silnik wymaga m.in. uwierzytelnienia, trwałego zapisu i porównania z 1.x. Polecenie demonstracyjne po kompilacji to `engine/blood/memphis recall < tools/blood-core/example.events`.
+**Blood · prototyp.** [Symulator](RDZEN.md) odtwarza historię homeostatu. Dla każdej badanej sprawy Blood i Python zwracają zgodny widok decyzji. PULSE ocenia dostarczone pomiary, bez połączenia z działającą usługą. **B0 pozostaje otwarte.** Do B1 brakuje m.in. natywnego pomiaru na maszynie z AVX2. Pełny silnik wymaga m.in. uwierzytelnienia, trwałego zapisu i porównania z 1.x. Polecenie demonstracyjne po kompilacji to `engine/blood/memphis recall < tools/blood-core/example.events`.
 
 **Podpowiedzi · eksperyment lokalny.** [Próba kosztu i wpływu na odpowiedź](KONTEKST.md) dotyczy dwóch wskazówek. Nie zmieniono konfiguracji działającej usługi ani eksportu telemetrii.
 

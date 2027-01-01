@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "started": 9000,
+  "now": 10000,
+  "history": "1 9980 sample 9979 ok 45\n",
+  "checks": [
+    { "name": "heartbeat", "measured": 9500, "status": "ok" },
+    { "name": "read", "measured": 9999, "status": "ok" },
+    { "name": "write", "measured": 9999, "status": "ok" },
+    { "name": "integrity", "measured": 9999, "status": "ok" },
+    { "name": "slo", "measured": 9800, "status": "ok" },
+    { "name": "scheduler", "measured": 9999, "status": "ok" },
+    { "name": "worker", "measured": 9999, "status": "ok" },
+    { "name": "backup", "measured": 8300, "status": "ok" },
+    { "name": "restore", "measured": 8500, "status": "ok" }
+  ]
+}

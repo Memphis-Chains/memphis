@@ -3,15 +3,19 @@ namespace memphis
 // B0 fixture adapter only. The caller verifies the 1.x hashes and archive
 // before handing over immutable JSONL. No access to files or model adapters.
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 pub struct FixtureData {
+    @std.Json(rename: "type") pub kind: str
     pub content: str
     pub tags: Vec<str>
 }
 
 @derive(std.Json)
+@std.Json(deny_unknown_fields: true)
 pub struct FixtureBlock {
     pub index: u64
     pub chain: str
+    pub timestamp: str
     pub prev_hash: str
     pub hash: str
     pub data: FixtureData

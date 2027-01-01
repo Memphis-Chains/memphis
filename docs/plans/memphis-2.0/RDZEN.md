@@ -105,4 +105,60 @@ bash skills/memphis-build-blood/scripts/build.sh core b0
 - `b0` przyjmuje do 8 MiB zweryfikowanego, niesygnowanego eksportu w układzie tej próby. `b0-denied` zwraca `null` przed odczytem także dla pustego lub błędnego wejścia. To symulacja decyzji zaufanego wywołującego. Wybór argumentu CLI nie zapewnia uwierzytelnienia.
 - Uszkodzoną treść, zmianę powiązania po rotacji oraz przerwę wykryły TS, Rust i Python. Blood odrzucił błędne powiązanie, przerwę i uciętą końcówkę bez częściowego wyniku. Weryfikacja skrótów nadal należy do 1.x. Powtórzenie pozycji w modelowym indeksie dało `rebuild`. Oryginał pozostał niezmieniony.
 
-**Kolejny krok.** Porównać bibliotekę Rust wykonującą te same decyzje z Blood, sprawdzić prawdziwy indeks SQLite i odmowę na granicach adapterów. [Warunki B0](ODBIOR.md) obejmują także próby kosztu zmian oraz natywną serię na AVX2. Zapis na profilach testowych pozostaje w B2. Agora, Matrix, Worker i reguły Memphis-ML czekają poza rdzeniem.
+## 7. P1 · dwie sprawy i PULSE
+
+**1.01.2027 · próba lokalna B0.** Wejście programu w [main.blood](../../../engine/blood/main.blood) obsługuje argumenty i strumienie. [Historia](../../../engine/blood/history.blood), [reguły](../../../engine/blood/state.blood), [zakres](../../../engine/blood/scope.blood), [projekcja](../../../engine/blood/projection.blood) i [PULSE](../../../engine/blood/pulse.blood) działają bez odczytu zegara, plików i sieci. Po kompilacji do ich uruchomienia wystarcza binarka i wejście. Pełny sprawdzian B0 wymaga także walidatorów 1.x oraz Pythona.
+
+```sh
+bash skills/memphis-build-blood/scripts/build.sh core read
+BLOOD_NO_VERDICT_CACHE=1 bash skills/memphis-build-blood/scripts/build.sh core b0
+engine/blood/memphis project A < tools/blood-core/example.p1
+engine/blood/memphis project B < tools/blood-core/example.p1
+engine/blood/memphis project-denied A < tools/blood-core/example.p1
+python3 -B tools/blood-core/recover_snapshot.py project A < tools/blood-core/example.p1
+engine/blood/memphis pulse < tools/blood-core/example.pulse
+```
+
+### Widok decyzji
+
+[Przykład P1](../../../tools/blood-core/example.p1) zawiera sześć syntetycznych bloków z tą samą datą. Dwie sprawy współdzielą nazwę pierwszej sesji. A ma też wiadomość z innej sesji. Każda decyzja ma lokalny numer w obrębie sprawy oraz indeks i skrót oryginalnego bloku `decisions`. Identyfikator sprawy i numer źródła należy przekazywać razem.
+
+| Wywołanie | Wynik |
+| --- | --- |
+| `project A` | Wiadomości 0 i 2, limit 30 zł ze źródła A/2 w bloku 2. Zastępuje 40 zł z A/1 w bloku 0. Powód „Zmniejszenie budżetu”. |
+| `project B` | Wiadomość 1, limit 70 zł ze źródła B/1 w bloku 1. Brak poprzednika. |
+| `project C` | `null`. Brak decyzji w tej sprawie. |
+| `project-denied A`, `B` lub `C` | Identyczne `null` z LF i pusty stderr. Proces pomija stdin. |
+
+**Format próby.** Pierwszy wiersz to `p1 J D`, gdzie J i D są oczekiwanymi liczebnościami dziennika i decyzji. Dalej UTF-8 JSONL z końcowym LF, do 8 MiB łącznie. Bloki obu łańcuchów można przeplatać. Każdy zachowuje własną numerację od zera i ciągłość `prev_hash`. W dzienniku wymagamy tagów `case:ID` i `session:ID`. Decyzja zawiera `limit poprzednik wartość` i cztery tagi w kolejności `case:ID`, `revision:N`, `initial` albo `supersedes:ID/N` oraz niepusty powód. Identyfikatory mają 1–64 znaki ASCII z zakresu `[A-Za-z0-9_-]`. Sprawa projektowa ma własną tożsamość. Łańcuch `cases` w 1.x zachowuje znaczenie [przypadków gramatycznych](../../../src/memory/case-types.ts).
+
+**Granica zaufania.** Ten wąski format używa pól `type`, `tags`, `content` objętych [skrótem danych 1.x](../../../src/core/chain-hash.ts). [Generator](../../../tools/blood-core/b0.mts) weryfikuje skróty w TS i Rust. Python liczy je niezależnie. Blood zakłada zweryfikowane wejście, kontroluje kształt, łącza, wersje i przynależność korekty. Zmiana treści z zachowaniem skrótu wymaga odrzucenia przed wywołaniem Blood. Nagłówek wykrywa utratę końca przy zachowanych licznikach. Nie uwierzytelnia danych. Błędne wejście właściciela daje kod 2 bez częściowego widoku, również przy błędzie w ostatnim bloku innej sprawy.
+
+Argument CLI symuluje grant testowy. Właściciel przekazuje cały zweryfikowany eksport, a Blood odczytuje także obce bloki w celu kontroli spójności. To stanowisko dla jednego właściciela. P2 ma wprowadzić zaufane wiązanie tożsamości i zakresu przed pobraniem prywatnych danych. B0 nadal nie obsługuje dowolnego profilu ani wszystkich form [decyzji 1.x](../../../src/core/decision-chain.ts).
+
+### PULSE jako wynik oceny
+
+W 1.x [watchdog](../../../src/infra/runtime/heartbeat-watchdog.ts) zapisuje heartbeat po zmianie stanu lub co dziesięć cykli. Start i [zmiana trybu](../../../src/infra/tui-host/commands.ts) mogą zapisać `healthy` bez nowego pomiaru. W próbie Blood źródłem jest [osobna, znormalizowana próbka](../../../tools/blood-core/example.pulse). Pole `history` zawiera historię v1 odtwarzaną tą samą funkcją co `replay`. Po starcie może być puste. `now` i `started` oraz czasy obserwacji podaje host w sekundach. Odpowiedź zawiera tylko wersję, czas oceny, stan i kody przyczyn. PULSE nie uruchamia efektów ani nie przyznaje uprawnień.
+
+| Obserwacja | Maksymalny wiek w tej próbie | Znaczenie |
+| --- | --- | --- |
+| `heartbeat` | 720 s | Żywy nadzór od bieżącego startu. Sam wpis o starcie lub zmianie trybu nie jest pomiarem. |
+| `read`, `write`, `integrity` | 120 s | Odczyt, zdolność do trwałego zapisu i spójność mają osobne dowody. |
+| `scheduler`, `worker` | 120 s | Gotowość wykonania z procesu usługi. Lokalny CLI bez instancji harmonogramu może pokazać `running=false`. |
+| `slo`, próbka rezerwy w historii | 3600 s | SLO od hosta i ostatnia przyjęta obserwacja homeostatu. Pokwitowanie unieważnia poprzedni pomiar. |
+| `backup`, `restore` | 24 h i 7 dni | Osobne dowody kopii i próby odtworzenia. Mogą pochodzić sprzed uruchomienia procesu. |
+
+W `checks` każdy pomiar ma `name`, `measured` i `status` równy `ok`, `warn`, `fail` lub `unknown`. Powtórzenie nazwy, nieznane pole albo nieobsługiwany status odrzuca ramkę. Do 1 MiB na wejście. Obowiązuje kolejność od najpoważniejszego stanu. Wszystkie wykryte problemy pozostają w `issues`.
+
+1. `unhealthy` przy świeżym `fail` dla heartbeat, odczytu, zapisu, spójności lub odtworzenia.
+2. `degraded` przy ostrzeżeniu, pozostałych awariach, presji zasobów, HALT, odciążeniu lub operacji oczekującej na rozstrzygnięcie.
+3. `unknown` przy brakujących, nieznanych, przyszłych lub nieświeżych dowodach albo bez nowej próbki po interwencji.
+4. `healthy` wyłącznie po przejściu wszystkich wymaganych kontroli. [Przykład](../../../tools/blood-core/example.pulse) daje `{"schema":1,"as_of":10000,"health":"healthy","issues":[]}`. Usunięcie obserwacji `restore` daje `unknown` i `restore:missing`. Jej świeże `fail` daje `unhealthy`.
+
+To profil testowy z obowiązkowym lokalnym Workerem. Czasy są parametrami eksperymentu. Integracja z aktywnym hostem, dobór polityki dla wyłączonych modułów oraz podłączenie TUI i GUI pozostają otwarte. Ten program nie zapisuje `PULSE.md` i nie zmienia decyzji watchdogów 1.x.
+
+### Wynik kontroli P1
+
+1.01.2027, i3-2120 bez AVX2, kompilatory Blood 0.0.28 i 0.0.30 przez QEMU TCG, kod generic x86-64 uruchomiony natywnie. Oba przebiegi z `BLOOD_NO_VERDICT_CACHE=1`. Na każdym 13 wykonanych i zaliczonych testów Blood, 0 uwag lint, 51 prefiksów, 17 błędnych historii i 10 000 zdarzeń. [Sprawdzian PULSE](../../../tools/blood-core/verify.py) objął m.in. każdą brakującą obserwację, granicę świeżości, odmowę przy duplikacie i brak potwierdzenia po interwencji.
+
+Skrót starego eksportu 10 000 bloków z punktu 6 pozostał zgodny i jest teraz sprawdzany podczas próby. Nowa rodzina P1 obejmuje trzy profile, siedem widoków porównanych dwukrotnie z niezależnym Pythonem, dziewięć odmów z kontrolą pozycji deskryptora i siedemnaście odrzuconych wejść. Wśród nich jest korekta B/2 wskazująca A/1 mimo prawidłowych skrótów bloków. Na 0.0.30 osobna kopia sześciu plików `history`, `state`, `scope`, `snapshot`, `projection` i `pulse` przeszła `blood check` jako `Package { name: "memphis", src: ".", caps: [] }` bez `main.blood`. To próba wydzielenia biblioteki. [Kontrola dozwolonych wywołań P2](B0-2027-01-01.md#trzy-mutacje-reguły) pozostaje do wykonania.

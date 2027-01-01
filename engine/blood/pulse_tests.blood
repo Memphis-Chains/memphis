@@ -1,0 +1,40 @@
+namespace memphis
+
+priv fn pulse_example(history: str) -> PulseInput {
+    let names: Vec<str> = ["heartbeat", "read", "write", "integrity", "slo", "scheduler", "worker", "backup", "restore"]
+    let checks = Vec.new<Reading>()
+    for i in 0..names.len() {
+        checks.push(Reading { name: names[i].clone(), measured: 200, status: "ok" })
+    }
+    PulseInput { schema: 1, started: 1, now: 210, history: history.clone(), checks: move checks }
+}
+
+test "boot, a decision, and an unknown measurement cannot substitute for resource evidence" {
+    assert pulse(pulse_example(""))?.health == "unknown"
+    assert pulse(pulse_example("1 120 limit 0 30"))?.health == "unknown"
+    assert pulse(pulse_example("1 120 sample 120 unknown 90"))?.health == "unknown"
+    assert pulse(pulse_example("1 120 sample 121 ok 90"))?.health == "unknown"
+    assert pulse(pulse_example("1 120 sample 120 ok 90"))?.health == "healthy"
+}
+
+test "a pending action, HALT and a receipt cannot stand in for recovery" {
+    let fault = "1 10 sample 10 fault 50"
+    let shed = "$fault\n2 11 applied 1"
+    let recovered = "$shed\n3 80 sample 80 ok 50\n4 90 sample 90 ok 60\n5 91 applied 4"
+    assert pulse(pulse_example(fault))?.health == "degraded"
+    assert pulse(pulse_example(shed))?.health == "degraded"
+    assert pulse(pulse_example(recovered))?.health == "unknown"
+    assert pulse(pulse_example("$recovered\n6 92 sample 92 ok 30"))?.health == "healthy"
+    assert pulse(pulse_example("1 2 sample 2 ok 80\n2 3 halt"))?.health == "degraded"
+    assert pulse(pulse_example("1 2 sample 2 ok 80\n2 3 halt\n3 4 resume"))?.health == "unknown"
+}
+
+test "fresh failure survives absent evidence and a duplicate measurement is invalid" {
+    let checks = Vec.new<Reading>()
+    checks.push(Reading { name: "write", measured: 200, status: "fail" })
+    let input = PulseInput { schema: 1, started: 1, now: 210, history: "", checks: move checks }
+    assert pulse(input)?.health == "unhealthy"
+    input.checks.push(Reading { name: "write", measured: 201, status: "ok" })
+    let bad = try pulse(input)
+    assert bad.ok().is_none()
+}
