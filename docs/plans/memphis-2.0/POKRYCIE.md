@@ -2,6 +2,8 @@
 
 [Plan](README.md) · [Wspólna logika](LOGIKA.md) · [Odbiór](ODBIOR.md)
 
+**Weryfikacja 1.01.2027.** Katalogi do `9e3a8947` zachowują tę samą zawartość co w `3ff7592c`. [Moduły Blood](MAKSIMUM-BLOOD.md) odpowiadają próbom R01–R16. Uruchomienie `python3 tools/blood-core/verify_plan.py` z katalogu repozytorium porównuje spis poniżej z oboma katalogami i wykazem skutków Tier 0. [Fork i pomiary wydania 0.0.30](B0-2027-01-01.md) uzupełniają źródła z 31.12.
+
 To mapa architektury do przeglądu. Obejmuje odpowiedzialności projektów, biblioteki bezpośrednie i katalogi produktów. Pełny wykaz wersji bibliotek pośrednich, licencji i bibliotek dostarczonych w paczce powstanie dla konkretnego kandydata wydania.
 
 ## 1. Co łączymy

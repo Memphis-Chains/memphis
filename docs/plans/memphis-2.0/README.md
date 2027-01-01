@@ -1,6 +1,8 @@
 # Memphis 2.0 · memphis-v5
 
-**Plan do weryfikacji przez operatora · projekt 0.4 po pierwszej próbie profilu B0 · 31 grudnia 2026**
+**[Ultraplan 0.5 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
+
+**Następna zmiana P1** ma zastąpić założenie o jednej testowej sesji odczytem dwóch niezależnych spraw. Najpierw czysta biblioteka decyzji, uprawnień i pamięci w Blood, potem lokalny host i wymienne aplikacje klienckie. [Publiczny fork języka](https://github.com/Memphis-Chains/blood) pozwala przypinać i sprawdzać źródła. Kod silnika zostaje w [engine/blood](../../../engine/blood).
 
 **Nazwa publiczna** — memphis-v5. **Wersja techniczna** — Memphis 2.0. Numer pakietu, nazwy repozytoriów i instalacja 1.x pozostają bez zmian. Ten dokument przedstawia propozycję do oceny. Nie przyznaje uprawnień do migracji, publikacji, transakcji ani zmiany profilu.
 
@@ -8,7 +10,9 @@
 
 **Hipoteza architektoniczna.** Na każdym komputerze działa jeden silnik Blood na profil. Kieruje sprawami, pamięcią, uprawnieniami i zadaniami. TypeScript, Rust, Python i C dostarczają wymienne połączenia z otoczeniem. Własny Worker Memphisa obsługuje pracę asystenta. Agora prowadzi księgę firmy i ma swojego Workera. Matrix łączy niezależne węzły. Autor może udostępnić wiedzę przez Watrę, a użytkownik zastosować do niej prywatną regułę Memphis-ML.
 
-## Co działa 31.12.2026
+## Stan na 1.01.2027
+
+**Nowe pomiary B0.** [Blood 0.0.28 i 0.0.30](B0-2027-01-01.md) przeszły ten sam sprawdzian 10 000 bloków. Kompilator 0.0.30 odrzucił odczyty przez usługi zegara i systemu plików. Przepuścił licznik czasu mimo pustego zestawu uprawnień. Silnik `bsqlite` przeszedł 6 z 8 kontroli. Zapytanie z `snippet()` zostało odrzucone. W projekcie zachowujemy oryginalny SQLite za adapterem. Próby nie zmieniły usługi ani lokalnej wersji kompilatora.
 
 **1.x · uruchomienie lokalne.** Po restarcie usługi 1.15.0 działają harmonogram i trzy [kontrole](../../runbooks/SKILL-MONITORS.md). W TUI i Desktop użytkownik widzi fazę analizy, gdy model ją sygnalizuje, oraz rozpoczęte czynności i ich wyniki. [Ultraplan 1.x](../ULTRAPLAN-MEMPHIS-1.16-2026-12-29.md) rozróżnia uruchomienie lokalne i wydanie.
 
@@ -18,6 +22,8 @@
 
 | Część | Co sprawdzić |
 | --- | --- |
+| [Maksimum Blood](MAKSIMUM-BLOOD.md) | Granice biblioteki i hosta, mapa modułów R01–R16, kolejność zmian P1–P5 i zasady utrzymania forka |
+| [Pomiary B0 z 1.01](B0-2027-01-01.md) | Źródła, artefakty, trzy mutacje reguły i odtwarzalny test FTS5 oraz WAL |
 | [Prototyp homeostatu](RDZEN.md) | Model Mazura, telemetria, zakres symulacji i odtwarzanie bez Blood |
 | [Wspólna logika](LOGIKA.md) | Kto podejmuje decyzję, kto zapisuje wynik i jak wracamy po awarii |
 | [Plan odbioru](ODBIOR.md) | Kolejność prac, testy, progi, dowody i warunki wycofania |
