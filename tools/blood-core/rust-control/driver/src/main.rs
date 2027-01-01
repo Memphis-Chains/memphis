@@ -116,6 +116,13 @@ fn run() -> io::Result<u8> {
         write_line(io::stdout().lock(), &view)?;
         return Ok(0);
     }
+    if op == "p5" {
+        let Ok(result) = memphis_control::replay_policy(&data) else {
+            return Ok(2);
+        };
+        write_line(io::stdout().lock(), &result)?;
+        return Ok(0);
+    }
     let Ok(result) = replay(&data) else {
         return Ok(2);
     };

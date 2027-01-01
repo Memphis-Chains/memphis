@@ -142,7 +142,13 @@ impl Transition {
         });
     }
 
-    fn sample(&mut self, stamp: u64, quality: Quality, reserve: u64) -> &'static str {
+    fn sample(
+        &mut self,
+        stamp: u64,
+        quality: Quality,
+        reserve: u64,
+        recovery: u64,
+    ) -> &'static str {
         let s = &mut self.after;
         if s.halted {
             return "halted";
@@ -174,7 +180,7 @@ impl Transition {
                 }
             }
             (_, false, false) => "steady",
-            (_, false, true) if reserve < RECOVER => "reserve_low",
+            (_, false, true) if reserve < recovery => "reserve_low",
             (_, false, true) if previous_good == 0 || s.now - previous_good > WINDOW => {
                 s.first_good = stamp;
                 "confirm_recovery"
@@ -192,6 +198,13 @@ impl Transition {
 }
 
 pub fn decide(s: &State, event: Event) -> Result<Transition, Invalid> {
+    decide_at(s, event, RECOVER)
+}
+
+pub fn decide_at(s: &State, event: Event, recovery: u64) -> Result<Transition, Invalid> {
+    if recovery <= LOW || recovery > 100 {
+        return Err(Invalid);
+    }
     if s.seq.checked_add(1) != Some(event.seq) || event.now < s.now.max(1) {
         return Err(Invalid);
     }
@@ -239,7 +252,7 @@ pub fn decide(s: &State, event: Event) -> Result<Transition, Invalid> {
             stamp,
             quality,
             reserve,
-        } => change.sample(stamp, quality, reserve),
+        } => change.sample(stamp, quality, reserve, recovery),
         _ => return Err(Invalid),
     };
     Ok(change)
@@ -284,7 +297,37 @@ pub fn replay(history: &[u8]) -> Result<Comparison, Invalid> {
     Ok(fold(history)?.0)
 }
 
+#[derive(Debug, Serialize)]
+pub struct PolicyReplay {
+    schema: u8,
+    pub recovery: u64,
+    pub frame: Comparison,
+}
+
+pub fn replay_policy(history: &[u8]) -> Result<PolicyReplay, Invalid> {
+    if history.len() > MAX_BYTES {
+        return Err(Invalid);
+    }
+    let text = core::str::from_utf8(history).map_err(|_| Invalid)?;
+    let (header, events) = text.split_once('\n').ok_or(Invalid)?;
+    if events.is_empty() || header.len() > 128 {
+        return Err(Invalid);
+    }
+    let header = header.strip_suffix('\r').unwrap_or(header);
+    let recovery = number(header.strip_prefix("policy 2 ").ok_or(Invalid)?)?;
+    let (frame, _) = fold_at(events.as_bytes(), recovery)?;
+    Ok(PolicyReplay {
+        schema: 2,
+        recovery,
+        frame,
+    })
+}
+
 fn fold(history: &[u8]) -> Result<(Comparison, Option<Input>), Invalid> {
+    fold_at(history, RECOVER)
+}
+
+fn fold_at(history: &[u8], recovery: u64) -> Result<(Comparison, Option<Input>), Invalid> {
     if history.len() > MAX_BYTES || !history.is_ascii() {
         return Err(Invalid);
     }
@@ -295,7 +338,7 @@ fn fold(history: &[u8]) -> Result<(Comparison, Option<Input>), Invalid> {
     let mut observation = None;
     for raw in text.split_terminator('\n') {
         let event = parse_event(raw.strip_suffix('\r').unwrap_or(raw))?;
-        let change = decide(&state, event)?;
+        let change = decide_at(&state, event, recovery)?;
         match event.input {
             Input::Halt(false) => observation = None,
             Input::Sample { .. } if change.after.sample_floor > state.sample_floor => {

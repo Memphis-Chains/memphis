@@ -4,6 +4,10 @@ on:
     paths:
       - 'engine/blood/**'
       - 'tools/blood-core/**'
+      - 'scripts/writer_lease.py'
+      - 'docs/generated/tool-manifest.v1.json'
+      - 'docs/generated/desktop-catalog.v1.json'
+      - 'docs/plans/memphis-2.0/POKRYCIE.md'
       - 'crates/memphis-core/**'
       - 'src/infra/storage/sqlite/client.ts'
       - 'src/infra/storage/sqlite/repositories/memory-search-repository.ts'
@@ -16,7 +20,9 @@ permissions:
 jobs:
   blood-core:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
+    outputs:
+      digest: ${{ steps.state.outputs.digest }}
     env:
       BLOOD_TOOLCHAIN: local
       BLOOD_CPU: generic
@@ -47,7 +53,52 @@ jobs:
           rustc --version
           cargo fmt --manifest-path tools/blood-core/rust-control/Cargo.toml --all --check
           python3 -Bu tools/blood-core/p3.py engine/blood/memphis --mutations
+          python3 -B tools/blood-core/test_p5_cost.py
       - name: Read a synthetic WAL snapshot and verify signed journal references
         run: |
           cargo fmt --manifest-path tools/blood-core/signature-probe/Cargo.toml --check
           python3 -Bu tools/blood-core/p4.py engine/blood/memphis
+      - name: Append, interrupt and recover 10000 signed S1 blocks in an isolated profile
+        run: |
+          cargo build --release --locked --manifest-path tools/blood-core/signature-probe/Cargo.toml --bin s1 --target-dir "$RUNNER_TEMP/probe"
+          python3 -Bu tools/blood-core/s1.py engine/blood/memphis --probe "$RUNNER_TEMP/probe/release/s1" --recovery
+      - name: Verify S2 checkpoints, rollback refusal and recovery across three signed batches
+        run: python3 -Bu tools/blood-core/s2.py test --probe "$RUNNER_TEMP/probe/release/s1"
+      - name: Compute the Blood state digest for independent recovery
+        id: state
+        run: |
+          cargo build --locked --manifest-path tools/blood-core/signature-probe/Cargo.toml --target-dir "$RUNNER_TEMP/probe"
+          python3 -B tools/blood-core/p5_exit.py --blood engine/blood/memphis \
+            --probe "$RUNNER_TEMP/probe/debug/signature-probe" --output "$RUNNER_TEMP/digest"
+          echo "digest=$(cat "$RUNNER_TEMP/digest")" >> "$GITHUB_OUTPUT"
+      - name: Measure native compiler time and record runner eligibility
+        run: |
+          export BLOOD_CC="$(command -v clang-21 || command -v clang)"
+          python3 -Bu tools/blood-core/p5_bench.py --mode native --out "$RUNNER_TEMP/p5-native.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: p5-native
+          path: ${{ runner.temp }}/p5-native.json
+          if-no-files-found: error
+
+  recovery-without-blood:
+    needs: blood-core
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            crates/memphis-core
+            src/infra/storage/sqlite
+            tools/blood-core
+      - name: Recover on fresh Linux without installing Blood
+        env:
+          EXPECTED: ${{ needs.blood-core.outputs.digest }}
+        run: |
+          test ! -e engine/blood
+          test ! -e "$HOME/.blood"
+          test -n "$EXPECTED"
+          cargo build --locked --manifest-path tools/blood-core/signature-probe/Cargo.toml --target-dir "$RUNNER_TEMP/probe"
+          python3 -B tools/blood-core/p5_exit.py --expect "$EXPECTED" --probe "$RUNNER_TEMP/probe/debug/signature-probe"

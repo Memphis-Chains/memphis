@@ -24,7 +24,7 @@ esac
 }
 files=("$dir/package.blood" "$dir/main.blood")
 if [[ $target == core ]]; then
-  files+=("$dir/workspace.blood" "$dir/p2.blood" "$dir"/core/{package,state,history,snapshot,scope,projection,pulse,admission,search}.blood)
+  files+=("$dir/workspace.blood" "$dir/p2.blood" "$dir/s1.blood" "$dir/s2.blood" "$dir"/core/{package,state,history,snapshot,scope,projection,pulse,admission,search,journal,series}.blood)
 fi
 if [[ $target == gtk ]]; then files+=("$dir/build-linux.sh" "$dir/window.blood"); fi
 for file in "${files[@]}"; do
@@ -81,6 +81,9 @@ fi
 if [[ $mode == b0 ]]; then
   python3 -B tools/blood-core/check_effects.py --mutations
   python3 -Bu tools/blood-core/p3.py "$out" --mutations
+  python3 -B tools/blood-core/test_p5_cost.py
   python3 -Bu tools/blood-core/p4.py "$out" --reference
+  python3 -Bu tools/blood-core/s1.py "$out" --reference --recovery
+  python3 -Bu tools/blood-core/s2.py test --binary "$out" --reference
   node scripts/protect-test-env.mjs ./node_modules/.bin/tsx tools/blood-core/b0.mts
 fi

@@ -6,6 +6,7 @@
     "tools/blood-core/research-context.mts",
     "tools/blood-core/b0.mts",
     "tools/blood-core/p4-reference.mts",
+    "tools/blood-core/s1-reference.mts",
     "tools/training/check-preflight-runtime.ts",
     "scripts/quarterly-exit-test-q2.mjs",
     "scripts/quarterly-mv2-fixture.mjs",

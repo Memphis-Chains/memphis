@@ -1,0 +1,49 @@
+namespace memphis.core
+
+test "recovery requires the pinned end and an exact byte prefix" {
+    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let tip = JournalTip { count: 10000, signer: h.clone(), hash: h.clone() }
+    let data = std.bytes.Bytes.new()
+    data.push_str("łx")
+    let other = std.bytes.Bytes.new()
+    other.push_str("łyxx")
+    let all = data.view_of()
+    assert recovery_offset(tip, tip, all, all[0..0], 3)? == 0
+    assert recovery_offset(tip, tip, all, all[0..1], 3)? == 1
+    assert recovery_offset(tip, tip, all, all, 3)? == 3
+    assert (try recovery_offset(tip, tip, all, other.view_of()[0..3], 3)).ok().is_none()
+    assert (try recovery_offset(tip, tip, all, other.view_of()[0..4], 3)).ok().is_none()
+    assert (try recovery_offset(tip, tip, all, all, 4)).ok().is_none()
+    assert (try recovery_offset(tip, journal_start(), all, all, 3)).ok().is_none()
+}
+
+test "S1 binds the first row to the draft and rejects replay" {
+    let first = journal_start()
+    let draft = journal_draft(first)?
+    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let block = SignedEntry {
+        index: 0, chain: draft.chain.clone(), timestamp: draft.timestamp.clone(),
+        prev_hash: first.hash.clone(), data: draft.data.clone(),
+        hash: h.clone(), signer: h.clone(), signature: "$h$h",
+    }
+    let row = std.json.encode(block)
+    let next = journal_next(first, row)?
+    assert next.count == 1 && next.hash == h
+    assert (try journal_next(next, row)).ok().is_none()
+    assert !journal_complete(next, next)
+    block.data.content = "wrong"
+    assert (try journal_next(first, std.json.encode(block))).ok().is_none()
+}
+
+test "S1 requires the external checkpoint and a complete journal" {
+    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let tip = JournalTip { count: 10000, signer: h.clone(), hash: h.clone() }
+    assert journal_complete(tip, tip)
+    assert (try journal_draft(tip)).ok().is_none()
+    let other = tip.clone()
+    other.hash = journal_start().hash.clone()
+    assert !journal_complete(tip, other)
+    other = tip.clone()
+    other.signer = journal_start().hash.clone()
+    assert !journal_complete(tip, other)
+}

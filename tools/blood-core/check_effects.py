@@ -8,7 +8,10 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2] / "engine" / "blood"
 CORE = "blood$memphis.core_memphis.core."
 ENTRIES = {"step", "decide", "apply", "compare", "replay", "recall", "project", "snapshot",
-           "pulse", "authorize", "limit_reply", "authorize_search", "search_reply"}
+           "pulse", "authorize", "limit_reply", "authorize_search", "search_reply",
+           "decide_at", "replay_policy", "journal_draft", "journal_next", "journal_complete",
+           "recovery_offset", "series_draft", "series_next", "series_limit", "series_check",
+           "series_offset"}
 
 # Reviewed standard-library entry points reachable directly from memphis.core.
 # Follow their implementations too, up to the trusted compiler runtime below.

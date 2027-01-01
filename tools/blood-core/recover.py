@@ -1,4 +1,4 @@
-"""Read a v1 event history from stdin without Blood or Memphis. No effects."""
+"""Recover a v1 history or v2 policy and history without Blood. No effects."""
 import json
 import re
 import sys
@@ -12,13 +12,25 @@ def number(token):
     return int(token)
 
 
-def recover(data):
-    if not data or len(data) > MAX_BYTES:
+def recover(data, version=1):
+    return fold(data, version)[0]
+
+
+def fold(data, version=1):
+    if not data or len(data) > MAX_BYTES or version not in (1, 2):
         raise ValueError
     limit = dict(value=0, source=0, supersedes=0)
     halted = limited = False
     pending = floor = result = first = now = 0
+    observation = None
     lines = data.decode("ascii").removesuffix("\n").split("\n")
+    threshold = 20
+    if version == 2:
+        header = lines.pop(0).removesuffix("\r")
+        kind, schema, value = header.split(" ")
+        threshold = number(value)
+        if not lines or (kind, schema) != ("policy", "2") or not 11 <= threshold <= 100:
+            raise ValueError
     for seq, line in enumerate(lines, 1):
         line = line.removesuffix("\r")  # Blood str.lines strips a trailing CR.
         if len(line) > 128:
@@ -37,6 +49,7 @@ def recover(data):
             halted = op == "halt"
             if not halted:
                 floor = now
+                observation = None
         elif op in ("applied", "refused") and pending and args == [str(pending)]:
             if op == "applied":
                 limited = not limited
@@ -54,11 +67,12 @@ def recover(data):
             if ts <= floor:
                 continue
             floor = ts
+            observation = ts, status, reserve
             if status == "unknown":
                 first = 0
                 continue
             overload = status == "fault" or reserve <= 10
-            if limited and not overload and reserve >= 20:
+            if limited and not overload and reserve >= threshold:
                 if not first or now - first > 3600:
                     first = ts
                 elif now - result >= 60:
@@ -69,13 +83,18 @@ def recover(data):
                     pending = seq
         else:
             raise ValueError
-    return dict(seq=len(lines), now=now, halted=halted, limited=limited,
-                pending=pending, sample_floor=floor, last_result=result,
-                first_good=first, limit=limit)
+    state = dict(seq=len(lines), now=now, halted=halted, limited=limited,
+                 pending=pending, sample_floor=floor, last_result=result,
+                 first_good=first, limit=limit)
+    result = state if version == 1 else dict(schema=2, recovery=threshold, state=state)
+    return result, observation
 
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(recover(sys.stdin.buffer.read(MAX_BYTES + 1))))
+        if sys.argv[1:] not in ([], ["--v2"]):
+            raise ValueError
+        version = 2 if sys.argv[1:] == ["--v2"] else 1
+        print(json.dumps(recover(sys.stdin.buffer.read(MAX_BYTES + 1), version)))
     except ValueError:
         sys.exit(2)

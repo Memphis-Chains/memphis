@@ -18,9 +18,23 @@ Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacj
 
 W `core b0` P4 sprawdza syntetyczną kopię SQLite z WAL, FTS5 i podpisami 1.x. Wymaga Pythona 3.11+ z FTS5 i zależności Cargo z `tools/blood-core/signature-probe/Cargo.lock`. Sam test wykonasz przez `python3 -Bu tools/blood-core/p4.py engine/blood/memphis`. Lokalnie dodaj `--reference` dla porównania z migracjami, wyszukiwaniem TypeScript i NAPI w trybie ścisłym. Ścieżka `--profile-copy` jest oddzielną próbą na zlecenie operatora, poza budową, audytem forka i CI. Do bsqlite przekazuj wyłącznie jednorazowe dane syntetyczne.
 
+W P5 skrypt P3 porównuje także próg powrotu w obu bibliotekach. Polecenie `engine/blood/memphis p5 < tools/blood-core/example.p5` odtwarza historię z progiem 35%. Porównaj stan z `python3 -B tools/blood-core/recover.py --v2 < tools/blood-core/example.p5`. Testy księgowania nie dostarczają rozliczeń modelu. Pełny pomiar 5+5 powtórz osobno według `docs/plans/memphis-2.0/P5.md` z przypiętym Blood 0.0.30. Zapisz model CPU, widoczne rdzenie, pamięć, wersję Clang i sumy źródeł. Przed oceną serii z GitHub sprawdź sprzęt i zgodność projektu.
+
 Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilator pod QEMU TCG i emituje kod generic x86-64. Przy SIGILL sprawdź `command -v blood` i obsługę AVX2. Przy braku nagłówków sprawdź SDK z `build-linux.sh` oraz `BLOOD_CC`. Nie zastępuj shimu bezpośrednim wywołaniem pliku wymagającego x86-64-v3.
 
 Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnieniem pamięci podręcznej. Oddziel wynik kompilacji od testu okna, dostępu do danych i wdrożenia. Kompilacja nie instaluje aplikacji, nie uruchamia skanera na profilu i nie restartuje usługi.
+
+### Próba zapisu S1
+
+`core b0` sprawdza też zapis 10 000 syntetycznych bloków i ponowną weryfikację w osobnym procesie. Po zbudowaniu rdzenia możesz powtórzyć samo `python3 -Bu tools/blood-core/s1.py engine/blood/memphis --reference`. Wymagany Linux, Python 3.11+, Cargo i lokalne NAPI dla porównania 1.x. Nadzorca tworzy prywatny katalog w `target/blood`, znacznik i pliki blokady. Uruchom próbę przez ten skrypt. Polecenia `s1-append` i `s1-verify` mają działać wyłącznie w katalogu nadzorcy, nigdy w profilu użytkownika. Jedynym dowodem powodzenia jest zgodność obu procesów z oddzielnym punktem kontrolnym. Zgłoś odmowy, zachowanie po niepełnym zapisie i wersję kompilatora. W [protokole S1](../../docs/plans/memphis-2.0/S1-JOURNAL.md) oddzielono czas całej partii od trwałości pojedynczej operacji.
+
+Opcja `--recovery` dodaje do próby S1 zatrzymanie procesów, niepełny zapis i odczyt trwałego punktu kontrolnego. Jest włączona w `core b0`. Tryb lokalny `python3 -B tools/blood-core/s1_recovery.py boot` odczytuje wyłącznie wcześniej przygotowaną demonstrację w `target/blood/s1-demo`. Oddzielne `prepare` jest jednorazowe i tworzy nową podpisaną partię. Przy wyniku `reconcile` zachowaj pliki. Nigdy nie zastępuj nieznanego stanu nową partią. Żaden wynik testu nie potwierdza bieżącego zdrowia usługi.
+
+### Kolejne partie S2
+
+`core b0` wykonuje [próbę S2](../../docs/plans/memphis-2.0/S2-SERIES.md) na nowym profilu. Po budowie powtórz ją przez `python3 -Bu tools/blood-core/s2.py test --reference`. Trzy partie mają wspólne indeksy i połączenia skrótami. Blood sam wczytuje punkty kontrolne i potwierdzenia spoza profilu. Program Rust weryfikuje całą historię i podpisuje nowe wpisy wyłącznie w trybie przygotowania.
+
+Zachowaną demonstrację sprawdzisz przez `python3 -B tools/blood-core/s2.py boot`. Polecenie może dokończyć wcześniej przygotowany zapis. Używa wyłącznie `target/blood/s2-demo`. Zainicjuj nową demonstrację przez `init` tylko raz. Przy `reconcile` zachowaj profil oraz katalog `witness`. Nie twórz ponownie brakującej historii. Przywrócenie obu katalogów do wspólnej starszej wersji pozostaje poza ochroną S2.
 
 ## Opieka nad forkiem Blood
 

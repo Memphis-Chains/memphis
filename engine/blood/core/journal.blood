@@ -1,0 +1,99 @@
+namespace memphis.core
+
+// S1 exercises a single fixed journal. The test host provides the signature
+// service and the trusted checkpoint, never a secret or a user-selected path.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct JournalTip {
+    pub count: u64
+    pub signer: str
+    pub hash: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct SignedEntry {
+    pub index: u64
+    pub timestamp: str
+    pub chain: str
+    pub data: FixtureData
+    pub prev_hash: str
+    pub hash: str
+    pub signer: str
+    pub signature: str
+}
+
+pub fn journal_start() -> JournalTip {
+    JournalTip {
+        count: 0, signer: "",
+        hash: "0000000000000000000000000000000000000000000000000000000000000000",
+    }
+}
+
+priv fn lower_hex(value: str, width: u64) -> bool {
+    if value.len() != width { return false }
+    for i in 0..width {
+        let c = value.byte(i)
+        if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { return false }
+    }
+    true
+}
+
+pub fn journal_draft(tip: JournalTip) -> FixtureBlock fails { Invalid } {
+    if tip.count >= 10000 { fail Invalid {} }
+    series_draft(tip)?
+}
+
+pub fn series_draft(tip: JournalTip) -> FixtureBlock fails { Invalid } {
+    let n = tip.count
+    if n >= 30000 { fail Invalid {} }
+    FixtureBlock {
+        index: n, chain: "journal", timestamp: "2027-01-01T00:00:00Z",
+        prev_hash: tip.hash.clone(), hash: "",
+        data: FixtureData {
+            kind: "journal", content: "Próba $n · Zażółć gęślą jaźń. \"S1\"",
+            tags: ["s1", "entry:$n"],
+        },
+    }
+}
+
+// This transition checks shape, order and the exact proposed payload.
+// Cryptographic validation by the trusted 1.x adapter is also required.
+pub fn journal_next(tip: JournalTip, row: str) -> JournalTip fails { Invalid } {
+    if tip.count >= 10000 { fail Invalid {} }
+    series_next(tip, row, false)?
+}
+
+// Only the first block of a separately admitted S2 batch may change signer.
+pub fn series_next(tip: JournalTip, row: str, boundary: bool) -> JournalTip fails { Invalid } {
+    if row.len() > 1024 { fail Invalid {} }
+    let decoded = try std.json.decode<SignedEntry>(row)
+    let block = decoded.ok() ?? fail Invalid {}
+    let draft = series_draft(tip)?
+    if block.index != draft.index || block.chain != draft.chain ||
+        block.prev_hash != draft.prev_hash || block.timestamp != draft.timestamp ||
+        block.data.kind != draft.data.kind || block.data.content != draft.data.content ||
+        block.data.tags.len() != 2 || block.data.tags[0] != draft.data.tags[0] ||
+        block.data.tags[1] != draft.data.tags[1] ||
+        !lower_hex(block.hash, 64) || !lower_hex(block.signer, 64) || !lower_hex(block.signature, 128) ||
+        (tip.count != 0 && !boundary && tip.signer != block.signer) { fail Invalid {} }
+    JournalTip { count: tip.count + 1, signer: block.signer.clone(), hash: block.hash.clone() }
+}
+
+pub fn journal_complete(tip: JournalTip, expected: JournalTip) -> bool {
+    tip.count == 10000 && expected.count == tip.count &&
+        lower_hex(tip.hash, 64) && lower_hex(tip.signer, 64) &&
+        tip.signer == expected.signer && tip.hash == expected.hash
+}
+
+// The signed batch was checked before we got here. A torn UTF-8 code point
+// is a valid prefix, so compare bytes without decoding the partial row.
+pub fn recovery_offset(verified: JournalTip, expected: JournalTip, batch: [u8], existing: [u8],
+                       length: u64) -> u64 fails { Invalid } {
+    if !journal_complete(verified, expected) || length == 0 || length > 10240000 ||
+        batch.len() != length || existing.len() > length { fail Invalid {} }
+    for i in 0..existing.len() {
+        if existing[i] != batch[i] { fail Invalid {} }
+    }
+    existing.len()
+}

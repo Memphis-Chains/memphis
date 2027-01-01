@@ -1,0 +1,12 @@
+policy 2 35
+1 1 limit 0 40
+2 2 limit 1 30
+3 3 sample 3 fault 90
+4 4 applied 3
+5 70 sample 70 ok 34
+6 71 sample 71 ok 35
+7 72 sample 72 ok 41
+8 73 halt
+9 74 applied 7
+10 75 resume
+11 76 sample 76 ok 40
