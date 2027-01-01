@@ -9,12 +9,14 @@ Pracuj w katalogu głównym właściwego checkoutu Memphis. Za każdym razem zac
 
 | Cel | Pakiet | Co sprawdzić |
 | --- | --- | --- |
-| `core` | `engine/blood` | Czyste reguły w `state.blood`, wejście i błędy w `main.blood`, próbka B0 w `snapshot.blood`. |
+| `core` | `engine/blood` | Pakiet `core/` bez urządzeń, wejście w `main.blood`, host testowy Linuksa w `p2.blood`. |
 | `gtk` | `apps/memphis-blood` | GTK 3, Clang i symbole `desk_*`. Skrypt pakietu przekazuje ścieżki SDK do kompilatora przez wrapper. |
 | `chains` | `tools/blood-chains` | Skaner sprawdza strukturę. Do walidacji skrótów używaj weryfikatora 1.x. |
 | `film` lub `osobie` | `tools/blood-film` lub `tools/blood-film-osobie/blood` | Sama kompilacja programu bez renderowania. Pakiet `osobie` nie ma jeszcze testów. Raportuj ten brak osobno. |
 
-Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacją, sprawdza HALT, wykonuje check, lint, test i build oraz wypisuje ścieżkę wyniku. Dla rdzenia porównuje też historie z Pythonem. `core b0` dodatkowo sprawdza profil syntetyczny. Potrzebuje gotowego `crates/memphis-napi/index.node`, tsx i lokalnego środowiska do testów. Przy błędzie przerwij ten przebieg i diagnozuj pierwsze nieudane polecenie. Poprzedni plik wykonywalny może wciąż istnieć.
+Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacją, sprawdza HALT, wykonuje check, lint, test i build oraz wypisuje ścieżkę wyniku. Dla rdzenia porównuje też historie z Pythonem. `core b0` dodatkowo sprawdza na Linuksie profil syntetyczny, odmowy P2 przed połączeniem z magazynem oraz graf wywołań z czterema mutacjami w katalogu tymczasowym. P3 porównuje osobną bibliotekę Rust z Blood, testuje PULSE i mierzy wykrycie trzech celowych błędów w obu językach. Pełny przebieg potrzebuje Cargo, pakietów z blokady `tools/blood-core/rust-control/Cargo.lock`, gotowego `crates/memphis-napi/index.node`, tsx i lokalnego środowiska do testów. Samą próbę P3 wykonasz przez `python3 -Bu tools/blood-core/p3.py engine/blood/memphis --mutations` z opcją `--offline`, gdy Cargo ma już zależności. Przy błędzie przerwij ten przebieg i diagnozuj pierwsze nieudane polecenie. Poprzedni plik wykonywalny może wciąż istnieć.
+
+W `core b0` P4 sprawdza syntetyczną kopię SQLite z WAL, FTS5 i podpisami 1.x. Wymaga Pythona 3.11+ z FTS5 i zależności Cargo z `tools/blood-core/signature-probe/Cargo.lock`. Sam test wykonasz przez `python3 -Bu tools/blood-core/p4.py engine/blood/memphis`. Lokalnie dodaj `--reference` dla porównania z migracjami, wyszukiwaniem TypeScript i NAPI w trybie ścisłym. Ścieżka `--profile-copy` jest oddzielną próbą na zlecenie operatora, poza budową, audytem forka i CI. Do bsqlite przekazuj wyłącznie jednorazowe dane syntetyczne.
 
 Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilator pod QEMU TCG i emituje kod generic x86-64. Przy SIGILL sprawdź `command -v blood` i obsługę AVX2. Przy braku nagłówków sprawdź SDK z `build-linux.sh` oraz `BLOOD_CC`. Nie zastępuj shimu bezpośrednim wywołaniem pliku wymagającego x86-64-v3.
 

@@ -1,0 +1,91 @@
+namespace memphis
+
+// One-shot Linux test host. The supervisor owns stdin and the socket directory.
+// Neither the request nor any command-line option can select a grant or store.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Control {
+    pub grant: memphis.core.Grant
+    pub policy: memphis.core.Policy
+    pub store_path: str
+    pub store_uid: u32
+    pub store_pid: i32
+}
+
+// One UTF-8 document terminated by EOF. Read one extra byte to detect truncation.
+priv fn document(fd: std.os.Fd) -> str needs { std.sys.Net } fails { std.sys.IoError, std.Malformed } {
+    let buf = std.bytes.Bytes.with_capacity(4097)
+    while buf.len() <= 4096 {
+        let left = 4097 - buf.len()
+        if std.sys.Net.recv_upto(fd, mut buf, left)? == 0 { return buf.to_str()? }
+    }
+    ""
+}
+
+priv fn reply(fd: std.os.Fd, text: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    let buf = std.bytes.Bytes.new()
+    buf.push_str("$text\n")
+    std.sys.Net.send(fd, buf.view_of())?
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct SearchControl {
+    pub binding: Control
+    pub rights: memphis.core.SearchRights
+}
+
+priv fn lookup(c: Control, query: str, now: i64) -> Option<str>
+    needs { std.sys.Unix, std.sys.Net, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed } {
+    let store = std.sys.Unix.connect(c.store_path)?
+    defer { std.sys.Net.close(move store) ?? () }
+    let backend = std.sys.Unix.peer(store)?
+    if c.store_pid <= 0 || backend.uid() != c.store_uid || backend.pid() != .Some(c.store_pid) { return .None }
+    let start = std.sys.Clock.wall().ns / 1000000000
+    if start < now || start >= c.grant.expires { return .None }
+    reply(store, query)?
+    let row = document(store)?
+    let end = std.sys.Clock.wall().ns / 1000000000
+    if end < start || end >= c.grant.expires { return .None }
+    .Some(row)
+}
+
+priv fn read_once(client: std.os.Fd, search: bool) -> Option<str>
+    needs { std.sys.Unix, std.sys.Net, std.sys.Stdio, std.sys.Clock }
+    fails { std.sys.IoError, std.Malformed } {
+    let peer = std.sys.Unix.peer(client)?
+    let request = document(client)?
+    let input = std.sys.Stdio.read_all_bytes(4097)?
+    if input.len() > 4096 { return .None }
+    let raw = input.to_str()?
+    let now = std.sys.Clock.wall().ns / 1000000000
+    let pid = peer.pid() ?? 0
+    if search {
+        let parsed = try std.json.decode<memphis.core.Search>(request)
+        let .Some(q) = parsed.ok() else { return .None }
+        let decoded = try std.json.decode<SearchControl>(raw)
+        let .Some(s) = decoded.ok() else { return .None }
+        let c = s.binding
+        let .Some(key) = memphis.core.authorize_search(q, c.grant, c.policy, s.rights,
+                                                       peer.uid(), pid, now) else { return .None }
+        let .Some(row) = lookup(c, std.json.encode(key), now)? else { return .None }
+        return .Some(std.json.encode(memphis.core.search_reply(key, row)))
+    }
+    let parsed = try std.json.decode<memphis.core.Query>(request)
+    let .Some(q) = parsed.ok() else { return .None }
+    let decoded = try std.json.decode<Control>(raw)
+    let .Some(c) = decoded.ok() else { return .None }
+    let .Some(key) = memphis.core.authorize(q, c.grant, c.policy, peer.uid(), pid, now) else { return .None }
+    let .Some(row) = lookup(c, std.json.encode(key), now)? else { return .None }
+    .Some(std.json.encode(memphis.core.limit_reply(key, row)))
+}
+
+pub fn serve_once(path: str, search: bool) needs { std.sys.Unix, std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { std.sys.IoError } {
+    let listener = std.sys.Unix.listen_with_mode(path, 1, 0o600u32)?
+    defer { std.sys.Net.close(move listener) ?? () }
+    let client = std.sys.Unix.accept(listener)?
+    defer { std.sys.Net.close(move client) ?? () }
+    let answer = read_once(client, search) ?? .None
+    reply(client, answer ?? "null")?
+}

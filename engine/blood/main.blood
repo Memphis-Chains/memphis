@@ -1,41 +1,47 @@
 namespace memphis
 
-priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError, std.Malformed, Invalid } {
+priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
     let args = std.os.args()
+    if args.len() == 2 && (args[0] == "p2" || args[0] == "p4") {
+        serve_once(args[1], args[0] == "p4")?
+        return 0
+    }
     if args.len() == 1 && args[0] == "--version" {
         std.sys.Stdio.write_out("Memphis 2.0.0-dev (memphis-v5) / replay 1\n")?
         return 0
     }
     if args.len() == 1 && args[0] == "pulse" {
         let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
-        let output = std.json.encode(pulse_json(input)?)
+        let output = std.json.encode(memphis.core.pulse_json(input)?)
         std.sys.Stdio.write_out("$output\n")?
         return 0
     }
     if args.len() == 1 && (args[0] == "b0" || args[0] == "b0-denied") {
-        let access: Access = if args[0] == "b0" { .Owner } else { .Guest }
+        let access: memphis.core.Access = if args[0] == "b0" { .Owner } else { .Guest }
         let input = if access is .Owner { std.sys.Stdio.read_all_bytes(8388609)?.to_str()? } else { "" }
-        let output = std.json.encode(snapshot(input, access)?)
+        let output = std.json.encode(memphis.core.snapshot(input, access)?)
         std.sys.Stdio.write_out("$output\n")?
         return 0
     }
     if args.len() == 2 && (args[0] == "project" || args[0] == "project-denied") {
         // Test harness only. A real host must supply an authenticated scope.
-        let access: Access = if args[0] == "project" { .Owner } else { .Guest }
-        let scope = Scope { access: access, case_id: args[1].clone() }
-        let input = if case_visible(scope, args[1]) { std.sys.Stdio.read_all_bytes(8388609)?.to_str()? } else { "" }
-        let output = std.json.encode(project(input, scope, args[1])?)
+        let access: memphis.core.Access = if args[0] == "project" { .Owner } else { .Guest }
+        let scope = memphis.core.Scope { access: access, case_id: args[1].clone() }
+        let input = if memphis.core.case_visible(scope, args[1]) { std.sys.Stdio.read_all_bytes(8388609)?.to_str()? } else { "" }
+        let output = std.json.encode(memphis.core.project(input, scope, args[1])?)
         std.sys.Stdio.write_out("$output\n")?
         return 0
     }
-    if args.len() != 1 || (args[0] != "replay" && args[0] != "recall") {
-        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall) < events | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export\n")?
+    if args.len() != 1 || (args[0] != "replay" && args[0] != "recall" && args[0] != "p3") {
+        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall | p3) < events | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export | memphis (p2 | p4) SOCKET < test-control\n")?
         return 2
     }
     let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
-    let report = replay(input)?
+    let report = memphis.core.replay(input)?
     let output = if args[0] == "recall" {
-        std.json.encode(recall(report.state, .Owner))
+        std.json.encode(memphis.core.recall(report.state, .Owner))
+    } else if args[0] == "p3" {
+        std.json.encode(memphis.core.compare(move report))
     } else {
         std.json.encode(report)
     }
@@ -46,7 +52,7 @@ priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         cli() catch {
-            Invalid { .. } => 2,
+            memphis.core.Invalid { .. } => 2,
             std.sys.IoError { .. } => 3,
             std.Malformed { .. } => 2,
         }

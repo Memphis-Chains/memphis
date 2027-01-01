@@ -4,14 +4,14 @@ from tempfile import mkdtemp
 
 source = Path(__file__).resolve().parents[2] / "engine" / "blood"
 target = Path(mkdtemp(prefix="memphis-b0-"))
-(target / "package.blood").write_bytes((source / "package.blood").read_bytes())
-controller = (source / "state.blood").read_text()
+(target / "package.blood").write_text('Package { name: "memphis", entry: "memphis.main" }\n')
+controller = (source / "core" / "state.blood").read_text()
 calls = []
 for i in range(40):
     name = f"probe_{i}"
     # Distinct namespaces keep every controller reachable. This is a
     # compiler stress test, not 40 implementations or a realistic workload.
-    variant = controller.replace("namespace memphis", f"namespace memphis.{name}", 1)
+    variant = controller.replace("namespace memphis.core", f"namespace memphis.{name}", 1)
     variant += f"""
 pub fn exercise(now: u64) -> bool {{
     let s = initial()

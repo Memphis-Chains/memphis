@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 priv fn feed(mut s: State, line: str) -> str fails { Invalid } {
     let event = parse_event(line)?
@@ -77,6 +77,23 @@ test "bad histories are rejected including a repeated receipt" {
         let r = try replay(cases[i])
         assert r.ok().is_none()
     }
+}
+
+test "deciding is pure and a transition cannot cross histories or apply twice" {
+    let s = initial()
+    let other = initial()
+    let _ = feed(mut s, "1 1 limit 0 30")?
+    let _ = feed(mut other, "1 1 limit 0 40")?
+    let event = parse_event("2 2 sample 2 ok 10")?
+    let change = decide(s, event)?
+    let duplicate = decide(s, event)?
+    let wrong = decide(s, event)?
+    assert s.seq == 1 && s.pending == 0
+    let mismatch = try apply(mut other, move wrong)
+    assert mismatch.ok().is_none() && other.seq == 1 && other.limit.value == 40
+    assert apply(mut s, move change)? == "shed_for_reserve"
+    let stale = try apply(mut s, move duplicate)
+    assert stale.ok().is_none() && s.seq == 2 && s.pending == 2
 }
 
 test "correct a private limit with source and reject a stale edit" {

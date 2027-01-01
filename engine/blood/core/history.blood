@@ -1,4 +1,4 @@
-namespace memphis
+namespace memphis.core
 
 pub fn number(word: str) -> u64 fails { Invalid } {
     let n = std.num.parse_u64(word) ?? 0
@@ -33,6 +33,34 @@ pub struct Report {
     pub schema: u64
     pub decision: str
     pub state: State
+}
+
+// Synthetic P3 comparison only. The guest field is a projection. Never
+// give the full frame to a guest or interpret historical proposals as work.
+@derive(std.Json)
+pub struct Proposal {
+    pub id: u64
+    pub action: str
+}
+
+@derive(std.Json)
+pub struct Comparison {
+    pub report: Report
+    pub proposal: Option<Proposal>
+    pub owner: Option<Limit>
+    pub guest: Option<Limit>
+}
+
+pub fn compare(move report: Report) -> Comparison {
+    let s = report.state.clone()
+    let proposal: Option<Proposal> = if s.pending != 0 && s.pending == s.seq {
+        let action = if s.limited { "restore_optional" } else { "shed_optional" }
+        .Some(Proposal { id: s.seq, action: action })
+    } else { .None }
+    Comparison {
+        report: move report, proposal: move proposal,
+        owner: recall(s, .Owner), guest: recall(s, .Guest),
+    }
 }
 
 // Internal evidence for PULSE. Keep the replay v1 wire format unchanged.

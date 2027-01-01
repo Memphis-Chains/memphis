@@ -1,0 +1,53 @@
+name: Blood core
+on:
+  pull_request:
+    paths:
+      - 'engine/blood/**'
+      - 'tools/blood-core/**'
+      - 'crates/memphis-core/**'
+      - 'src/infra/storage/sqlite/client.ts'
+      - 'src/infra/storage/sqlite/repositories/memory-search-repository.ts'
+      - '.github/workflows/blood-core.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blood-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BLOOD_TOOLCHAIN: local
+      BLOOD_CPU: generic
+      BLOOD_NO_VERDICT_CACHE: '1'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify the B0 candidate before extraction
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o blood.tar.gz https://github.com/anomalyco/blood/releases/download/v0.0.30/blood-0.0.30-linux-x86_64.tar.gz
+          echo '634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  blood.tar.gz' | sha256sum --check
+          mkdir blood-bin
+          tar -xzf blood.tar.gz -C blood-bin
+          echo "$PWD/blood-bin" >> "$GITHUB_PATH"
+      - name: Check resolved calls and four negative controls
+        run: |
+          blood --version
+          python3 -B tools/blood-core/check_effects.py --mutations
+      - name: Build on Linux and exercise synthetic histories
+        run: |
+          (cd engine/blood && blood check && blood lint && blood test && blood build --dev)
+          python3 -B tools/blood-core/verify.py engine/blood/memphis
+      - name: Compare Blood and Rust decisions, access and seeded faults
+        run: |
+          rustc --version
+          cargo fmt --manifest-path tools/blood-core/rust-control/Cargo.toml --all --check
+          python3 -Bu tools/blood-core/p3.py engine/blood/memphis --mutations
+      - name: Read a synthetic WAL snapshot and verify signed journal references
+        run: |
+          cargo fmt --manifest-path tools/blood-core/signature-probe/Cargo.toml --check
+          python3 -Bu tools/blood-core/p4.py engine/blood/memphis
