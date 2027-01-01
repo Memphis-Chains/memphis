@@ -35,8 +35,12 @@ jobs:
         run: |
           blood --version
           python3 -B tools/blood-core/check_effects.py --mutations
-      - name: Build on Linux and exercise synthetic histories and access policy
+      - name: Build on Linux and exercise synthetic histories
         run: |
           (cd engine/blood && blood check && blood lint && blood test && blood build --dev)
           python3 -B tools/blood-core/verify.py engine/blood/memphis
-          python3 -B tools/blood-core/access.py engine/blood/memphis
+      - name: Compare Blood and Rust decisions, access and seeded faults
+        run: |
+          rustc --version
+          cargo fmt --manifest-path tools/blood-core/rust-control/Cargo.toml --all --check
+          python3 -Bu tools/blood-core/p3.py engine/blood/memphis --mutations

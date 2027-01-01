@@ -2,7 +2,9 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
-**[P2 · dostęp przed odczytem](RDZEN.md#8-p2--dostęp-przed-odczytem)** działa na Linuksie. Ten sam właściciel może zobaczyć limit 30 zł lokalnie, a próba podania go modelowi bez dodatkowej zgody kończy się przed pobraniem danych. Zaufany proces testowy przydziela prawa. Następną próbą jest P3.
+**[P3 · kontrola Rust](RDZEN.md#9-p3--kontrola-rust)** obejmuje decyzje homeostatu, kontrolę dostępu i PULSE. Zgodność potwierdzono na danych syntetycznych. Wykryte rozbieżności opisano w raporcie. W P4 sprawdzimy odczyt izolowanej kopii przez oryginalny SQLite, w tym FTS5. Wymiana biblioteki pozostaje osobnym eksperymentem.
+
+**[P2 · dostęp przed odczytem](RDZEN.md#8-p2--dostęp-przed-odczytem)** działa na Linuksie. Ten sam właściciel może zobaczyć limit 30 zł lokalnie, a próba podania go modelowi bez dodatkowej zgody kończy się przed pobraniem danych. Zaufany proces testowy przydziela prawa.
 
 **Wynik P1 dla operatora** to lokalny odczyt „ile mogę wydać?” z dowolnej z dwóch spraw na syntetycznej kopii. W pierwszej dostaję 30 zł, poprzednie 40 zł, powód korekty i źródło. W drugiej sprawie obowiązuje inny limit. Gość nie odróżnia odmowy dla prywatnego wpisu od odmowy dla wpisu nieistniejącego. Po wyjęciu modelu, sieci, GUI i Node z toru wykonania odpowiedź pozostaje ta sama. Niezależny program odtwarza ją z historii bez Blood.
 
@@ -20,7 +22,7 @@ Cel to **100% reguł Memphisa w Blood**. Liczymy zachowania. Dla każdej operacj
 
 ## 2. Mała biblioteka i jeden program
 
-Poniższy diagram przedstawia projekt. [Program demonstracyjny](../../../engine/blood/main.blood) obsługuje `--version`, `replay`, `recall`, `b0`, `b0-denied`, `project`, `project-denied`, `pulse` i jednorazową próbę `p2 SOCKET`. Nazwa programu pozostaje `memphis`.
+Poniższy diagram przedstawia projekt. [Program demonstracyjny](../../../engine/blood/main.blood) obsługuje `--version`, `replay`, `recall`, `b0`, `b0-denied`, `project`, `project-denied`, `pulse` oraz próby `p2 SOCKET` i `p3`. Nazwa programu pozostaje `memphis`.
 
 ```text
 CLI Blood  |  TUI Rust → Blood  |  Desktop TS/Rust → Blood  |  HTTP, MCP, telefon
