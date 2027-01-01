@@ -10,6 +10,12 @@ priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Unix, std.sys.Ne
         std.sys.Stdio.write_out("Memphis 2.0.0-dev (memphis-v5) / replay 1\n")?
         return 0
     }
+    if args.len() == 1 && args[0] == "p5" {
+        let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
+        let output = std.json.encode(memphis.core.replay_policy(input)?)
+        std.sys.Stdio.write_out("$output\n")?
+        return 0
+    }
     if args.len() == 1 && args[0] == "pulse" {
         let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
         let output = std.json.encode(memphis.core.pulse_json(input)?)
@@ -33,7 +39,7 @@ priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Unix, std.sys.Ne
         return 0
     }
     if args.len() != 1 || (args[0] != "replay" && args[0] != "recall" && args[0] != "p3") {
-        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall | p3) < events | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export | memphis (p2 | p4) SOCKET < test-control\n")?
+        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall | p3) < events | memphis p5 < policy-history | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export | memphis (p2 | p4) SOCKET < test-control\n")?
         return 2
     }
     let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?
@@ -53,7 +59,8 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         cli() catch {
             memphis.core.Invalid { .. } => 2,
-            std.sys.IoError { .. } => 3,
+            // Stdio reports an over-cap document before the parser sees it.
+            std.sys.IoError { kind, path } => if kind is .Invalid && path == "<stdin>" { 2 } else { 3 },
             std.Malformed { .. } => 2,
         }
     }

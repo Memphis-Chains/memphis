@@ -1,5 +1,21 @@
 namespace memphis.core
 
+test "invalid return policy leaves the previous decision untouched" {
+    let s = initial()
+    let _ = feed(mut s, "1 1 limit 0 30")?
+    let before = s.clone()
+    let event = parse_event("2 2 sample 2 ok 5")?
+    assert (try decide_at(s, event, 10)).ok().is_none()
+    assert (try decide_at(s, event, 101)).ok().is_none()
+    assert before == s
+}
+
+test "the return threshold is inclusive and replay keeps a pending proposal" {
+    let trace = replay_policy("policy 2 35\n1 1 sample 1 fault 88\n2 2 applied 1\n3 62 sample 62 ok 35\n4 63 sample 63 ok 35\n5 64 halt")?
+    assert trace.recovery == 35 && trace.frame.report.state.pending == 4
+    assert trace.frame.proposal.is_none()
+}
+
 priv fn feed(mut s: State, line: str) -> str fails { Invalid } {
     let event = parse_event(line)?
     step(mut s, event)?

@@ -9,6 +9,7 @@ import tempfile
 import time
 
 from compare import PROBES, frame, verify
+from p5 import verify as verify_policy
 
 HERE = Path(__file__).resolve().parent
 RUST = HERE / "rust-control"
@@ -21,7 +22,7 @@ SEEDS = [
      ("const LOW: u64 = 10;", "const LOW: u64 = 9;")),
     ("age", 4, ("s.now - measured > 3600", "s.now - measured > 3599"),
      ("saturating_sub(WINDOW)", "saturating_sub(WINDOW - 1)")),
-    ("recovery", 6, ("reserve < 20", "reserve < 21"),
+    ("recovery", 6, ("decide_at(s, e, 20)", "decide_at(s, e, 21)"),
      ("const RECOVER: u64 = 20;", "const RECOVER: u64 = 21;")),
 ]
 
@@ -113,6 +114,7 @@ def main():
         rust = cargo("build", RUST, target, offline=True)
         subprocess.run([sys.executable, "-B", HERE / "verify.py", rust], check=True)
         verify(args.binary.resolve(strict=True), rust)
+        verify_policy(args.binary.resolve(strict=True), rust)
         if args.mutations:
             mutations(work, target, rust)
 

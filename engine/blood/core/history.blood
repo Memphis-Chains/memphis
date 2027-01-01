@@ -72,17 +72,42 @@ pub struct Trace {
 }
 
 pub fn fold_history(text: str) -> Trace fails { Invalid } {
+    if text.len() > 1048576 { fail Invalid {} }
+    fold_lines(text.lines(), 0, 0)?
+}
+
+@derive(std.Json)
+pub struct PolicyReplay {
+    pub schema: u64
+    pub recovery: u64
+    pub frame: Comparison
+}
+
+// The v2 header is outside event numbering. A v1 consumer must reject it.
+pub fn replay_policy(text: str) -> PolicyReplay fails { Invalid } {
+    if text.len() > 1048576 { fail Invalid {} }
+    let lines = text.lines()
+    if lines.len() < 2 || lines[0].len() > 128 { fail Invalid {} }
+    let header = lines[0].split(" ")
+    if header.len() != 3 || header[0] != "policy" || header[1] != "2" { fail Invalid {} }
+    let recovery = number(header[2])?
+    let trace = fold_lines(lines, 1, recovery)?
+    PolicyReplay { schema: 2, recovery, frame: compare(move trace.report) }
+}
+
+priv fn fold_lines(lines: Vec<str>, start: u64, recovery: u64) -> Trace fails { Invalid } {
     let s = initial()
     let last = ""
     let at = 0u64
     let quality = "unknown"
     let reserve = 0u64
-    if text.len() > 1048576 { fail Invalid {} }
-    let lines = text.lines()
-    for i in 0..lines.len() {
+    for i in start..lines.len() {
         let event = parse_event(lines[i])?
         let floor = s.sample_floor
-        last = step(mut s, event)?
+        last = if start == 0 { step(mut s, event)? } else {
+            let change = decide_at(s, event, recovery)?
+            apply(mut s, move change)?
+        }
         match event.signal {
             .Sample { measured, quality: result, reserve: available } => {
                 if s.sample_floor > floor {

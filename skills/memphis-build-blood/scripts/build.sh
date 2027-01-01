@@ -81,6 +81,7 @@ fi
 if [[ $mode == b0 ]]; then
   python3 -B tools/blood-core/check_effects.py --mutations
   python3 -Bu tools/blood-core/p3.py "$out" --mutations
+  python3 -B tools/blood-core/test_p5_cost.py
   python3 -Bu tools/blood-core/p4.py "$out" --reference
   node scripts/protect-test-env.mjs ./node_modules/.bin/tsx tools/blood-core/b0.mts
 fi

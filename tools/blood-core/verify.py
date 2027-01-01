@@ -5,6 +5,7 @@ import subprocess
 import sys
 
 from recover import recover
+from recover_pulse import pulse
 from vectors import example, histories, invalid, long_history
 
 binary = Path(sys.argv[1]).resolve(strict=True)
@@ -59,10 +60,14 @@ def check_pulse(expected, issues=(), **changes):
     if expected is None:
         if result.returncode != 2 or result.stdout:
             raise SystemExit("malformed pulse accepted or emitted a partial report")
-        return
+        try:
+            pulse(data)
+        except ValueError:
+            return
+        raise SystemExit("recovery reader accepted invalid pulse")
     result.check_returncode()
     want = dict(schema=1, as_of=frame["now"], health=expected, issues=list(issues))
-    if json.loads(result.stdout) != want:
+    if json.loads(result.stdout) != want or pulse(data) != want:
         raise SystemExit(f"pulse mismatch: {result.stdout!r} != {want}")
 
 
