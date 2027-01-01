@@ -1,10 +1,11 @@
-"""Linux P2 supervisor, unprivileged client and counting store. Synthetic data only."""
+"""One-shot Linux supervisor for P2 and P4. The P2 fixtures are synthetic."""
 import json
 import os
 from pathlib import Path
 import select
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,8 @@ def exchange(path, payload):
 
 
 def run(binary, rows, case="A", *, grant=None, policy=None, packet=None,
-        control=None, child=False, expected_reads=0, override=None, wrong_store=False):
+        control=None, child=False, expected_reads=0, override=None, wrong_store=False,
+        search_rights=None, lookup=None):
     with tempfile.TemporaryDirectory(dir="/tmp") as root, socket.socket(socket.AF_UNIX) as store:
         public, backend = root + "/client", root + "/store"
         store.bind(backend)
@@ -48,8 +50,12 @@ def run(binary, rows, case="A", *, grant=None, policy=None, packet=None,
         active.update(policy or {})
         context = dict(grant=binding, policy=active, store_path=backend,
                        store_uid=os.geteuid(), store_pid=os.getpid() + int(wrong_store))
+        mode = "p2"
+        if search_rights is not None:
+            mode = "p4"
+            context = dict(binding=context, rights=search_rights)
         payload = wire(request(case)) if packet is None else packet
-        with subprocess.Popen([binary, "p2", public], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        with subprocess.Popen([binary, mode, public], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                               stderr=subprocess.PIPE, cwd=root, env={}) as host:
             try:
                 host.stdin.write(wire(context) if control is None else control)
@@ -73,10 +79,16 @@ def run(binary, rows, case="A", *, grant=None, policy=None, packet=None,
                         assert store in ready, "missing expected store connection"
                         with store.accept()[0] as conn:
                             conn.settimeout(5)
+                            peer = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+                            if struct.unpack("iII", peer)[:2] != (host.pid, os.geteuid()):
+                                raise PermissionError("unexpected reader")
                             with conn.makefile("rb") as stream:
                                 query = stream.readline(4097)
                             if wrong_store:
                                 assert query == b"", "lookup disclosed before verifying backend"
+                            elif mode == "p4":
+                                conn.sendall(wire(lookup(json.loads(query))))
+                                conn.shutdown(socket.SHUT_WR)
                             else:
                                 key = dict(profile=active["profile"], case_id=case)
                                 assert json.loads(query) == key
@@ -92,6 +104,10 @@ def run(binary, rows, case="A", *, grant=None, policy=None, packet=None,
                 assert not select.select([store], [], [], 0)[0], "unexpected store connection"
                 assert not host.stdout.read() and not host.stderr.read(), "unexpected trace"
                 assert set(os.listdir(root)) == {"client", "store"}, "unexpected file"
+                if mode == "p4":
+                    if not expected_reads:
+                        assert answer == b"null\n", "non-uniform denial"
+                    return answer
                 if not expected_reads or override is not None or (active["profile"], case) not in rows:
                     assert answer == b"null\n", "non-uniform denial"
                 else:

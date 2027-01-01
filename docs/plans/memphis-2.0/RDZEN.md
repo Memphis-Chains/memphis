@@ -252,4 +252,41 @@ Każdy z trzech błędów wstawiono osobno do kopii kodu obu języków. [Osiem p
 
 Mediany w ms z pięciu przebiegów na wariant. W każdej serii oba programy wykryły 3/3 błędy we wszystkich powtórzeniach. Na wersjach bez zmian było zero fałszywych alarmów. Linux, i3-2120, rustc 1.95.0 i Cargo w trybie dev. Kompilatory Blood pod QEMU TCG z Clang 21 i `--dev`, binarki generic x86-64 uruchomione natywnie. Serie wykonywano równolegle na obciążonym hoście. Widoczny rozrzut czasu dla tego samego Rust wyklucza wnioskowanie o przewadze wydajnościowej.
 
-To wynik kontroli automatycznej. Czas przeglądu przez człowieka i odsetek jego przeoczeń pozostają niezmierzone. [D3](LOGIKA.md#9-d3--architektura-i-wybór-języka) nadal wymaga osobnego uzasadnienia. Następna próba P4 obejmuje zgodność magazynu na izolowanej kopii.
+To wynik kontroli automatycznej. Czas przeglądu przez człowieka i odsetek jego przeoczeń pozostają niezmierzone. [D3](LOGIKA.md#9-d3--architektura-i-wybór-języka) nadal wymaga osobnego uzasadnienia.
+
+## 10. P4 · magazyn
+
+**Co wiadomo po odczycie.** Właściciel pyta o „budżet”. W podpisanej próbce dostaje numery `[2, 0]` w kolejności ustalonej przez FTS5. Przy limicie 1 dostaje `[2]`. Gdy dostępny jest tylko indeks, odpowiedź zawiera liczbę trafień do limitu i pustą listę numerów. Podpis bloku obejmuje dane źródłowe. Kolejność trafień, wycinek tekstu i metadane indeksu nie mają takiego poświadczenia. Powodzenie tej próby nie wystarcza do ogłoszenia `healthy` przez PULSE.
+
+### Kto za co odpowiada
+
+1. [Host linuksowy](../../../engine/blood/p2.blood) dostaje uprawnienia od procesu nadzorującego, sprawdza UID i PID obu końców połączenia oraz ważność zgody przed odczytem i przed wydaniem wyniku. Żądanie klienta zawiera wersję, operację, frazę i limit. [Rdzeń Blood](../../../engine/blood/core/search.blood) wymaga właściciela, zgodnego urządzenia i profilu, lokalnego odbiorcy, zakresu `journal` i osobnego `read_search`. Odrzuca limity poza 1–100, znaki kontrolne ASCII poniżej 32 i frazy powyżej 256 bajtów. Cytuje frazę dla FTS5, w tym cudzysłowy. Odrzuca obce odpowiedzi, powtórzone numery oraz wyciek identyfikatora w trybie audytu. Błąd daje `null`.
+2. [Adapter](../../../tools/blood-core/sqlite_snapshot.py) przyjmuje kopię przypisaną przez nadzorcę do jednego profilu testowego. Operator przygotowuje ją osobno przed obsługą zapytań. Dwa odczyty pliku i WAL muszą dać te same bajty i metadane. Zmiana zestawu plików lub obecność dziennika wycofywania przerywa próbę. Oryginał otwieramy jako plik tylko do odczytu. SQLite odtwarza pamięć współdzieloną na prywatnej kopii i przez API backup zapisuje zatwierdzony stan. Sprawdzamy integralność bazy oraz zgodność FTS5 z zewnętrzną tabelą treści. Po zamknięciu kopii odczyt korzysta z `mode=ro&immutable=1` i `query_only`. Plik z WAL, SHM lub dziennikiem jest w tej fazie odrzucany.
+3. [Most do memphis-core](../../../tools/blood-core/signature-probe/src/main.rs) tworzy jednorazową parę kluczy i podpisuje cztery syntetyczne bloki. Nadzorca zachowuje oczekiwany klucz publiczny i końcowy skrót przed próbami uszkodzenia. Przy odczycie weryfikator sprawdza cały dostarczony dziennik przez `validate_block_strict`, ciągłość, podpisującego i koniec historii. Adapter porównuje z blokami wszystkie wpisy tej próbki, także poza wynikiem wyszukiwania. Brak lub błąd dowodu nie przełącza żądania na audyt.
+4. [Wzorzec 1.x](../../../tools/blood-core/p4-reference.mts) sprawdza te same dane przez `canonicalHash` i NAPI w trybie ścisłym. Buduje drugą bazę w pamięci, uruchamia dwukrotnie `runMigrations` i używa `deriveExactSearchEntry` oraz `SqliteMemorySearchRepository`. Z serializacji tej bazy odczytujemy ponownie te same wyniki przez Blood. Do klienta nie trafiają treści ani wycinki.
+
+### Wynik z 1.01.2027
+
+Linux, i3-2120, kompilatory Blood 0.0.28 i 0.0.30 pod QEMU TCG, wykonanie generic x86-64 natywnie, SQLite 3.46.1 po stronie Pythona. Obie wersje wykonały 16/16 testów Blood przy wyłączonej pamięci wyników. Kontrola grafu objęła 61 funkcji rdzenia i odrzuciła cztery celowe naruszenia. Przy cytowaniu frazy użyto ograniczonego podziału tekstu. Wywołanie `std.text.replace` na 0.0.28 prowadziło do pośredniego wywołania w `str_from_writer`, którego kontrola grafu nie rozstrzyga.
+
+| Próba | Wynik |
+| --- | --- |
+| Dostęp | 17 odmów bez wysłania zapytania do magazynu, w tym sprawdzenie tożsamości magazynu już po połączeniu. 8 odrzuconych wadliwych odpowiedzi. |
+| Odczyt | 6 zapytań FTS5 obejmujących polskie znaki, cudzysłowy, operator jako tekst, limit i tag. Trzy porównania na bazie z TypeScript. |
+| Dowody | 12 odrzuconych wariantów. Zmiana ostatniego bloku spoza wyniku unieważnia całą odpowiedź. |
+| Migracja i blokada | DDL 1.x od v8 do v11 z zachowaniem sesji. Zmiana WAL podczas kopiowania odrzucona. Przy aktywnym piszącym drugi zapis dostał `SQLITE_BUSY`. W odtworzeniu jest zatwierdzony zapis z WAL, brak niezatwierdzonego usunięcia. |
+| Odtwarzanie | Niezależny katalog bez plików pomocniczych daje tę samą kolejność. Zapis do czytnika odrzucony. Pliki źródłowe bazy i WAL oraz gotowa kopia zachowały bajty i metadane sprawdzane przez test. Odrzucono rozbieżny indeks i podmienioną treść. |
+
+Odrębna lokalna próba na kopii bieżącego indeksu 1.x przeszła w trybie licznika. Prywatne dane i wynik zapytania pozostają poza repozytorium. To próba stabilnego przedziału odczytu na Linuksie. Nie obejmuje gwarancji kopii przy ciągłym zapisie, odzyskania po zaniku zasilania ani pełnej migracji profilu. Próba podpisów dotyczy krótkich, kanonicznych wpisów dziennika z jednym kluczem. W produkcji potrzebne są niezależne zaufane źródło punktu kontrolnego, izolacja profili, rotacja kluczy i obsługa historii bez podpisów.
+
+### Powtórzenie
+
+```bash
+bash skills/memphis-build-blood/scripts/build.sh core build
+python3 -Bu tools/blood-core/p4.py engine/blood/memphis
+python3 -Bu tools/blood-core/p4.py engine/blood/memphis --reference
+```
+
+[Próba P4](../../../tools/blood-core/p4.py) wymaga Linuksa, Pythona 3.11+ z FTS5 i Cargo z zależnościami z blokady. CI wykonuje wariant syntetyczny. `core b0` dodaje lokalny wzorzec z Node, tsx, better-sqlite3 i zbudowanym NAPI. Osobny tryb `--profile-copy` wymaga wskazania pliku 1.x i prywatnej przestrzeni roboczej na `/dev/shm`. Nie wchodzi do automatycznej budowy.
+
+**Osobna próba zamiennika.** Na tym samym [jednorazowym indeksie](B0-2027-01-01.md) wersja 0.0.30 i [nowsze źródła bsqlite](https://github.com/Memphis-Chains/blood/tree/286b98cdebf6521ea1184864db2269b561ef9872/pkg/bsqlite) uzyskały po 6/8. Nowszy CLI obsłużył MATCH, BM25 i cztery próby WAL. Zwrócił `unsupported SQLite feature` dla `snippet()` i pełnego zapytania. Pierwszą budowę nowszych źródeł kompilatorem 0.0.30 pod QEMU przerwał SIGSEGV. Powtórzenie z `--dev`, stosem 64 MiB i `qemu-x86_64 -cpu max -s 67108864` powiodło się. Zmieniono dwa warunki jednocześnie, więc przyczyna awarii pozostaje nieustalona. Do 8/8 zostaje oryginalny SQLite. [P5](MAKSIMUM-BLOOD.md) obejmuje koszty, dwie maszyny i wyjście bez Blood.

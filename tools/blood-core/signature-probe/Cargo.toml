@@ -1,0 +1,13 @@
+[package]
+name = "signature-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+memphis-core = { path = "../../../crates/memphis-core" }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -8,7 +8,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2] / "engine" / "blood"
 CORE = "blood$memphis.core_memphis.core."
 ENTRIES = {"step", "decide", "apply", "compare", "replay", "recall", "project", "snapshot",
-           "pulse", "authorize", "limit_reply"}
+           "pulse", "authorize", "limit_reply", "authorize_search", "search_reply"}
 
 # Reviewed standard-library entry points reachable directly from memphis.core.
 # Follow their implementations too, up to the trusted compiler runtime below.
@@ -19,7 +19,7 @@ Json_for_u32 Json_for_u64 Show_for_str Show_for_u64 Map.insert Map.lookup Map.ne
 Result.ok Vec.new json.decode json.get_str json.put json.skip_ws json_derive_bad
 json_derive_bad_duplicate json_derive_bad_in_slot json_derive_bad_missing
 json_derive_bad_unknown json_derive_next_field json_derive_open_object
-num.parse_u64 text.ends_with text.is_ascii_alnum text.lines text.split
+num.parse_u64 text.ends_with text.is_ascii_alnum text.lines text.split text.trim
 """.split())
 
 # Allocation, traps, compiler glue and primitive operations. Never grant a

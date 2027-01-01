@@ -1,0 +1,77 @@
+namespace memphis.core
+
+// P4 is a local lookup in one journal snapshot. The host chooses whether
+// this copy has a trusted checkpoint or can only be used to count hits.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Search {
+    pub schema: u64
+    pub op: str
+    pub term: str
+    pub limit: u64
+}
+
+@derive(std.Json)
+pub struct SearchKey {
+    pub profile: str
+    pub chain: str
+    pub phrase: str
+    pub limit: u64
+    pub signed: bool
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct SearchResult {
+    pub profile: str
+    pub chain: str
+    pub signed: bool
+    pub count: u64
+    pub indices: Vec<u64>
+}
+
+@derive(Copy, std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct SearchRights {
+    pub read_search: bool
+    pub signed: bool
+}
+
+pub fn authorize_search(q: Search, g: Grant, p: Policy, rights: SearchRights,
+                        uid: u32, pid: i32, now: i64) -> Option<SearchKey> {
+    if !active_owner(g, p, uid, pid, now) || !rights.read_search || p.audience != "local" { return .None }
+    if g.case_id != "journal" || q.schema != 1 || q.op != "search" { return .None }
+    if q.limit == 0 || q.limit > 100 || q.term.len() > 256 { return .None }
+    for i in 0..q.term.len() {
+        if q.term.byte(i) < 32u8 { return .None }
+    }
+    let text = q.term.trim()
+    if text.len() == 0 { return .None }
+    // Keep quoting inside the pure graph. std.text.replace also brings in
+    // an indirect writer on the pinned compilers. Input is bounded above.
+    let parts = text.split("\"")
+    let literal = parts[0].clone()
+    for i in 1..parts.len() {
+        let part = parts[i]
+        literal = "$literal\"\"$part"
+    }
+    .Some(SearchKey {
+        profile: p.profile.clone(), chain: "journal", phrase: "\"$literal\"",
+        limit: q.limit, signed: rights.signed,
+    })
+}
+
+// Expose ranked references only after the adapter verified the full chain.
+// An index-only audit cannot return even one block identifier.
+pub fn search_reply(key: SearchKey, text: str) -> Option<SearchResult> {
+    let decoded = try std.json.decode<SearchResult>(text)
+    let .Some(row) = decoded.ok() else { return .None }
+    if row.profile != key.profile || row.chain != key.chain || row.signed != key.signed { return .None }
+    if row.count > key.limit || row.indices.len() != (if key.signed { row.count } else { 0 }) { return .None }
+    for i in 0..row.indices.len() {
+        for j in 0..i {
+            if row.indices[i] == row.indices[j] { return .None }
+        }
+    }
+    .Some(row)
+}

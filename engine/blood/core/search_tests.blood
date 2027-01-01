@@ -1,0 +1,23 @@
+namespace memphis.core
+
+test "a journal lookup requires its own local permission and quotes FTS operators" {
+    let q = Search { schema: 1, op: "search", term: "  a \"OR\" b  ", limit: 1 }
+    let g = Grant {
+        uid: 3, pid: 7, profile: "P", device: "D", epoch: 5, expires: 10,
+        case_id: "journal", owner: true, read_limit: true, export_limit: true,
+    }
+    let p = Policy { profile: "P", device: "D", epoch: 5, revoked: false, audience: "local" }
+    let rights = SearchRights { read_search: false, signed: true }
+    assert authorize_search(q, g, p, rights, 3, 7, 9).is_none()
+    rights.read_search = true
+    let key = authorize_search(q, g, p, rights, 3, 7, 9)
+    assert key.is_some()
+    match key {
+        .None => { assert false },
+        .Some(k) => {
+            assert k.phrase == "\"a \"\"OR\"\" b\""
+        },
+    }
+    p.audience = "model"
+    assert authorize_search(q, g, p, rights, 3, 7, 9).is_none()
+}
