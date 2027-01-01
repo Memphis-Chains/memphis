@@ -1,4 +1,4 @@
-// Compare the entire S1 journal with the local 1.x implementation.
+// Compare the entire S1 or S2 journal with the local 1.x implementation.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -13,7 +13,18 @@ const native = createRequire(import.meta.url)('../../crates/memphis-napi/index.n
 
 const rows = readFileSync(0, 'utf8').split('\n');
 assert.equal(rows.pop(), '');
-assert.equal(rows.length, 10000);
+const sizes = process.argv.slice(2).map(Number);
+if (sizes.length === 0) sizes.push(10000);
+assert.ok(sizes.length <= 32);
+const starts = new Set<number>();
+let total = 0;
+for (const size of sizes) {
+  assert.ok(Number.isInteger(size) && size > 0 && size <= 10000);
+  starts.add(total);
+  total += size;
+}
+assert.ok(total <= 30000);
+assert.equal(rows.length, total);
 let previous: string | undefined;
 let signer: string | undefined;
 let hash = '0'.repeat(64);
@@ -34,7 +45,7 @@ for (const [index, row] of rows.entries()) {
     tags: ['s1', `entry:${index}`],
   });
   assert.equal(block.hash, canonicalHash({ index, timestamp, chain, data, prev_hash }));
-  signer ??= block.signer;
+  if (starts.has(index)) signer = block.signer;
   assert.equal(block.signer, signer);
   assert.equal(JSON.parse(native.chain_validate(row, previous)).data?.valid, true);
   if ([0, 4999, 9999].includes(index)) {

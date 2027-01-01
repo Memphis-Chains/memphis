@@ -2,6 +2,8 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
+**[S2 · nadzór w Blood](S2-SERIES.md)** obejmuje porządek partii w czystym rdzeniu i trwałe potwierdzenia w hoście Blood. Rust podpisuje nowe wpisy i weryfikuje ciąg od pierwszego bloku. Python uruchamia procesy i porównuje raporty. Przed przejściem do rzeczywistego profilu potrzebujemy niezależnego źródła najnowszego potwierdzenia i polityki kluczy.
+
 **[S1 · wznowienie jednej partii](S1-JOURNAL.md#powrót-po-przerwaniu)** rozdziela przygotowanie podpisanych danych, ich utrwalenie i odpowiedź dla klienta. Nadzorca zachowuje punkt kontrolny poza dziennikiem. Biblioteka Blood ustala bezpieczną pozycję zapisu po sprawdzeniu wszystkich wcześniejszych bajtów. Nowy proces Rust wyłącznie weryfikuje. Utrata odpowiedzi po zatwierdzeniu prowadzi do ponownego odczytu. Ta próba B0 nie uruchamia Workera.
 
 **[S1 · pierwszy zapis](S1-JOURNAL.md)** sprawdza w B0 wyłączność piszącego, dopisanie 10 000 podpisanych bloków i weryfikację z niezależnym punktem kontrolnym. Funkcje w `memphis.core` odpowiadają za treść i następstwo wpisów. Host Blood obsługuje blokadę, gniazdo i plik. Jednorazowy proces Rust używa aktualnych funkcji `memphis-core` z 1.x. Brak trwałego potwierdzenia po przerwaniu zatrzymuje automatyczne ponowienie.

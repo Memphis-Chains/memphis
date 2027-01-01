@@ -1,0 +1,43 @@
+namespace memphis.core
+
+// S2 admission numbers start at one. Only the next explicit request may
+// extend an acknowledged tip. Boot never allocates a generation.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Batch {
+    pub generation: u64
+    pub operation: str
+    pub previous: str
+    pub end: u64
+    pub tip: JournalTip
+}
+
+pub fn series_limit(prior: JournalTip, committed: u64, pending: bool,
+                    generation: u64, rows: u64) -> u64 fails { Invalid } {
+    if pending || committed >= 32 || generation != committed + 1 ||
+        rows == 0 || rows > 10000 || prior.count > 30000 - rows { fail Invalid {} }
+    prior.count + rows
+}
+
+pub fn series_check(prior: JournalTip, length: u64, committed: u64, batch: Batch) fails { Invalid } {
+    if !valid_id(batch.operation) || batch.previous != prior.hash ||
+        batch.tip.count <= prior.count || batch.end <= length ||
+        !lower_hex(batch.tip.hash, 64) || !lower_hex(batch.tip.signer, 64) { fail Invalid {} }
+    let rows = batch.tip.count - prior.count
+    let _ = series_limit(prior, committed, false, batch.generation, rows)?
+    if batch.end - length > rows * 1024 { fail Invalid {} }
+}
+
+// Never let recovery repair a byte of the already acknowledged range.
+// The host verifies that range and every signed row of the candidate first.
+pub fn series_offset(base: u64, batch: Batch, verified: JournalTip, suffix: [u8],
+                     existing: [u8]) -> u64 fails { Invalid } {
+    if batch.end <= base || batch.end - base != suffix.len() ||
+        existing.len() < base || existing.len() > batch.end ||
+        verified.count != batch.tip.count || verified.hash != batch.tip.hash ||
+        verified.signer != batch.tip.signer { fail Invalid {} }
+    for i in base..existing.len() {
+        if existing[i] != suffix[i - base] { fail Invalid {} }
+    }
+    existing.len() - base
+}

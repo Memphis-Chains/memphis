@@ -2,6 +2,8 @@
 
 [Plan do weryfikacji](README.md) · [Architektura](LOGIKA.md) · [Pokrycie](POKRYCIE.md)
 
+**[Odbiór S2](S2-SERIES.md)** wymaga ciągłych indeksów i skrótów między partiami, odrzucenia powtórzonego numeru, weryfikacji wcześniejszych podpisów i wznowienia tylko otwartej partii. Cofnięcie profilu przy zachowanym katalogu potwierdzeń ma zatrzymać odczyt zatwierdzonego stanu i nowy zapis. Cofnięcie całego urządzenia pozostaje poza próbą.
+
 **[Odbiór wznowienia S1](S1-JOURNAL.md#powrót-po-przerwaniu).** Zatrzymać nadzorcę po przygotowaniu partii, po synchronizacji dziennika i po publikacji wyniku przed odpowiedzią. Wymagać identycznych bajtów, podpisującego i skrótu po wznowieniu, bez ponownego podpisu. Odrzucić konflikt, brak punktu kontrolnego oraz skrócenie już zatwierdzonego pliku. Zaliczenie dotyczy jednej operacji na sztucznym profilu.
 
 **[Próba S1 z 1.01.2027](S1-JOURNAL.md)** pokrywa zapis jednej nowej partii, weryfikację wszystkich podpisów i współpracę z bramką piszących. Zakres wciąż otwarty obejmuje m.in. obsługę istniejących profili, koszt granicy biblioteki i pozostałe mechanizmy ochrony danych. Odporność na zanik zasilania oraz trwałe potwierdzenia pojedynczych operacji sprawdzamy w B2.
