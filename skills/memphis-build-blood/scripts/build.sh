@@ -83,6 +83,6 @@ if [[ $mode == b0 ]]; then
   python3 -Bu tools/blood-core/p3.py "$out" --mutations
   python3 -B tools/blood-core/test_p5_cost.py
   python3 -Bu tools/blood-core/p4.py "$out" --reference
-  python3 -Bu tools/blood-core/s1.py "$out" --reference
+  python3 -Bu tools/blood-core/s1.py "$out" --reference --recovery
   node scripts/protect-test-env.mjs ./node_modules/.bin/tsx tools/blood-core/b0.mts
 fi

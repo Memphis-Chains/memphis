@@ -28,6 +28,8 @@ Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnie
 
 `core b0` sprawdza też zapis 10 000 syntetycznych bloków i ponowną weryfikację w osobnym procesie. Po zbudowaniu rdzenia możesz powtórzyć samo `python3 -Bu tools/blood-core/s1.py engine/blood/memphis --reference`. Wymagany Linux, Python 3.11+, Cargo i lokalne NAPI dla porównania 1.x. Nadzorca tworzy prywatny katalog w `target/blood`, znacznik i pliki blokady. Uruchom próbę przez ten skrypt. Polecenia `s1-append` i `s1-verify` mają działać wyłącznie w katalogu nadzorcy, nigdy w profilu użytkownika. Jedynym dowodem powodzenia jest zgodność obu procesów z oddzielnym punktem kontrolnym. Zgłoś odmowy, zachowanie po niepełnym zapisie i wersję kompilatora. W [protokole S1](../../docs/plans/memphis-2.0/S1-JOURNAL.md) oddzielono czas całej partii od trwałości pojedynczej operacji.
 
+Opcja `--recovery` dodaje do próby S1 zatrzymanie procesów, niepełny zapis i odczyt trwałego punktu kontrolnego. Jest włączona w `core b0`. Tryb lokalny `python3 -B tools/blood-core/s1_recovery.py boot` odczytuje wyłącznie wcześniej przygotowaną demonstrację w `target/blood/s1-demo`. Oddzielne `prepare` jest jednorazowe i tworzy nową podpisaną partię. Przy wyniku `reconcile` zachowaj pliki. Nigdy nie zastępuj nieznanego stanu nową partią. Żaden wynik testu nie potwierdza bieżącego zdrowia usługi.
+
 ## Opieka nad forkiem Blood
 
 Przy pracy nad Blood po odczycie źródeł sprawdź stan forka raz na sesję. Z głównego katalogu Memphis uruchom `python3 skills/memphis-build-blood/scripts/fork_status.py`. Potrzebuje Python 3.9+ i skonfigurowanego `gh`. Wykonuje wyłącznie odczyty z GitHub. Pracę lokalną można prowadzić offline z przypiętą wersją, zaznaczając brak weryfikacji zdalnej.

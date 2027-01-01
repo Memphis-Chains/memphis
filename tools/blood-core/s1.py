@@ -1,6 +1,6 @@
 """Linux S1. Only a new, private synthetic profile under the ignored build directory."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -34,15 +34,18 @@ def initialize(folder):
 def adapter(probe, folder, signing):
     with subprocess.Popen([probe, "sign" if signing else "verify"], cwd=folder, env={},
                           umask=0o077, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL) as child:
+        ready = False
         try:
             assert select.select([child.stdout], [], [], 10)[0], "adapter startup timeout"
             assert child.stdout.readline() == b"ready\n"
+            ready = True
             yield child
         finally:
             if child.poll() is None:
                 child.kill()
                 child.wait()
-            (folder / "s1.sock").unlink(missing_ok=True)
+            if ready:
+                (folder / "s1.sock").unlink(missing_ok=True)
 
 
 def control(pid, expected):
@@ -55,17 +58,27 @@ def disk_limit():
     resource.setrlimit(resource.RLIMIT_FSIZE, (1250, 1250))
 
 
-def invoke(binary, folder, signing, payload, *, limited=False):
-    return subprocess.run([binary, "s1-append" if signing else "s1-verify"],
+def invoke(binary, folder, signing, payload, *, limited=False, command=None):
+    return subprocess.run([binary, command or ("s1-append" if signing else "s1-verify")],
                           input=payload, cwd=folder, env={}, umask=0o077, capture_output=True,
                           timeout=90, preexec_fn=disk_limit if limited else None)
 
 
-def run(binary, probe, folder, expected, *, failure=None, limited=False):
+def run(binary, probe, folder, expected, *, failure=None, limited=False, prepare=False, recovery=None):
     signing = expected == EMPTY
-    with adapter(probe, folder, signing) as child:
+    assert not prepare or signing
+    assert recovery is None or not signing
+    directory = (tempfile.TemporaryDirectory(dir=folder, prefix="boot-")
+                 if recovery is not None else nullcontext(folder))
+    with directory as endpoint, adapter(probe, Path(endpoint), signing) as child:
         start = time.monotonic()
-        result = invoke(binary, folder, signing, control(child.pid, expected), limited=limited)
+        payload = control(child.pid, expected)
+        command = "s1-prepare" if prepare else None
+        if recovery is not None:
+            command = "s1-recover"
+            payload = json.dumps(dict(recovery, trial=json.loads(payload),
+                                      endpoint=Path(endpoint).name)).encode()
+        result = invoke(binary, folder, signing, payload, limited=limited, command=command)
         elapsed = time.monotonic() - start
         if failure is not None:
             assert result.returncode == failure and not result.stdout and not result.stderr, (
@@ -76,7 +89,8 @@ def run(binary, probe, folder, expected, *, failure=None, limited=False):
         count, signer, digest = child.stdout.read().decode().split()
         receipt = json.loads(result.stdout)
         assert int(count) == 10000 and receipt == dict(count=10000, signer=signer, hash=digest)
-        print(f"S1 {'append' if signing else 'verify'}: {count} signed blocks, {elapsed:.3f} s")
+        if not command:
+            print(f"S1 {'append' if signing else 'verify'}: {count} signed blocks, {elapsed:.3f} s")
         return receipt
 
 
@@ -181,6 +195,12 @@ def exercise(binary, probe, root, with_reference):
     print("S1 short write: no receipt, retry and verification refused, 1250 bytes preserved")
 
 
+def build_probe(target):
+    subprocess.run(["cargo", "build", "--release", "--locked", "--bin", "s1",
+                    "--target-dir", target], cwd=HERE / "signature-probe", check=True)
+    return target / "release/s1"
+
+
 def main():
     if not __debug__ or sys.platform != "linux":
         sys.exit("Linux with Python assertions enabled required")
@@ -188,17 +208,18 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--probe", type=Path, help="already built release signature-probe S1 adapter")
     parser.add_argument("--reference", action="store_true", help="compare TS and local 1.x NAPI")
+    parser.add_argument("--recovery", action="store_true", help="also interrupt and restart the supervisor")
     args = parser.parse_args()
     build = ROOT / "target/blood"
     build.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=build, prefix="s1-") as directory:
         root = Path(directory)
-        probe = args.probe
-        if probe is None:
-            subprocess.run(["cargo", "build", "--release", "--locked", "--bin", "s1",
-                            "--target-dir", root / "cargo"], cwd=HERE / "signature-probe", check=True)
-            probe = root / "cargo/release/s1"
+        probe = args.probe or build_probe(root / "cargo")
         exercise(args.binary.resolve(strict=True), probe.resolve(strict=True), root, args.reference)
+        if args.recovery:
+            from s1_recovery import exercise_recovery
+            exercise_recovery(args.binary.resolve(strict=True), probe.resolve(strict=True), root,
+                              args.reference)
 
 
 if __name__ == "__main__":
