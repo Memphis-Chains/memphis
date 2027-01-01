@@ -2,7 +2,9 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
-**[P3 · kontrola Rust](RDZEN.md#9-p3--kontrola-rust)** obejmuje decyzje homeostatu, kontrolę dostępu i PULSE. Zgodność potwierdzono na danych syntetycznych. Wykryte rozbieżności opisano w raporcie. W P4 sprawdzimy odczyt izolowanej kopii przez oryginalny SQLite, w tym FTS5. Wymiana biblioteki pozostaje osobnym eksperymentem.
+**[P4 · magazyn](RDZEN.md#10-p4--magazyn)** sprawdza odczyt kopii przez SQLite z FTS5 i podpisy 1.x. Blood decyduje, czy wolno wyszukać frazę i zwrócić numery bloków. W próbie z samym indeksem dopuszcza wyłącznie licznik. Wymiana SQLite pozostaje wstrzymana przy 6/8 prób. Do P5 przechodzi wariant z oryginalną biblioteką.
+
+**[P3 · kontrola Rust](RDZEN.md#9-p3--kontrola-rust)** obejmuje decyzje homeostatu, kontrolę dostępu i PULSE. Zgodność potwierdzono na danych syntetycznych. Wykryte rozbieżności opisano w raporcie.
 
 **[P2 · dostęp przed odczytem](RDZEN.md#8-p2--dostęp-przed-odczytem)** działa na Linuksie. Ten sam właściciel może zobaczyć limit 30 zł lokalnie, a próba podania go modelowi bez dodatkowej zgody kończy się przed pobraniem danych. Zaufany proces testowy przydziela prawa.
 

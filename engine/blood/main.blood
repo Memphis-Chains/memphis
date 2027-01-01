@@ -2,8 +2,8 @@ namespace memphis
 
 priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Clock } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
     let args = std.os.args()
-    if args.len() == 2 && args[0] == "p2" {
-        serve_once(args[1])?
+    if args.len() == 2 && (args[0] == "p2" || args[0] == "p4") {
+        serve_once(args[1], args[0] == "p4")?
         return 0
     }
     if args.len() == 1 && args[0] == "--version" {
@@ -33,7 +33,7 @@ priv fn cli() -> u8 needs { std.sys.Stdio, std.sys.Env, std.sys.Unix, std.sys.Ne
         return 0
     }
     if args.len() != 1 || (args[0] != "replay" && args[0] != "recall" && args[0] != "p3") {
-        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall | p3) < events | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export | memphis p2 SOCKET < test-control\n")?
+        std.sys.Stdio.write_err_bytes("usage: memphis (replay | recall | p3) < events | memphis pulse < input.json | memphis --version | memphis (b0 | b0-denied) < verified-fixture | memphis (project | project-denied) CASE < p1-export | memphis (p2 | p4) SOCKET < test-control\n")?
         return 2
     }
     let input = std.sys.Stdio.read_all_bytes(1048577)?.to_str()?

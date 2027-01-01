@@ -11,6 +11,17 @@ import tempfile
 SQLITE = Path(__file__).resolve().parents[2] / "src/infra/storage/sqlite"
 
 
+def search_contract():
+    schema = (SQLITE / "client.ts").read_text().split("// Migration v9:", 1)[1]
+    ddl = schema.split("db.exec(`", 1)[1].split("`);", 1)[0]
+    repository = (SQLITE / "repositories/memory-search-repository.ts").read_text()
+    query = repository.split("const baseSql = `", 1)[1].split("`;", 1)[0]
+    suffix = " AND e.chain_name = ? ORDER BY rank ASC LIMIT ?"
+    if "{baseSql}" + suffix + "`" not in repository or query.count("?") != 1:
+        raise ValueError("Review the current search query before running the probe")
+    return ddl, query, suffix
+
+
 def probe(cli, directory):
     checks = []
 
@@ -24,13 +35,7 @@ def probe(cli, directory):
             cwd=directory, timeout=15, stdin=subprocess.DEVNULL,
         )
 
-    schema = (SQLITE / "client.ts").read_text().split("// Migration v9:", 1)[1]
-    ddl = schema.split("db.exec(`", 1)[1].split("`);", 1)[0]
-    repository = (SQLITE / "repositories/memory-search-repository.ts").read_text()
-    query = repository.split("const baseSql = `", 1)[1].split("`;", 1)[0]
-    suffix = " AND e.chain_name = ? ORDER BY rank ASC LIMIT ?"
-    if "{baseSql}" + suffix + "`" not in repository or query.count("?") != 1:
-        raise ValueError("Review the current search query before running the probe")
+    ddl, query, suffix = search_contract()
     # Only the three fixed values below cross the CLI boundary.
     sql = query.replace("?", """'"budżet"'""") + suffix.replace("?", "'journal'", 1).replace("?", "5")
     file = directory / "search.sqlite"

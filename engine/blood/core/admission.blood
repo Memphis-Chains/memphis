@@ -42,11 +42,15 @@ pub struct Lookup {
     pub case_id: str
 }
 
+pub fn active_owner(g: Grant, p: Policy, uid: u32, pid: i32, now: i64) -> bool {
+    if pid <= 0 || pid != g.pid || uid != g.uid || now <= 0 || now >= g.expires { return false }
+    if !valid_id(p.profile) || g.profile != p.profile || !valid_id(p.device) || g.device != p.device { return false }
+    !p.revoked && p.epoch > 0 && g.epoch == p.epoch && g.owner
+}
+
 pub fn authorize(q: Query, g: Grant, p: Policy, uid: u32, pid: i32, now: i64) -> Option<Lookup> {
     if q.schema != 1 || q.op != "limit" || !valid_id(q.case_id) || g.case_id != q.case_id { return .None }
-    if pid <= 0 || pid != g.pid || uid != g.uid || now <= 0 || now >= g.expires { return .None }
-    if !valid_id(p.profile) || g.profile != p.profile || !valid_id(p.device) || g.device != p.device { return .None }
-    if p.revoked || p.epoch == 0 || g.epoch != p.epoch || !g.owner || !g.read_limit { return .None }
+    if !active_owner(g, p, uid, pid, now) || !g.read_limit { return .None }
     if p.audience != "local" && !(p.audience == "model" && g.export_limit) { return .None }
     .Some(Lookup { profile: p.profile.clone(), case_id: q.case_id.clone() })
 }
