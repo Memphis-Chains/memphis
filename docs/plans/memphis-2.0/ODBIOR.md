@@ -2,6 +2,8 @@
 
 [Plan do weryfikacji](README.md) · [Architektura](LOGIKA.md) · [Pokrycie](POKRYCIE.md)
 
+**[Odbiór wznowienia S1](S1-JOURNAL.md#powrót-po-przerwaniu).** Zatrzymać nadzorcę po przygotowaniu partii, po synchronizacji dziennika i po publikacji wyniku przed odpowiedzią. Wymagać identycznych bajtów, podpisującego i skrótu po wznowieniu, bez ponownego podpisu. Odrzucić konflikt, brak punktu kontrolnego oraz skrócenie już zatwierdzonego pliku. Zaliczenie dotyczy jednej operacji na sztucznym profilu.
+
 **[Próba S1 z 1.01.2027](S1-JOURNAL.md)** pokrywa zapis jednej nowej partii, weryfikację wszystkich podpisów i współpracę z bramką piszących. Zakres wciąż otwarty obejmuje m.in. obsługę istniejących profili, koszt granicy biblioteki i pozostałe mechanizmy ochrony danych. Odporność na zanik zasilania oraz trwałe potwierdzenia pojedynczych operacji sprawdzamy w B2.
 
 **Uzupełnienie 1.01.2027.** [Kolejka P1–P5](MAKSIMUM-BLOOD.md) rozpisuje prace w ramach B0. [Porównanie 0.0.28 i 0.0.30](B0-2027-01-01.md) obejmuje także dwie odmowy dostępu do usług systemowych w regule Blood i pierwszą próbę zgodności silnika `bsqlite`. Brak obsługi badanego `snippet()` blokuje podmianę SQLite. Warunek S1 dla podstawowego adaptera pozostaje otwarty.

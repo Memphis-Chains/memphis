@@ -11,6 +11,18 @@ priv struct Trial {
     pub expected: memphis.core.JournalTip
 }
 
+// Sent by a fresh supervisor from its own durable record, never reconstructed
+// from the destination. Each S1 recovery profile has exactly one operation.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Recovery {
+    pub trial: Trial
+    pub operation: str
+    pub endpoint: str
+    pub phase: str
+    pub length: u64
+}
+
 @derive(std.Json)
 @std.Json(deny_unknown_fields: true)
 priv struct Ingress {
@@ -51,11 +63,20 @@ priv fn exchange(service: std.os.Fd, row: str) -> str needs { std.sys.Net }
     fail memphis.core.Invalid {}
 }
 
-priv fn append_trial(service: std.os.Fd) -> memphis.core.JournalTip needs { std.sys.Net, std.sys.Fs }
+priv fn append_trial(service: std.os.Fd, prepare: bool) -> memphis.core.JournalTip needs { std.sys.Net, std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
-    // O_EXCL makes even an interrupted batch non-replayable. No automatic
-    // repair, truncation or continuation of an unconfirmed file in S1.
-    let file = std.sys.Fs.open("s1-journal.jsonl", .CreateNew)?
+    // Both paths start with O_EXCL. Only recovery of an already authorized
+    // batch can extend the empty destination. It never asks for a signature.
+    if prepare {
+        let empty = std.sys.Fs.open("s1-journal.jsonl", .CreateNew)?
+        {
+            errdefer std.sys.close_quiet(move empty)
+            std.sys.Fs.sync(empty, .Stable)?
+        }
+        std.sys.Fs.close(move empty)?
+    }
+    let path = if prepare { "s1-prepared.jsonl" } else { "s1-journal.jsonl" }
+    let file = std.sys.Fs.open(path, .CreateNew)?
     let tip = memphis.core.journal_start()
     {
         errdefer std.sys.close_quiet(move file)
@@ -75,9 +96,8 @@ priv fn append_trial(service: std.os.Fd) -> memphis.core.JournalTip needs { std.
     tip
 }
 
-priv fn verify_trial(service: std.os.Fd, expected: memphis.core.JournalTip) -> memphis.core.JournalTip
-    needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
-    let raw = std.sys.Fs.read_regular_bounded_nofollow("s1-journal.jsonl", 10240000)?
+priv fn verify_trial(service: std.os.Fd, expected: memphis.core.JournalTip, raw: std.bytes.Bytes)
+    -> memphis.core.JournalTip needs { std.sys.Net } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
     let text = raw.to_str()?
     if !text.ends_with("\n") { fail memphis.core.Invalid {} }
     let rows = text.lines()
@@ -100,13 +120,50 @@ priv fn verify_trial(service: std.os.Fd, expected: memphis.core.JournalTip) -> m
     tip
 }
 
-pub fn journal_trial(append: bool) -> memphis.core.JournalTip
+priv fn finish_prepared(service: std.os.Fd, recovery: Recovery) -> memphis.core.JournalTip
+    needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    let batch = std.sys.Fs.read_regular_bounded_nofollow("s1-prepared.jsonl", 10240000)?
+    let expected = recovery.trial.expected
+    if batch.len() != recovery.length { fail memphis.core.Invalid {} }
+    let tip = verify_trial(service, expected, batch)?
+    let file = std.sys.Fs.open("s1-journal.jsonl", .ReadWriteNoFollow)?
+    {
+        errdefer std.sys.close_quiet(move file)
+        let prefix = std.sys.Fs.read_regular_bounded_fd(file, recovery.length)?
+        let bytes = batch.view_of()
+        let offset = memphis.core.recovery_offset(tip, expected, bytes, prefix.view_of(), recovery.length)?
+        while offset < bytes.len() {
+            let n = std.sys.Fs.write_at(file, offset, bytes[offset..bytes.len()])?
+            if n == 0 || n > bytes.len() - offset { fail memphis.core.Invalid {} }
+            offset = offset + n
+        }
+        // The entire write may have landed just before an unacknowledged
+        // crash. Sync even then, and check the same descriptor before success.
+        std.sys.Fs.sync(file, .Stable)?
+        let actual = std.sys.Fs.read_regular_bounded_fd(file, recovery.length)?
+        if !std.bytes.eq(actual.view_of(), bytes) { fail memphis.core.Invalid {} }
+    }
+    std.sys.Fs.close(move file)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("."))?
+    tip
+}
+
+pub fn journal_trial(mode: str) -> memphis.core.JournalTip
     needs { std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Fs }
     fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
     let input = std.sys.Stdio.read_all_bytes(1025)?
     if input.len() > 1024 { fail memphis.core.Invalid {} }
-    let parsed = try std.json.decode<Trial>(input.to_str()?)
-    let c = parsed.ok() ?? fail memphis.core.Invalid {}
+    let append = mode == "s1-append" || mode == "s1-prepare"
+    let recovery: Option<Recovery> = if mode == "s1-recover" {
+        let decoded = try std.json.decode<Recovery>(input.to_str()?)
+        .Some(decoded.ok() ?? fail memphis.core.Invalid {})
+    } else { .None }
+    let c = if recovery is .Some(r) {
+        r.trial.clone()
+    } else {
+        let parsed = try std.json.decode<Trial>(input.to_str()?)
+        parsed.ok() ?? fail memphis.core.Invalid {}
+    }
     if c.schema != 1 || c.pid <= 0 { fail memphis.core.Invalid {} }
     if append {
         if c.expected.count != 0 || c.expected.signer != "" || c.expected.hash != memphis.core.journal_start().hash {
@@ -118,10 +175,30 @@ pub fn journal_trial(append: bool) -> memphis.core.JournalTip
     let writer = std.sys.Fs.open("state/writers.lock", .ReadWriteNoFollow)?
     defer std.sys.close_quiet(move writer)
     admit_trial(writer)?
-    let service = std.sys.Unix.connect("s1.sock")?
+    if recovery is .Some(r) {
+        let op = std.sys.Fs.read_regular_bounded_nofollow("s1-operation", 64)?
+        if !memphis.core.valid_id(r.operation) || r.operation != op.to_str()? ||
+            (r.phase != "prepared" && r.phase != "committed") ||
+            r.length == 0 || r.length > 10240000 { fail memphis.core.Invalid {} }
+    }
+    // Each restart gets a private subdirectory. A crashed adapter can leave
+    // its socket behind. Never unlink or connect to a previous endpoint.
+    let path = if recovery is .Some(r) {
+        let endpoint = r.endpoint
+        if !memphis.core.valid_id(endpoint) { fail memphis.core.Invalid {} }
+        "$endpoint/s1.sock"
+    } else { "s1.sock" }
+    let service = std.sys.Unix.connect(path)?
     defer { std.sys.Net.close(move service) ?? () }
     let peer = std.sys.Unix.peer(service)?
     if peer.pid() != .Some(c.pid) || peer.uid() != c.uid { fail memphis.core.Invalid {} }
-    if append { return append_trial(service)? }
-    verify_trial(service, c.expected)?
+    if append { return append_trial(service, mode == "s1-prepare")? }
+    if recovery is .Some(r) {
+        if r.phase == "prepared" { return finish_prepared(service, r)? }
+    }
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("s1-journal.jsonl", 10240000)?
+    if recovery is .Some(r) {
+        if raw.len() != r.length { fail memphis.core.Invalid {} }
+    }
+    verify_trial(service, c.expected, raw)?
 }

@@ -2,6 +2,8 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
+**[S1 · wznowienie jednej partii](S1-JOURNAL.md#powrót-po-przerwaniu)** rozdziela przygotowanie podpisanych danych, ich utrwalenie i odpowiedź dla klienta. Nadzorca zachowuje punkt kontrolny poza dziennikiem. Biblioteka Blood ustala bezpieczną pozycję zapisu po sprawdzeniu wszystkich wcześniejszych bajtów. Nowy proces Rust wyłącznie weryfikuje. Utrata odpowiedzi po zatwierdzeniu prowadzi do ponownego odczytu. Ta próba B0 nie uruchamia Workera.
+
 **[S1 · pierwszy zapis](S1-JOURNAL.md)** sprawdza w B0 wyłączność piszącego, dopisanie 10 000 podpisanych bloków i weryfikację z niezależnym punktem kontrolnym. Funkcje w `memphis.core` odpowiadają za treść i następstwo wpisów. Host Blood obsługuje blokadę, gniazdo i plik. Jednorazowy proces Rust używa aktualnych funkcji `memphis-core` z 1.x. Brak trwałego potwierdzenia po przerwaniu zatrzymuje automatyczne ponowienie.
 
 **[P5 · próg powrotu, koszt i odtworzenie](P5.md)** obejmuje konfigurowalny próg od 11 do 100% w Blood i Rust. Starsze historie zachowują 20%. Wspólna próba obejmuje 522 porównania, 34 niezgodne historie po zmianie progu i 165 odrzuconych wejść. **B0 pozostaje otwarte.** Odbiór wymaga kwalifikacji obu maszyn i rzeczywistych rozliczeń prób programistycznych.

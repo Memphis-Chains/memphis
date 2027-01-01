@@ -74,3 +74,15 @@ pub fn journal_complete(tip: JournalTip, expected: JournalTip) -> bool {
         lower_hex(tip.hash, 64) && lower_hex(tip.signer, 64) &&
         tip.signer == expected.signer && tip.hash == expected.hash
 }
+
+// The signed batch was checked before we got here. A torn UTF-8 code point
+// is a valid prefix, so compare bytes without decoding the partial row.
+pub fn recovery_offset(verified: JournalTip, expected: JournalTip, batch: [u8], existing: [u8],
+                       length: u64) -> u64 fails { Invalid } {
+    if !journal_complete(verified, expected) || length == 0 || length > 10240000 ||
+        batch.len() != length || existing.len() > length { fail Invalid {} }
+    for i in 0..existing.len() {
+        if existing[i] != batch[i] { fail Invalid {} }
+    }
+    existing.len()
+}
