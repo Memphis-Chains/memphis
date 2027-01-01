@@ -2,6 +2,8 @@
 
 [Plan do weryfikacji](README.md) · [Architektura](LOGIKA.md) · [Pokrycie](POKRYCIE.md)
 
+**Uzupełnienie 1.01.2027.** [Kolejka P1–P5](MAKSIMUM-BLOOD.md) rozpisuje prace w ramach B0. [Porównanie 0.0.28 i 0.0.30](B0-2027-01-01.md) obejmuje także dwie odmowy dostępu do usług systemowych w regule Blood i pierwszą próbę zgodności silnika `bsqlite`. Brak obsługi badanego `snippet()` blokuje podmianę SQLite. Warunek S1 dla podstawowego adaptera pozostaje otwarty.
+
 **B0 w toku.** [Próby symulatora homeostatu](RDZEN.md) dają częściowe dowody dla R02, R03 i R09. Żadna pełna próba R01–R16 nie została odebrana. Istniejące testy 1.x, Agory, Workera i Blood dają punkt odniesienia. Ocena gotowości dotyczy konkretnego zestawu programów i środowiska.
 
 ## 1. Kolejność decyzji
