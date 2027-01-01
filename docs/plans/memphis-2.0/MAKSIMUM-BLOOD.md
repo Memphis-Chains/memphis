@@ -2,9 +2,11 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
+**[P2 · dostęp przed odczytem](RDZEN.md#8-p2--dostęp-przed-odczytem)** działa na Linuksie. Ten sam właściciel może zobaczyć limit 30 zł lokalnie, a próba podania go modelowi bez dodatkowej zgody kończy się przed pobraniem danych. Zaufany proces testowy przydziela prawa. Następną próbą jest P3.
+
 **Wynik P1 dla operatora** to lokalny odczyt „ile mogę wydać?” z dowolnej z dwóch spraw na syntetycznej kopii. W pierwszej dostaję 30 zł, poprzednie 40 zł, powód korekty i źródło. W drugiej sprawie obowiązuje inny limit. Gość nie odróżnia odmowy dla prywatnego wpisu od odmowy dla wpisu nieistniejącego. Po wyjęciu modelu, sieci, GUI i Node z toru wykonania odpowiedź pozostaje ta sama. Niezależny program odtwarza ją z historii bez Blood.
 
-[Próba P1 i PULSE](RDZEN.md#7-p1--dwie-sprawy-i-pulse) działa na danych syntetycznych z wstrzykniętym zakresem. [Czytnik B0](../../../engine/blood/snapshot.blood) zachowuje pierwotny wektor. [Projekcja P1](../../../engine/blood/projection.blood) obsługuje zmienne liczby bloków i przeplatane wiadomości. **B0 pozostaje otwarte, D3 warunkowe.** Propozycja poniżej rozdziela decyzję o architekturze, wybór kompilatora i wymianę bibliotek. Każdą można wycofać oddzielnie.
+[Próba P1 i PULSE](RDZEN.md#7-p1--dwie-sprawy-i-pulse) działa na danych syntetycznych z wstrzykniętym zakresem. [Czytnik B0](../../../engine/blood/core/snapshot.blood) zachowuje pierwotny wektor. [Projekcja P1](../../../engine/blood/core/projection.blood) obsługuje zmienne liczby bloków i przeplatane wiadomości. **B0 pozostaje otwarte, D3 warunkowe.** Propozycja poniżej rozdziela decyzję o architekturze, wybór kompilatora i wymianę bibliotek. Każdą można wycofać oddzielnie.
 
 ## 1. Co dokładnie znaczy „maksimum”
 
@@ -18,7 +20,7 @@ Cel to **100% reguł Memphisa w Blood**. Liczymy zachowania. Dla każdej operacj
 
 ## 2. Mała biblioteka i jeden program
 
-Poniższy diagram przedstawia projekt. [Program demonstracyjny](../../../engine/blood/main.blood) obsługuje `--version`, `replay`, `recall`, `b0`, `b0-denied`, `project`, `project-denied` i `pulse`. Nazwa programu pozostaje `memphis`.
+Poniższy diagram przedstawia projekt. [Program demonstracyjny](../../../engine/blood/main.blood) obsługuje `--version`, `replay`, `recall`, `b0`, `b0-denied`, `project`, `project-denied`, `pulse` i jednorazową próbę `p2 SOCKET`. Nazwa programu pozostaje `memphis`.
 
 ```text
 CLI Blood  |  TUI Rust → Blood  |  Desktop TS/Rust → Blood  |  HTTP, MCP, telefon
@@ -42,7 +44,7 @@ CLI Blood  |  TUI Rust → Blood  |  Desktop TS/Rust → Blood  |  HTTP, MCP, te
 
 ### Biblioteka bez urządzeń
 
-Wydzielamy z [state.blood](../../../engine/blood/state.blood) i `snapshot.blood` pakiet `memphis.core` bez `needs` dla systemu, z `caps: []`, bez `provide`, FFI, `unsafe` i zależności od hosta. Dotyczy też zależności przechodnich. [Usługi i efekty Blood](https://github.com/Memphis-Chains/blood/blob/v0.0.30/docs/guide/effects.md) dają kontrolę wywołań. Przegląd grafu importów i testy negatywne zabezpieczają przed dodaniem usługi do interfejsu. Nazwy niżej to projekt kontraktu, zapis matematyczny.
+[Pakiet memphis.core](../../../engine/blood/core/package.blood) zawiera [stan](../../../engine/blood/core/state.blood), projekcje i reguły dostępu. Budujemy go bez `needs` dla systemu, z `caps: []`, bez `provide`, FFI, `unsafe` i zależności od hosta. Dotyczy też zależności przechodnich. [Usługi i efekty Blood](https://github.com/Memphis-Chains/blood/blob/v0.0.30/docs/guide/effects.md) dają kontrolę wywołań. Przegląd grafu importów i testy negatywne zabezpieczają przed dodaniem usługi do interfejsu. Nazwy niżej to projekt kontraktu, zapis matematyczny.
 
 | Wywołanie | Wynik | Warunek |
 | --- | --- | --- |
@@ -52,7 +54,7 @@ Wydzielamy z [state.blood](../../../engine/blood/state.blood) i `snapshot.blood`
 
 Stan minimalny to identyfikator profilu i sprawy, wersja historii, cel, decyzje ze wskazaniem poprzednika, odwołania do dowodów, generacja praw, rezerwa, ostatnia ważna próbka, ograniczenia i operacje oczekujące. Historia zawiera wersję schematu oraz polityki. Odtworzenie składa dawne fakty w dawnej kolejności. Nowe zapytanie zawsze stosuje aktualne prawa. Nieznana wersja, luka lub konflikt zamykają odczyt zależnej projekcji bez zwrócenia części danych.
 
-**Próba, która zmieniła P2.** [Wariant z licznikiem czasu](B0-2027-01-01.md#trzy-mutacje-reguły) przeszedł kontrolę kompilatora nawet z `caps: []`. Dlatego w CI trzeba sprawdzać graf wywołań od trzech wejść biblioteki, także przez pomocnicze funkcje i aliasy. Dopuszczamy jawnie wymienione operacje deterministyczne. Nieznana zależność wstrzymuje zmianę do przeglądu. Testy mają odrzucać także `std.perf.now_ns()` i `dbg` oraz porównywać wynik powtórzeń przy zmienionym zegarze hosta. Samo przeszukiwanie tekstu źródeł nie wystarczy.
+**Próba, która zmieniła P2.** [Wariant z licznikiem czasu](B0-2027-01-01.md#trzy-mutacje-reguły) przeszedł kontrolę kompilatora nawet z `caps: []`. [Kontrola w CI](../../../.github/workflows/blood-core.yml) sprawdza wywołania w kodzie po rozstrzygnięciu nazw przez kompilator. Obejmuje pomocnicze funkcje i kod wygenerowany dla JSON. Testy celowo wprowadzają zależności od zegara, plików, licznika wydajności i diagnostyki. [Zakres kontroli](RDZEN.md#8-p2--dostęp-przed-odczytem) obejmuje też powtórzenie przy zmianie czasu hosta.
 
 ### Host Blood i interfejsy klientów
 
@@ -116,7 +118,7 @@ W [manifeście](../../generated/tool-manifest.v1.json) te pozycje mają jednocze
 
 ### Homeostat widoczny dla użytkownika
 
-**Pętla szybka** chroni rozmowę, pamięć i odzyskiwanie. Receptor przekazuje źródło, czas obserwacji, czas przyjęcia, jakość i jednostkę. Korelator wiąże pomiar ze sprawą i ostatnim skutkiem. Rozdzielamy zasób dostępny, zarezerwowany i koszt proponowanej pracy. [Symulator](../../../engine/blood/state.blood) przy błędzie lub rezerwie ≤10% proponuje odciążenie. Powrót wymaga dwóch dobrych próbek z rezerwą ≥20% oraz spełnienia warunków czasu. To wartości eksperymentalne. Brak danych, przestarzała próbka i nierozstrzygnięta operacja mają własne stany. Otrzymanie pokwitowania wymaga kolejnego pomiaru poprawy.
+**Pętla szybka** chroni rozmowę, pamięć i odzyskiwanie. Receptor przekazuje źródło, czas obserwacji, czas przyjęcia, jakość i jednostkę. Korelator wiąże pomiar ze sprawą i ostatnim skutkiem. Rozdzielamy zasób dostępny, zarezerwowany i koszt proponowanej pracy. [Symulator](../../../engine/blood/core/state.blood) przy błędzie lub rezerwie ≤10% proponuje odciążenie. Powrót wymaga dwóch dobrych próbek z rezerwą ≥20% oraz spełnienia warunków czasu. To wartości eksperymentalne. Brak danych, przestarzała próbka i nierozstrzygnięta operacja mają własne stany. Otrzymanie pokwitowania wymaga kolejnego pomiaru poprawy.
 
 **Pętla wolna** może zaproponować skill po powtarzalnym problemie SLO. Przykład to przesunięcie opcjonalnego indeksowania po trzech powtórzeniach przeciążenia w zadanym oknie. Próg jest przykładem do testu. GUI pokazuje dowody, oczekiwany zysk, koszt, utraconą świeżość indeksu, częstotliwość, zakres plików, wyjście do sieci, wersję, termin i plan cofnięcia. Do wyboru odrzucenie, próba na kopii lub świadoma aktywacja danej wersji. Zmiana treści, uprawnień lub harmonogramu unieważnia poprzednią akceptację. Brak odpowiedzi pozostawia propozycję nieaktywną. Po aktywacji porównać okna SLO i umożliwić wyłączenie oraz powrót.
 

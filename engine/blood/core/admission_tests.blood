@@ -1,0 +1,22 @@
+namespace memphis.core
+
+test "time, epoch and export consent are independent inputs to admission" {
+    let q = Query { schema: 1, op: "limit", case_id: "A" }
+    let g = Grant {
+        uid: 3, pid: 7, profile: "P", device: "D", epoch: 5, expires: 10,
+        case_id: "A", owner: true, read_limit: true, export_limit: false,
+    }
+    let p = Policy { profile: "P", device: "D", epoch: 5, revoked: false, audience: "local" }
+    assert authorize(q, g, p, 3, 7, 9).is_some()
+    assert authorize(q, g, p, 3, 7, 10).is_none()
+    assert authorize(q, g, p, 3, 7, 0).is_none()
+    p.audience = "model"
+    assert authorize(q, g, p, 3, 7, 9).is_none()
+    g.export_limit = true
+    assert authorize(q, g, p, 3, 7, 9).is_some()
+    p.epoch = 6
+    assert authorize(q, g, p, 3, 7, 9).is_none()
+    g.epoch = 6
+    p.revoked = true
+    assert authorize(q, g, p, 3, 7, 9).is_none()
+}

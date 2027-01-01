@@ -2,7 +2,7 @@
 
 **[Ultraplan 0.5 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
 
-**[P1 działa na danych syntetycznych](RDZEN.md#7-p1--dwie-sprawy-i-pulse).** Dwie niezależne sprawy, korekty ze źródłem i ocena PULSE w Blood. Następny krok P2 obejmuje zaufane wejście hosta oraz kontrolę zależności czystej biblioteki. [Publiczny fork języka](https://github.com/Memphis-Chains/blood) pozwala przypinać i sprawdzać źródła. Kod silnika zostaje w [engine/blood](../../../engine/blood).
+**[P2 sprawdza dostęp przed odczytem](RDZEN.md#8-p2--dostęp-przed-odczytem).** W 51 próbach odmowy na Linuksie host ani razu nie połączył się z testowym magazynem. [P1 i PULSE](RDZEN.md#7-p1--dwie-sprawy-i-pulse) nadal działają na syntetycznych danych. Kolejny krok P3 porówna decyzje z niezależną implementacją w Rust. [Publiczny fork języka](https://github.com/Memphis-Chains/blood) pozwala przypinać i sprawdzać źródła. Kod silnika zostaje w [engine/blood](../../../engine/blood).
 
 **Nazwa publiczna** — memphis-v5. **Wersja techniczna** — Memphis 2.0. Numer pakietu, nazwy repozytoriów i instalacja 1.x pozostają bez zmian. Ten dokument przedstawia propozycję do oceny. Nie przyznaje uprawnień do migracji, publikacji, transakcji ani zmiany profilu.
 
