@@ -2,11 +2,12 @@
   "schemaVersion": 1,
   "id": "memphis-build-blood",
   "name": "Memphis Build Blood",
-  "description": "Buduj i testuj pakiety Blood w Memphis. Obejmuje rdzeń, profil B0, okno GTK, skaner i narzędzia filmowe.",
-  "tags": ["blood", "build", "gtk", "qemu"],
+  "description": "Buduj i testuj pakiety Blood w Memphis. Sprawdzaj stan forka Memphis-Chains/blood oraz zgodność wydań z B0.",
+  "tags": ["blood", "build", "gtk", "qemu", "fork"],
   "tools": ["memphis_exec"],
   "workflow": [
     "Zacznij od katalogu głównego repozytorium. Za każdym razem przeczytaj początek kodu przez bash skills/memphis-build-blood/scripts/build.sh core read. Wybierz właściwy cel spośród core, gtk, chains, film i osobie.",
+    "Raz na sesję Blood uruchom python3 skills/memphis-build-blood/scripts/fork_status.py. Zgłoś różnice w dev i tagach lub brak dostępu. Przy samej kompilacji nie zmieniaj forka. Własne poprawki trzymaj na osobnych gałęziach.",
     "Porównaj manifest, punkt wejścia, efekty i lokalne zmiany. Sprawdź wersję blood oraz tryb natywny lub QEMU.",
     "Po odczycie użyj tego samego polecenia z build zamiast read. Dla próby syntetycznej wybierz core b0.",
     "Zgłoś pierwszy błąd lub ścieżkę gotowego programu i wynik testów. Nie instaluj i nie restartuj w ramach kompilacji."

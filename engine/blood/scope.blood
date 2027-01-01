@@ -1,0 +1,29 @@
+namespace memphis
+
+// P1 receives an injected grant from a trusted host. The request never
+// determines the grant. An empty answer is identical for absent and denied.
+pub struct Scope {
+    pub access: Access
+    pub case_id: str
+}
+
+pub fn case_visible(scope: Scope, requested: str) -> bool {
+    scope.access is .Owner && scope.case_id == requested
+}
+
+// Opaque identifiers are compared exactly. '/' separates a revision from
+// its case, ':' separates a tag from its value.
+pub fn valid_id(id: str) -> bool {
+    if id.len() == 0 || id.len() > 64 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        if !(std.text.is_ascii_alnum(c) || c == '-' || c == '_') { return false }
+    }
+    true
+}
+
+pub fn tagged_id(tag: str, kind: str) -> str fails { Invalid } {
+    let parts = tag.split(":")
+    if parts.len() != 2 || parts[0] != kind || !valid_id(parts[1]) { fail Invalid {} }
+    parts[1].clone()
+}

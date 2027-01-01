@@ -1,0 +1,29 @@
+namespace memphis
+
+test "a guest and an owner outside their grant learn nothing even on malformed input" {
+    let owner = Scope { access: .Owner, case_id: "A" }
+    let guest = Scope { access: .Guest, case_id: "A" }
+    assert case_visible(owner, "A") && !case_visible(owner, "B")
+    assert project("not a frame", guest, "A")?.is_none()
+    assert project("not a frame", guest, "C")?.is_none()
+    assert project("not a frame", owner, "B")?.is_none()
+    let bad = try project("not a frame", owner, "A")
+    assert bad.ok().is_none()
+}
+
+test "opaque case identifiers cannot consume a revision or a second tag" {
+    assert valid_id("A_1-9")
+    assert !valid_id("") && !valid_id("A/1") && !valid_id("case:A") && !valid_id("A ")
+    assert tagged_id("case:B", "case")? == "B"
+    let bad = try tagged_id("session:B", "case")
+    assert bad.ok().is_none()
+}
+
+test "reject incomplete exports and false counts before returning a case" {
+    let owner = Scope { access: .Owner, case_id: "A" }
+    let inputs: Vec<str> = ["", "p1 0 0\n", "p1 0 1\n", "p1 1 0\n{}", "p1 0 1\n{}\n", "p1 18446744073709551615 1\n{}\n"]
+    for i in 0..inputs.len() {
+        let bad = try project(inputs[i], owner, "A")
+        assert bad.ok().is_none()
+    }
+}

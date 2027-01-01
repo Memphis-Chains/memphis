@@ -1,0 +1,109 @@
+namespace memphis
+
+// Local source numbers belong to a case. The global (chain, index, hash)
+// is the reference back to an immutable, previously verified 1.x block.
+@derive(std.Json)
+pub struct Evidence {
+    pub limit: Limit
+    pub index: u64
+    pub hash: str
+    pub reason: str
+}
+
+@derive(std.Json)
+pub struct CaseView {
+    pub schema: u64
+    pub case_id: str
+    pub messages: Vec<u64>
+    pub first: str
+    pub previous: Option<Evidence>
+    pub current: Evidence
+}
+
+priv fn check_link(block: FixtureBlock, index: u64, previous: str) fails { Invalid } {
+    if block.index != index || block.prev_hash != previous || block.timestamp.len() == 0 || block.hash.len() != 64 {
+        fail Invalid {}
+    }
+    for i in 0..64 {
+        let c = block.hash.byte(i)
+        if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') { fail Invalid {} }
+    }
+}
+
+// Only numeric limits are part of this fixture contract. Never accept a
+// homeostat command in the decisions stream. Validate foreign histories too.
+priv fn next_limit(block: FixtureBlock, id: str, prior: u64) -> Limit fails { Invalid } {
+    let tags = block.data.tags
+    let rev = prior + 1
+    let parent = if prior == 0 { "initial" } else { "supersedes:$id/$prior" }
+    if tags[1] != "revision:$rev" || tags[2] != parent || tags[3].len() == 0 { fail Invalid {} }
+    let content = block.data.content
+    let event = parse_event("$rev $rev $content")?
+    match event.signal {
+        .SetLimit { expected, value } => corrected_limit(prior, rev, expected, value)?,
+        _ => fail Invalid {},
+    }
+}
+
+// P1 fixture only. The host verifies hashes and supplies expected chain
+// lengths. Interleaving is allowed, but each chain advances independently.
+pub fn project(text: str, scope: Scope, requested: str) -> Option<CaseView> fails { Invalid } {
+    if !case_visible(scope, requested) { return .None }
+    if !valid_id(requested) || text.len() > 8388608 || !text.ends_with("\n") { fail Invalid {} }
+    let lines = text.lines()
+    if lines.len() < 2 { fail Invalid {} }
+    let header = lines[0].split(" ")
+    if header.len() != 3 || header[0] != "p1" { fail Invalid {} }
+    let journal_count = number(header[1])?
+    let decision_count = number(header[2])?
+    if journal_count > lines.len() - 1 || decision_count != lines.len() - 1 - journal_count { fail Invalid {} }
+
+    let journal_index = 0u64
+    let decision_index = 0u64
+    let journal_hash = "0000000000000000000000000000000000000000000000000000000000000000"
+    let decision_hash = journal_hash.clone()
+    let heads: Map<str, u64> = Map.new()
+    let messages = Vec.new<u64>()
+    let first = ""
+    let current: Option<Evidence> = .None
+    let previous: Option<Evidence> = .None
+
+    for i in 1..lines.len() {
+        let decoded = try std.json.decode<FixtureBlock>(lines[i])
+        let block = decoded.ok() ?? fail Invalid {}
+        let tags = block.data.tags
+        if tags.len() == 0 { fail Invalid {} }
+        let id = tagged_id(tags[0], "case")?
+        if block.chain == "journal" {
+            if block.data.kind != "journal" || tags.len() != 2 { fail Invalid {} }
+            let _ = tagged_id(tags[1], "session")?
+            check_link(block, journal_index, journal_hash)?
+            journal_index = journal_index + 1
+            journal_hash = block.hash.clone()
+            if id == requested {
+                if messages.len() == 0 { first = block.data.content.clone() }
+                messages.push(block.index)
+            }
+        } else if block.chain == "decisions" {
+            if block.data.kind != "decision" || tags.len() != 4 { fail Invalid {} }
+            check_link(block, decision_index, decision_hash)?
+            decision_index = decision_index + 1
+            decision_hash = block.hash.clone()
+            let prior = heads.lookup(id) ?? 0u64
+            let limit = next_limit(block, id, prior)?
+            heads.insert(id.clone(), limit.source)
+            if id == requested {
+                previous = move current
+                current = .Some(Evidence {
+                    limit: limit, index: block.index, hash: block.hash.clone(), reason: tags[3].clone(),
+                })
+            }
+        } else { fail Invalid {} }
+    }
+    if journal_index != journal_count || decision_index != decision_count { fail Invalid {} }
+    let .Some(latest) = move current else { return .None }
+    .Some(CaseView {
+        schema: 1, case_id: requested.clone(), messages: move messages, first: move first,
+        previous: move previous, current: move latest,
+    })
+}
