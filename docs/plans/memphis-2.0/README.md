@@ -1,8 +1,10 @@
 # Memphis 2.0 · memphis-v5
 
-**[Ultraplan 0.5 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
+**[Ultraplan 0.6 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
 
-**[P4 · magazyn](RDZEN.md#10-p4--magazyn)** łączy Blood z oryginalnym SQLite na kopii. Uprawniony odczyt podpisanej próbki zwraca numery bloków w kolejności trafień. Audyt samego indeksu zwraca jedynie licznik. Nowszy `bsqlite` nadal zalicza 6/8 prób. Kolejny krok P5 obejmuje koszt budowy i odtworzenie stanu bez Blood. **B0 pozostaje otwarte.**
+**[P5 · próg powrotu, koszt i odtworzenie](P5.md)** obejmuje konfigurowalny próg od 11 do 100% w Blood i Rust. Starsze historie zachowują 20%. Wspólna próba obejmuje 522 porównania, 34 niezgodne historie po zmianie progu i 165 odrzuconych wejść. **B0 pozostaje otwarte.** Odbiór wymaga kwalifikacji obu maszyn i rzeczywistych rozliczeń prób programistycznych.
+
+**[P4 · magazyn](RDZEN.md#10-p4--magazyn)** łączy Blood z oryginalnym SQLite na kopii. Uprawniony odczyt podpisanej próbki zwraca numery bloków w kolejności trafień. Audyt samego indeksu zwraca jedynie licznik. Nowszy `bsqlite` nadal zalicza 6/8 prób.
 
 **[P3 · Blood i Rust](RDZEN.md#9-p3--kontrola-rust)** dały zgodne wyniki dla 123 prefiksów historii i 17 rodzajów decyzji. Oba programy odrzuciły 140 błędnych wejść bez częściowego raportu.
 

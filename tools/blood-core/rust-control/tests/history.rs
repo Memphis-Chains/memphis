@@ -1,6 +1,17 @@
 use memphis_control::{apply, decide, parse_event, replay, view, Access, Invalid, State};
 
 #[test]
+fn rejected_policy_preserves_state() {
+    let s = replay(b"1 1 limit 0 30").unwrap().report.state;
+    let before = s;
+    let event = parse_event("2 2 sample 2 ok 5").unwrap();
+    for threshold in [0, 10, 101, u64::MAX] {
+        assert!(memphis_control::decide_at(&s, event, threshold).is_err());
+        assert_eq!(s, before);
+    }
+}
+
+#[test]
 fn transition_is_bound_to_the_exact_input() {
     let mut a = replay(b"1 1 limit 0 30").unwrap().report.state;
     let mut b = replay(b"1 1 limit 0 40").unwrap().report.state;

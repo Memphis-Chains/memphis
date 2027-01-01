@@ -79,8 +79,14 @@ pub struct Transition {
 }
 
 pub fn decide(s: State, e: Event) -> Transition fails { Invalid } {
+    decide_at(s, e, 20)?
+}
+
+// A policy belongs to one immutable history. Changing it requires replay.
+pub fn decide_at(s: State, e: Event, recovery: u64) -> Transition fails { Invalid } {
+    if recovery <= 10 || recovery > 100 { fail Invalid {} }
     let next = s.clone()
-    let reason = advance(mut next, e)?
+    let reason = advance(mut next, e, recovery)?
     Transition { before: s.clone(), after: move next, reason: move reason }
 }
 
@@ -96,7 +102,7 @@ pub fn step(mut s: State, e: Event) -> str fails { Invalid } {
 }
 
 // A receipt describes a fact, even after HALT. Only its matching id can settle it.
-priv fn advance(mut s: State, e: Event) -> str fails { Invalid } {
+priv fn advance(mut s: State, e: Event, recovery: u64) -> str fails { Invalid } {
     if s.seq == std.u64.MAX || e.seq != s.seq + 1 || e.now == 0 || e.now < s.now {
         fail Invalid {}
     }
@@ -141,13 +147,13 @@ priv fn advance(mut s: State, e: Event) -> str fails { Invalid } {
             s.last_result = e.now
             "refused"
         }
-        .Sample { measured, quality, reserve } => observe(mut s, measured, quality, reserve)
+        .Sample { measured, quality, reserve } => observe(mut s, measured, quality, reserve, recovery)
     }
 }
 
 // Experimental policy. Reserve is an external budget, never a permission.
 // A receipt is not evidence that the underlying disturbance went away.
-priv fn observe(mut s: State, measured: u64, quality: str, reserve: u64) -> str {
+priv fn observe(mut s: State, measured: u64, quality: str, reserve: u64, recovery: u64) -> str {
     if s.halted { return "halted" }
     if s.pending != 0 { return "reconcile" }
     if measured > s.now || s.now - measured > 3600 || measured <= s.last_result {
@@ -169,7 +175,7 @@ priv fn observe(mut s: State, measured: u64, quality: str, reserve: u64) -> str 
         return "shed_for_reserve"
     }
     if !s.limited { return "steady" }
-    if reserve < 20 {
+    if reserve < recovery {
         s.first_good = 0
         return "reserve_low"
     }

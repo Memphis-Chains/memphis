@@ -18,6 +18,8 @@ Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacj
 
 W `core b0` P4 sprawdza syntetyczną kopię SQLite z WAL, FTS5 i podpisami 1.x. Wymaga Pythona 3.11+ z FTS5 i zależności Cargo z `tools/blood-core/signature-probe/Cargo.lock`. Sam test wykonasz przez `python3 -Bu tools/blood-core/p4.py engine/blood/memphis`. Lokalnie dodaj `--reference` dla porównania z migracjami, wyszukiwaniem TypeScript i NAPI w trybie ścisłym. Ścieżka `--profile-copy` jest oddzielną próbą na zlecenie operatora, poza budową, audytem forka i CI. Do bsqlite przekazuj wyłącznie jednorazowe dane syntetyczne.
 
+W P5 skrypt P3 porównuje także próg powrotu w obu bibliotekach. Polecenie `engine/blood/memphis p5 < tools/blood-core/example.p5` odtwarza historię z progiem 35%. Porównaj stan z `python3 -B tools/blood-core/recover.py --v2 < tools/blood-core/example.p5`. Testy księgowania nie dostarczają rozliczeń modelu. Pełny pomiar 5+5 powtórz osobno według `docs/plans/memphis-2.0/P5.md` z przypiętym Blood 0.0.30. Zapisz model CPU, widoczne rdzenie, pamięć, wersję Clang i sumy źródeł. Przed oceną serii z GitHub sprawdź sprzęt i zgodność projektu.
+
 Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilator pod QEMU TCG i emituje kod generic x86-64. Przy SIGILL sprawdź `command -v blood` i obsługę AVX2. Przy braku nagłówków sprawdź SDK z `build-linux.sh` oraz `BLOOD_CC`. Nie zastępuj shimu bezpośrednim wywołaniem pliku wymagającego x86-64-v3.
 
 Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnieniem pamięci podręcznej. Oddziel wynik kompilacji od testu okna, dostępu do danych i wdrożenia. Kompilacja nie instaluje aplikacji, nie uruchamia skanera na profilu i nie restartuje usługi.

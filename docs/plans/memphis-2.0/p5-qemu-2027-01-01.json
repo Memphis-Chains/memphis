@@ -1,0 +1,393 @@
+{
+  "schema": 1,
+  "mode": "qemu",
+  "machine": {
+    "cpu": "Intel(R) Core(TM) i3-2120 CPU @ 3.30GHz",
+    "cores": 2,
+    "threads": 4,
+    "memory_kib": 15793836,
+    "avx2": false,
+    "v3_flags": false,
+    "native_candidate": false
+  },
+  "blood": "blood 0.0.30 (#b47e811c, store vintage #0a10e4f8)",
+  "cc": "Ubuntu clang version 21.1.8 (6ubuntu1)",
+  "inputs": "synthetic catalog + P1-P5",
+  "emitted": "generic x86-64",
+  "shapes": {
+    "clean": {
+      "lines": {
+        "source": 980,
+        "tests": 247,
+        "generated": 4275,
+        "generated_tests": 1759
+      },
+      "sha256": "7cb9656dd23227c76cf6a57705433dbaf8f0755c65d738fa309d5b052130c783"
+    },
+    "incremental": {
+      "lines": {
+        "source": 980,
+        "tests": 247,
+        "generated": 4275,
+        "generated_tests": 1759
+      },
+      "sha256": "e082c616ea0dbc7ce5391326c46bbfdac1f18b8e62d08e9819d66908c79999bb"
+    }
+  },
+  "rows": [
+    {
+      "pair": 1,
+      "stage": "clean",
+      "action": "check",
+      "utc": "2027-01-01T13:26:34+00:00",
+      "wall_s": 11.04,
+      "cpu_s": 20.9,
+      "rss_kib": 394088
+    },
+    {
+      "pair": 1,
+      "stage": "clean",
+      "action": "build",
+      "utc": "2027-01-01T13:26:45+00:00",
+      "wall_s": 37.66,
+      "cpu_s": 74.39,
+      "rss_kib": 440008,
+      "artifact": "3918f26cab50868f6cd3917f7d0470916b6412d9416d55109556797fdc667b79",
+      "review_delta": 0,
+      "checked": 218
+    },
+    {
+      "pair": 1,
+      "stage": "clean",
+      "action": "test",
+      "utc": "2027-01-01T13:27:23+00:00",
+      "wall_s": 14.65,
+      "cpu_s": 25.92,
+      "rss_kib": 306520,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 1,
+      "stage": "incremental",
+      "action": "check",
+      "utc": "2027-01-01T13:27:38+00:00",
+      "wall_s": 1.69,
+      "cpu_s": 1.63,
+      "rss_kib": 88036
+    },
+    {
+      "pair": 1,
+      "stage": "incremental",
+      "action": "build",
+      "utc": "2027-01-01T13:27:40+00:00",
+      "wall_s": 6.83,
+      "cpu_s": 7.8,
+      "rss_kib": 176980,
+      "artifact": "0a133dd1cea49f2f7da0ea534d365da25ed4f3c1b740c0626a3fc3ff494a449b",
+      "review_delta": 1,
+      "checked": 218
+    },
+    {
+      "pair": 1,
+      "stage": "incremental",
+      "action": "test",
+      "utc": "2027-01-01T13:27:47+00:00",
+      "wall_s": 6.92,
+      "cpu_s": 7.57,
+      "rss_kib": 207792,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 2,
+      "stage": "clean",
+      "action": "check",
+      "utc": "2027-01-01T13:27:54+00:00",
+      "wall_s": 9.68,
+      "cpu_s": 20.45,
+      "rss_kib": 387836
+    },
+    {
+      "pair": 2,
+      "stage": "clean",
+      "action": "build",
+      "utc": "2027-01-01T13:28:03+00:00",
+      "wall_s": 32.47,
+      "cpu_s": 69.0,
+      "rss_kib": 442108,
+      "artifact": "3918f26cab50868f6cd3917f7d0470916b6412d9416d55109556797fdc667b79",
+      "review_delta": 0,
+      "checked": 218
+    },
+    {
+      "pair": 2,
+      "stage": "clean",
+      "action": "test",
+      "utc": "2027-01-01T13:28:36+00:00",
+      "wall_s": 12.83,
+      "cpu_s": 24.62,
+      "rss_kib": 306104,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 2,
+      "stage": "incremental",
+      "action": "check",
+      "utc": "2027-01-01T13:28:49+00:00",
+      "wall_s": 1.29,
+      "cpu_s": 1.28,
+      "rss_kib": 88120
+    },
+    {
+      "pair": 2,
+      "stage": "incremental",
+      "action": "build",
+      "utc": "2027-01-01T13:28:50+00:00",
+      "wall_s": 6.41,
+      "cpu_s": 7.49,
+      "rss_kib": 177312,
+      "artifact": "0a133dd1cea49f2f7da0ea534d365da25ed4f3c1b740c0626a3fc3ff494a449b",
+      "review_delta": 1,
+      "checked": 218
+    },
+    {
+      "pair": 2,
+      "stage": "incremental",
+      "action": "test",
+      "utc": "2027-01-01T13:28:57+00:00",
+      "wall_s": 6.39,
+      "cpu_s": 7.19,
+      "rss_kib": 205416,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 3,
+      "stage": "clean",
+      "action": "check",
+      "utc": "2027-01-01T13:29:03+00:00",
+      "wall_s": 9.8,
+      "cpu_s": 20.66,
+      "rss_kib": 396012
+    },
+    {
+      "pair": 3,
+      "stage": "clean",
+      "action": "build",
+      "utc": "2027-01-01T13:29:13+00:00",
+      "wall_s": 33.1,
+      "cpu_s": 70.1,
+      "rss_kib": 441728,
+      "artifact": "3918f26cab50868f6cd3917f7d0470916b6412d9416d55109556797fdc667b79",
+      "review_delta": 0,
+      "checked": 218
+    },
+    {
+      "pair": 3,
+      "stage": "clean",
+      "action": "test",
+      "utc": "2027-01-01T13:29:46+00:00",
+      "wall_s": 13.06,
+      "cpu_s": 24.81,
+      "rss_kib": 305768,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 3,
+      "stage": "incremental",
+      "action": "check",
+      "utc": "2027-01-01T13:29:59+00:00",
+      "wall_s": 1.29,
+      "cpu_s": 1.29,
+      "rss_kib": 88184
+    },
+    {
+      "pair": 3,
+      "stage": "incremental",
+      "action": "build",
+      "utc": "2027-01-01T13:30:01+00:00",
+      "wall_s": 6.42,
+      "cpu_s": 7.54,
+      "rss_kib": 175592,
+      "artifact": "0a133dd1cea49f2f7da0ea534d365da25ed4f3c1b740c0626a3fc3ff494a449b",
+      "review_delta": 1,
+      "checked": 218
+    },
+    {
+      "pair": 3,
+      "stage": "incremental",
+      "action": "test",
+      "utc": "2027-01-01T13:30:07+00:00",
+      "wall_s": 6.42,
+      "cpu_s": 7.22,
+      "rss_kib": 205496,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 4,
+      "stage": "clean",
+      "action": "check",
+      "utc": "2027-01-01T13:30:14+00:00",
+      "wall_s": 9.69,
+      "cpu_s": 20.17,
+      "rss_kib": 391116
+    },
+    {
+      "pair": 4,
+      "stage": "clean",
+      "action": "build",
+      "utc": "2027-01-01T13:30:24+00:00",
+      "wall_s": 33.27,
+      "cpu_s": 69.22,
+      "rss_kib": 446148,
+      "artifact": "3918f26cab50868f6cd3917f7d0470916b6412d9416d55109556797fdc667b79",
+      "review_delta": 0,
+      "checked": 218
+    },
+    {
+      "pair": 4,
+      "stage": "clean",
+      "action": "test",
+      "utc": "2027-01-01T13:30:57+00:00",
+      "wall_s": 12.96,
+      "cpu_s": 24.68,
+      "rss_kib": 306344,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 4,
+      "stage": "incremental",
+      "action": "check",
+      "utc": "2027-01-01T13:31:10+00:00",
+      "wall_s": 1.29,
+      "cpu_s": 1.28,
+      "rss_kib": 88168
+    },
+    {
+      "pair": 4,
+      "stage": "incremental",
+      "action": "build",
+      "utc": "2027-01-01T13:31:11+00:00",
+      "wall_s": 6.41,
+      "cpu_s": 7.54,
+      "rss_kib": 177268,
+      "artifact": "0a133dd1cea49f2f7da0ea534d365da25ed4f3c1b740c0626a3fc3ff494a449b",
+      "review_delta": 1,
+      "checked": 218
+    },
+    {
+      "pair": 4,
+      "stage": "incremental",
+      "action": "test",
+      "utc": "2027-01-01T13:31:18+00:00",
+      "wall_s": 6.49,
+      "cpu_s": 7.18,
+      "rss_kib": 205524,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 5,
+      "stage": "clean",
+      "action": "check",
+      "utc": "2027-01-01T13:31:25+00:00",
+      "wall_s": 9.8,
+      "cpu_s": 20.53,
+      "rss_kib": 393004
+    },
+    {
+      "pair": 5,
+      "stage": "clean",
+      "action": "build",
+      "utc": "2027-01-01T13:31:34+00:00",
+      "wall_s": 32.83,
+      "cpu_s": 68.96,
+      "rss_kib": 444792,
+      "artifact": "3918f26cab50868f6cd3917f7d0470916b6412d9416d55109556797fdc667b79",
+      "review_delta": 0,
+      "checked": 218
+    },
+    {
+      "pair": 5,
+      "stage": "clean",
+      "action": "test",
+      "utc": "2027-01-01T13:32:08+00:00",
+      "wall_s": 13.09,
+      "cpu_s": 24.8,
+      "rss_kib": 308768,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    },
+    {
+      "pair": 5,
+      "stage": "incremental",
+      "action": "check",
+      "utc": "2027-01-01T13:32:21+00:00",
+      "wall_s": 1.31,
+      "cpu_s": 1.31,
+      "rss_kib": 88020
+    },
+    {
+      "pair": 5,
+      "stage": "incremental",
+      "action": "build",
+      "utc": "2027-01-01T13:32:22+00:00",
+      "wall_s": 6.42,
+      "cpu_s": 7.55,
+      "rss_kib": 175884,
+      "artifact": "0a133dd1cea49f2f7da0ea534d365da25ed4f3c1b740c0626a3fc3ff494a449b",
+      "review_delta": 1,
+      "checked": 218
+    },
+    {
+      "pair": 5,
+      "stage": "incremental",
+      "action": "test",
+      "utc": "2027-01-01T13:32:29+00:00",
+      "wall_s": 6.42,
+      "cpu_s": 7.23,
+      "rss_kib": 207924,
+      "test": "ok listed=0 picked=21 executed=21 passed=21 failed=0 skipped=0 refused=0"
+    }
+  ],
+  "summary": {
+    "clean_check": {
+      "n": 5,
+      "median_s": 9.8,
+      "max_s": 11.04,
+      "budget_s": 30,
+      "within_time": true
+    },
+    "clean_build": {
+      "n": 5,
+      "median_s": 33.1,
+      "max_s": 37.66,
+      "budget_s": 90,
+      "within_time": true
+    },
+    "clean_test": {
+      "n": 5,
+      "median_s": 13.06,
+      "max_s": 14.65,
+      "budget_s": 90,
+      "within_time": true
+    },
+    "incremental_check": {
+      "n": 5,
+      "median_s": 1.29,
+      "max_s": 1.69,
+      "budget_s": 30,
+      "within_time": true
+    },
+    "incremental_build": {
+      "n": 5,
+      "median_s": 6.42,
+      "max_s": 6.83,
+      "budget_s": 90,
+      "within_time": true
+    },
+    "incremental_test": {
+      "n": 5,
+      "median_s": 6.42,
+      "max_s": 6.92,
+      "budget_s": 90,
+      "within_time": true
+    }
+  }
+}

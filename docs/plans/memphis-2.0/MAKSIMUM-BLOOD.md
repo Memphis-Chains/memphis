@@ -1,8 +1,10 @@
-# Ultraplan 0.5 · Maksimum Blood
+# Ultraplan 0.6 · Maksimum Blood
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
-**[P4 · magazyn](RDZEN.md#10-p4--magazyn)** sprawdza odczyt kopii przez SQLite z FTS5 i podpisy 1.x. Blood decyduje, czy wolno wyszukać frazę i zwrócić numery bloków. W próbie z samym indeksem dopuszcza wyłącznie licznik. Wymiana SQLite pozostaje wstrzymana przy 6/8 prób. Do P5 przechodzi wariant z oryginalną biblioteką.
+**[P5 · próg powrotu, koszt i odtworzenie](P5.md)** obejmuje konfigurowalny próg od 11 do 100% w Blood i Rust. Starsze historie zachowują 20%. Wspólna próba obejmuje 522 porównania, 34 niezgodne historie po zmianie progu i 165 odrzuconych wejść. **B0 pozostaje otwarte.** Odbiór wymaga kwalifikacji obu maszyn i rzeczywistych rozliczeń prób programistycznych.
+
+**[P4 · magazyn](RDZEN.md#10-p4--magazyn)** sprawdza odczyt kopii przez SQLite z FTS5 i podpisy 1.x. Blood decyduje, czy wolno wyszukać frazę i zwrócić numery bloków. W próbie z samym indeksem dopuszcza wyłącznie licznik. Wymiana SQLite pozostaje wstrzymana przy 6/8 prób. W P5 używamy oryginalnej biblioteki.
 
 **[P3 · kontrola Rust](RDZEN.md#9-p3--kontrola-rust)** obejmuje decyzje homeostatu, kontrolę dostępu i PULSE. Zgodność potwierdzono na danych syntetycznych. Wykryte rozbieżności opisano w raporcie.
 
