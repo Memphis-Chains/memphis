@@ -23,7 +23,9 @@ esac
   exit 2
 }
 files=("$dir/package.blood" "$dir/main.blood")
-if [[ $target == core ]]; then files+=("$dir/state.blood" "$dir/snapshot.blood"); fi
+if [[ $target == core ]]; then
+  files+=("$dir"/{state,history,snapshot,scope,projection,pulse}.blood)
+fi
 if [[ $target == gtk ]]; then files+=("$dir/build-linux.sh" "$dir/window.blood"); fi
 for file in "${files[@]}"; do
   printf '\n--- %s ---\n' "$file"

@@ -2,9 +2,9 @@
 
 [Memphis 2.0](README.md) · [Pomiary z 1.01.2027](B0-2027-01-01.md) · [Odbiór](ODBIOR.md) · [Zależności](POKRYCIE.md)
 
-**Najbliższy wynik dla operatora** to lokalny odczyt „ile mogę wydać?” z dowolnej z dwóch spraw na syntetycznej kopii. W pierwszej dostaję 30 zł, poprzednie 40 zł, powód korekty i źródło. W drugiej sprawie obowiązuje inny limit. Gość nie odróżnia odmowy dla prywatnego wpisu od odmowy dla wpisu nieistniejącego. Po wyjęciu modelu, sieci, GUI i Node z toru wykonania odpowiedź pozostaje ta sama. Niezależny program odtwarza ją z historii bez Blood.
+**Wynik P1 dla operatora** to lokalny odczyt „ile mogę wydać?” z dowolnej z dwóch spraw na syntetycznej kopii. W pierwszej dostaję 30 zł, poprzednie 40 zł, powód korekty i źródło. W drugiej sprawie obowiązuje inny limit. Gość nie odróżnia odmowy dla prywatnego wpisu od odmowy dla wpisu nieistniejącego. Po wyjęciu modelu, sieci, GUI i Node z toru wykonania odpowiedź pozostaje ta sama. Niezależny program odtwarza ją z historii bez Blood.
 
-To cel następnego wycinka B0. Dziś [symulator](RDZEN.md) zna jedną sprawę, a [czytnik](../../../engine/blood/snapshot.blood) rozpoznaje konkretny zbiór testowy. **B0 pozostaje otwarte, D3 warunkowe.** Propozycja poniżej rozdziela decyzję o architekturze, wybór kompilatora i wymianę bibliotek. Każdą można wycofać oddzielnie.
+[Próba P1 i PULSE](RDZEN.md#7-p1--dwie-sprawy-i-pulse) działa na danych syntetycznych z wstrzykniętym zakresem. [Czytnik B0](../../../engine/blood/snapshot.blood) zachowuje pierwotny wektor. [Projekcja P1](../../../engine/blood/projection.blood) obsługuje zmienne liczby bloków i przeplatane wiadomości. **B0 pozostaje otwarte, D3 warunkowe.** Propozycja poniżej rozdziela decyzję o architekturze, wybór kompilatora i wymianę bibliotek. Każdą można wycofać oddzielnie.
 
 ## 1. Co dokładnie znaczy „maksimum”
 
@@ -18,7 +18,7 @@ Cel to **100% reguł Memphisa w Blood**. Liczymy zachowania. Dla każdej operacj
 
 ## 2. Mała biblioteka i jeden program
 
-Poniższy diagram przedstawia projekt. Jedynymi działającymi dziś wejściami [programu demonstracyjnego](../../../engine/blood/main.blood) są `--version`, `replay`, `recall`, `b0` i `b0-denied`. Nazwa programu pozostaje `memphis`.
+Poniższy diagram przedstawia projekt. [Program demonstracyjny](../../../engine/blood/main.blood) obsługuje `--version`, `replay`, `recall`, `b0`, `b0-denied`, `project`, `project-denied` i `pulse`. Nazwa programu pozostaje `memphis`.
 
 ```text
 CLI Blood  |  TUI Rust → Blood  |  Desktop TS/Rust → Blood  |  HTTP, MCP, telefon

@@ -1,0 +1,119 @@
+namespace memphis
+
+// Pure assessment of normalized evidence. Never call a provider, schedule
+// work, grant permission or restart the host from this projection.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct Reading {
+    pub name: str
+    pub measured: u64
+    pub status: str
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+pub struct PulseInput {
+    pub schema: u64
+    pub now: u64
+    pub started: u64
+    pub history: str
+    pub checks: Vec<Reading>
+}
+
+@derive(std.Json)
+pub struct PulseView {
+    pub schema: u64
+    pub as_of: u64
+    pub health: str
+    pub issues: Vec<str>
+}
+
+priv fn issue(mut view: PulseView, health: str, reason: str) {
+    view.issues.push(reason.clone())
+    if view.health == "healthy" || health == "unhealthy" ||
+        (view.health == "unknown" && health == "degraded") {
+        view.health = health.clone()
+    }
+}
+
+// Experimental bounds in seconds. A heartbeat is persisted every ten
+// minutes in 1.x. A restore drill is distinct from a successful backup.
+priv fn max_age(name: str) -> u64 fails { Invalid } {
+    match name {
+        "heartbeat" => 720,
+        "read" | "write" | "integrity" | "scheduler" | "worker" => 120,
+        "slo" => 3600,
+        "backup" => 86400,
+        "restore" => 604800,
+        _ => fail Invalid {},
+    }
+}
+
+priv fn assess(mut view: PulseView, reading: Reading, started: u64) fails { Invalid } {
+    let name = reading.name
+    let age = max_age(name)?
+    let at = reading.measured
+    let status = reading.status
+    if status != "ok" && status != "warn" && status != "fail" && status != "unknown" { fail Invalid {} }
+    if at == 0 || at > view.as_of || (at < started && name != "backup" && name != "restore") {
+        issue(mut view, "unknown", "$name:invalid_time")
+    } else if view.as_of - at > age {
+        issue(mut view, "unknown", "$name:stale")
+    } else if status == "unknown" {
+        issue(mut view, "unknown", "$name:unknown")
+    } else if status == "warn" {
+        issue(mut view, "degraded", "$name:warn")
+    } else if status == "fail" {
+        let critical = name == "heartbeat" || name == "read" || name == "write" || name == "integrity" || name == "restore"
+        let severity = if critical { "unhealthy" } else { "degraded" }
+        issue(mut view, severity, "$name:fail")
+    }
+}
+
+// The homeostat supplies the reserve measurement. A receipt invalidates
+// the previous sample until a new observation confirms the resulting state.
+pub fn pulse(input: PulseInput) -> PulseView fails { Invalid } {
+    if input.schema != 1 || input.started == 0 || input.started > input.now { fail Invalid {} }
+    let names: Vec<str> = ["heartbeat", "read", "write", "integrity", "slo", "scheduler", "worker", "backup", "restore"]
+    if input.checks.len() > names.len() { fail Invalid {} }
+    let view = PulseView { schema: 1, as_of: input.now, health: "healthy", issues: Vec.new<str>() }
+    let seen = 0u64
+    for i in 0..names.len() {
+        let name = names[i]
+        let found = false
+        for j in 0..input.checks.len() {
+            if input.checks[j].name == name {
+                if found { fail Invalid {} }
+                found = true
+                seen = seen + 1
+                assess(mut view, input.checks[j], input.started)?
+            }
+        }
+        if !found { issue(mut view, "unknown", "$name:missing") }
+    }
+    if seen != input.checks.len() { fail Invalid {} }
+
+    let trace = fold_history(input.history)?
+    let state = trace.report.state
+    if state.now > input.now { fail Invalid {} }
+    if state.halted { issue(mut view, "degraded", "control:halted") }
+    if state.pending != 0 { issue(mut view, "degraded", "control:reconcile") }
+    if state.limited { issue(mut view, "degraded", "control:limited") }
+    if trace.measured < input.started || trace.measured <= state.last_result {
+        issue(mut view, "unknown", "resources:unconfirmed")
+    } else if input.now - trace.measured > 3600 {
+        issue(mut view, "unknown", "resources:stale")
+    } else if trace.quality == "unknown" {
+        issue(mut view, "unknown", "resources:unknown")
+    } else if trace.quality == "fault" || trace.reserve <= 10 {
+        issue(mut view, "degraded", "resources:pressure")
+    }
+    view
+}
+
+pub fn pulse_json(text: str) -> PulseView fails { Invalid } {
+    if text.len() > 1048576 { fail Invalid {} }
+    let decoded = try std.json.decode<PulseInput>(text)
+    let input = decoded.ok() ?? fail Invalid {}
+    pulse(input)?
+}

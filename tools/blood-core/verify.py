@@ -95,3 +95,54 @@ full.check_returncode()
 if json.loads(full.stdout)["state"] != recover(long_history):
     raise SystemExit("long recovery mismatch")
 print(f"OK: {count} prefixes, {len(invalid)} rejections, 10,000 events")
+
+# PULSE is a read-only projection of an injected snapshot. Contract checks
+# include expiry, a prior boot, duplicate evidence and a receipt without proof.
+frame = json.loads(Path(__file__).with_name("example.pulse").read_text())
+
+
+def check_pulse(expected, issues=(), **changes):
+    data = json.dumps({**frame, **changes}).encode()
+    result = subprocess.run([binary, "pulse"], input=data, capture_output=True, timeout=5)
+    if expected is None:
+        if result.returncode != 2 or result.stdout:
+            raise SystemExit("malformed pulse accepted or emitted a partial report")
+        return
+    result.check_returncode()
+    want = dict(schema=1, as_of=frame["now"], health=expected, issues=list(issues))
+    if json.loads(result.stdout) != want:
+        raise SystemExit(f"pulse mismatch: {result.stdout!r} != {want}")
+
+
+def change(name, **fields):
+    return [{**c, **fields} if c["name"] == name else c for c in frame["checks"]]
+
+
+check_pulse("healthy")
+check_pulse("healthy", checks=list(reversed(frame["checks"])))
+check_pulse("healthy", checks=change("heartbeat", measured=9280))
+check_pulse("unknown", ["heartbeat:stale"], checks=change("heartbeat", measured=9279))
+check_pulse("unknown", ["heartbeat:invalid_time"], started=9501)
+check_pulse("unknown", ["worker:invalid_time"], checks=change("worker", measured=10001))
+check_pulse("unknown", ["resources:unconfirmed"], history="")
+check_pulse("unknown", ["resources:unknown"], history="1 9800 sample 9800 unknown 80")
+check_pulse("unknown", ["resources:stale"], started=100, history="1 200 sample 200 ok 80")
+check_pulse("degraded", ["control:reconcile", "resources:pressure"],
+            history="1 9980 sample 9979 ok 10")
+check_pulse("degraded", ["control:limited", "resources:unconfirmed"],
+            history="1 9980 sample 9979 ok 10\n2 9981 applied 1")
+check_pulse("degraded", ["scheduler:fail"], checks=change("scheduler", status="fail"))
+check_pulse("unhealthy", ["restore:fail"], checks=change("restore", status="fail"))
+check_pulse("unhealthy", ["write:fail", "restore:missing"], checks=change("write", status="fail")[:-1])
+for item in frame["checks"]:
+    name = item["name"]
+    check_pulse("unknown", [name + ":missing"], checks=[c for c in frame["checks"] if c != item])
+    check_pulse("degraded", [name + ":warn"], checks=change(name, status="warn"))
+check_pulse(None, schema=2)
+check_pulse(None, history="1 10001 sample 10001 ok 50")
+check_pulse(None, history="1 9000 halt\n3 9001 resume")
+check_pulse(None, checks=change("worker", status="healthy"))
+check_pulse(None, checks=frame["checks"][:-1] + [frame["checks"][0]])
+check_pulse(None, checks=[{"name": "mode-change", "measured": 10000, "status": "ok"}])
+check_pulse(None, unexpected=True)
+print("OK: PULSE freshness, missing evidence, failures, recovery and invalid snapshots")
