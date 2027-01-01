@@ -2,7 +2,7 @@ namespace memphis.core
 
 // One controller per profile. No clock, storage, network or effect handlers.
 // Times are seconds. Zero is reserved for "never" and "no outstanding proposal".
-@derive(std.Json)
+@derive(Eq, std.Json)
 pub struct State {
     pub seq: u64
     pub now: u64
@@ -17,7 +17,7 @@ pub struct State {
 
 // A single private numeric decision in this history, in caller-defined units.
 // Source and supersedes point into the same immutable input sequence.
-@derive(Copy, std.Json)
+@derive(Copy, Eq, std.Json)
 pub struct Limit {
     pub value: u64
     pub source: u64
@@ -70,9 +70,33 @@ pub fn corrected_limit(prior: u64, source: u64, expected: u64, value: u64) -> Li
     Limit { value: value, source: source, supersedes: expected }
 }
 
-// Reject invalid events before mutating state. A receipt describes a fact,
-// even if HALT arrived after the proposal. Only the matching id can settle it.
+// Evaluate on a copy. The opaque transition belongs to the exact input
+// state, including the private limit and the recovery window.
+pub struct Transition {
+    priv before: State
+    priv after: State
+    priv reason: str
+}
+
+pub fn decide(s: State, e: Event) -> Transition fails { Invalid } {
+    let next = s.clone()
+    let reason = advance(mut next, e)?
+    Transition { before: s.clone(), after: move next, reason: move reason }
+}
+
+pub fn apply(mut s: State, move change: Transition) -> str fails { Invalid } {
+    if s != change.before { fail Invalid {} }
+    s = move change.after
+    move change.reason
+}
+
 pub fn step(mut s: State, e: Event) -> str fails { Invalid } {
+    let change = decide(s, e)?
+    apply(mut s, move change)?
+}
+
+// A receipt describes a fact, even after HALT. Only its matching id can settle it.
+priv fn advance(mut s: State, e: Event) -> str fails { Invalid } {
     if s.seq == std.u64.MAX || e.seq != s.seq + 1 || e.now == 0 || e.now < s.now {
         fail Invalid {}
     }

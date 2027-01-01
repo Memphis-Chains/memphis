@@ -7,11 +7,13 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2] / "engine" / "blood"
 CORE = "blood$memphis.core_memphis.core."
-ENTRIES = {"step", "replay", "recall", "project", "snapshot", "pulse", "authorize", "limit_reply"}
+ENTRIES = {"step", "decide", "apply", "compare", "replay", "recall", "project", "snapshot",
+           "pulse", "authorize", "limit_reply"}
 
 # Reviewed standard-library entry points reachable directly from memphis.core.
 # Follow their implementations too, up to the trusted compiler runtime below.
 LIBRARY = set("""
+Eq_for_bool Eq_for_u64
 Json_for_Option Json_for_Vec Json_for_bool Json_for_i32 Json_for_i64 Json_for_str
 Json_for_u32 Json_for_u64 Show_for_str Show_for_u64 Map.insert Map.lookup Map.new
 Result.ok Vec.new json.decode json.get_str json.put json.skip_ws json_derive_bad

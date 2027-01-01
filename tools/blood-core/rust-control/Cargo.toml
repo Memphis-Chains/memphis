@@ -1,0 +1,13 @@
+[package]
+name = "memphis-control"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Standalone experiment. Production crates never link this reference.
+[workspace]
+members = ["driver"]
+resolver = "2"
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }

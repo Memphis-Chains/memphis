@@ -195,3 +195,61 @@ BLOOD_NO_VERDICT_CACHE=1 bash skills/memphis-build-blood/scripts/build.sh core b
 ```
 
 Na i3-2120 pod QEMU TCG z Clang 21 i natywnie uruchamianym wynikiem generic x86-64 wersje 0.0.28 i 0.0.30 zaliczyły po 14 testów Blood bez pamięci wyników, 0 uwag lint, 51 prefiksów, 17 błędnych historii i 10 000 zdarzeń. Zgodne wyniki P1 i PULSE oraz skrót eksportu z punktu 6. Graf zawierał 43 funkcje rdzenia, po uwzględnieniu biblioteki standardowej odpowiednio 364 i 365 ciał funkcji. [CI](../../../.github/workflows/blood-core.yml) używa zweryfikowanego archiwum 0.0.30 i osobnej kompilacji `--dev`. Pełne porównanie B0 obejmuje dodatkowo TS i Rust N-API.
+
+## 9. P3 · kontrola Rust
+
+**1.01.2027 · próba lokalna.** [Blood](../../../engine/blood/core/state.blood) i [niezależna biblioteka Rust](../../../tools/blood-core/rust-control/src/lib.rs) rozdzielają obliczenie decyzji i jej zastosowanie. `decide` pracuje na kopii. `apply` porównuje cały stan wejściowy z bieżącym. Odmawia przy innej wartości limitu nawet wtedy, gdy numer i czas ostatniego zdarzenia są identyczne. Powtórzenie tej samej zmiany też jest błędem. W Blood `step` łączy te wywołania. Widok limitu tworzy `recall` w Blood i `view` w Rust.
+
+**Przykład.** Po zdarzeniu 3 z [historii](../../../tools/blood-core/example.events) występuje `proposal={"id":3,"action":"shed_optional"}`. Zdarzenie 4 daje `decision="reconcile"` i `pending=3`, a pole `proposal` jest puste. Dopiero pokwitowanie 5 zmienia `limited`. Odtworzenie nie uruchamia żadnej z tych operacji.
+
+```sh
+head -n 3 tools/blood-core/example.events | engine/blood/memphis p3
+head -n 4 tools/blood-core/example.events | engine/blood/memphis p3
+```
+
+Polecenie `p3` jest stanowiskiem testowym właściciela. Wypisuje pełny raport v1, propozycję ostatniego kroku oraz oba widoki prywatnego limitu. Tylko pole `guest` reprezentuje wynik dla gościa. Nie wolno przekazywać mu całej ramki. Publiczny format `replay` pozostaje bez zmian. Blood rozpoznaje nową propozycję po zgodności niezerowego `pending` z numerem kroku. Rust tworzy ją bezpośrednio w regule.
+
+### Co porównano
+
+| Próba | Wynik |
+| --- | --- |
+| [Wspólne historie](../../../tools/blood-core/vectors.py) i [przypadki graniczne](../../../tools/blood-core/compare.py) | 123 różne poprawne prefiksy, 17 rodzajów decyzji. Zgodne stan, decyzja, identyfikator i rodzaj propozycji oraz widoki właściciela i gościa. Osobno pełny przebieg 10 000 zdarzeń. |
+| Uszkodzenia | 17 błędnych wejść i 123 uszkodzone końcówki. Obie binarki zwróciły kod 2 bez wyniku i bez śladu na stderr. [Python](../../../tools/blood-core/recover.py) niezależnie odrzucił te same wejścia. |
+| [Dostęp P2](../../../tools/blood-core/access.py) | Na każdym hoście 51 odmów bez połączenia z magazynem. Sprawdzono też zgodę na eksport liczby do modelu, inny profil, nieobecny rekord i podmienione wyniki. |
+| [PULSE](../../../tools/blood-core/verify.py) | 45 prób dla każdego programu, w tym brak danych, rozstrzygnięcie bez nowego pomiaru, błędna ramka i powrót do `healthy`. |
+| Kontrola zależności | Oba kompilatory Blood odrzuciły usługi zegara i plików. Graf zatrzymał licznik i `dbg`. W Rust `cargo check --lib` odrzucił `std::time` i `std::fs` z E0433 w bibliotece `no_std`. |
+
+Python oblicza stan i sprawdza widoki oraz propozycję wynikającą ze stanu. Nazwę decyzji porównujemy między Blood i Rust. Osiem przypadków ma dodatkowo ręcznie ustalony klucz. Błędne wejście nie wytwarza raportu ani zlecenia. W tej próbie urządzenia wykonawcze są odłączone. Zachowanie prawdziwych wykonawców po awarii wymaga oddzielnej próby B2.
+
+**Dwa wykryte problemy.** Pierwsza wersja [hosta Rust](../../../tools/blood-core/rust-control/driver/src/main.rs) ujawniała nazwę gniazda przed rozpoczęciem nasłuchu. Teraz publikuje gotowe gniazdo atomowo z `RENAME_NOREPLACE`. Drugi problem dotyczył PULSE. Domyślne dekodowanie struktury przez Serde przyjęło `["heartbeat",9500,"ok"]` jako prawidłowy pomiar, co przy pozostałych poprawnych danych dawało `healthy`. [Dekoder](../../../tools/blood-core/rust-control/src/object.rs) wymaga teraz obiektu JSON z nazwanymi polami, również dla zagnieżdżonych pomiarów, grantu i polityki. Obie wersje Blood i Rust odrzucają wadliwą ramkę.
+
+### Granice porównania
+
+Biblioteka Rust to odrębny pakiet testowy `no_std` z `alloc` i Serde. Sterownik na Linuksie używa standardowego środowiska Rust, serde_json i rustix. [Blokada wersji](../../../tools/blood-core/rust-control/Cargo.lock) jest niezależna od produkcyjnego Cargo. Blood używa własnej biblioteki standardowej. Zakaz `std` wykrywa wskazane dwa importy. Nadal trzeba kontrolować zależności, jawne dołączenie `std` i kod natywny. Próba nie dowodzi pełnej izolacji.
+
+P3 obejmuje historię v1, kontrolę dostępu P2, bieżącą projekcję limitu i [ocenę PULSE w Rust](../../../tools/blood-core/rust-control/src/pulse.rs). Dla eksportów bloków P1 niezależnym czytnikiem pozostaje Python. Nie zmieniono usługi 1.x, jej profilu ani uprawnień użytkowników.
+
+### Odtworzenie P3
+
+```sh
+bash skills/memphis-build-blood/scripts/build.sh core read
+BLOOD_NO_VERDICT_CACHE=1 bash skills/memphis-build-blood/scripts/build.sh core b0
+# Samo porównanie z gotowym silnikiem
+python3 -Bu tools/blood-core/p3.py engine/blood/memphis --mutations
+```
+
+[Skrypt P3](../../../tools/blood-core/p3.py) tworzy tymczasowe katalogi kompilacji i mutacji. Cargo potrzebuje dostępu do pakietów z blokady lub lokalnej pamięci podręcznej z opcją `--offline`. W [CI](../../../.github/workflows/blood-core.yml) ten sam sprawdzian działa na Linuksie z Blood 0.0.30. W obu wersjach Blood przy wyłączonej pamięci wyników wykonano po 15 testów, lint zwrócił 0 uwag. Rust zaliczył trzy testy integracyjne.
+
+### Wykrywanie celowo błędnych reguł
+
+Każdy z trzech błędów wstawiono osobno do kopii kodu obu języków. [Osiem prób](../../../tools/blood-core/compare.py) ma stałą kolejność i niezależne oczekiwane decyzje. Każdy przebieg kończy się przy pierwszej różnicy. Czas obejmuje start kolejnych procesów, odczyt i sprawdzenie decyzji. Kompilację wykonano wcześniej. Awaria lub błąd budowy przerywa sprawdzian.
+
+| Zmiana | Pierwsza różnica | Blood 0.0.28 | Rust w serii 0.0.28 | Blood 0.0.30 | Rust w serii 0.0.30 |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Próg odciążenia 10 → 9% | Próba 2, rezerwa 10% | 3,213 | 8,982 | 5,217 | 13,053 |
+| Maksymalny wiek próbki 3600 → 3599 s | Próba 4, wiek 3600 s | 6,633 | 10,590 | 18,962 | 24,426 |
+| Próg powrotu 20 → 21% | Próba 6, rezerwa 20% | 9,511 | 10,211 | 8,863 | 46,635 |
+
+Mediany w ms z pięciu przebiegów na wariant. W każdej serii oba programy wykryły 3/3 błędy we wszystkich powtórzeniach. Na wersjach bez zmian było zero fałszywych alarmów. Linux, i3-2120, rustc 1.95.0 i Cargo w trybie dev. Kompilatory Blood pod QEMU TCG z Clang 21 i `--dev`, binarki generic x86-64 uruchomione natywnie. Serie wykonywano równolegle na obciążonym hoście. Widoczny rozrzut czasu dla tego samego Rust wyklucza wnioskowanie o przewadze wydajnościowej.
+
+To wynik kontroli automatycznej. Czas przeglądu przez człowieka i odsetek jego przeoczeń pozostają niezmierzone. [D3](LOGIKA.md#9-d3--architektura-i-wybór-języka) nadal wymaga osobnego uzasadnienia. Następna próba P4 obejmuje zgodność magazynu na izolowanej kopii.

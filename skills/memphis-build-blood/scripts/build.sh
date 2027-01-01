@@ -79,7 +79,7 @@ if [[ $target == core ]]; then
   python3 -B tools/blood-core/verify.py "$out"
 fi
 if [[ $mode == b0 ]]; then
-  python3 -B tools/blood-core/access.py "$out"
   python3 -B tools/blood-core/check_effects.py --mutations
+  python3 -Bu tools/blood-core/p3.py "$out" --mutations
   node scripts/protect-test-env.mjs ./node_modules/.bin/tsx tools/blood-core/b0.mts
 fi
