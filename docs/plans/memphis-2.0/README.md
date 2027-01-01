@@ -2,6 +2,8 @@
 
 **[Ultraplan 0.6 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
 
+**[S2 · kolejne partie](S2-SERIES.md)** przenosi nadzór nad zapisem do Blood. Trzy partie utworzyły jeden dziennik 10 022 bloków. Przy zachowanych potwierdzeniach poza profilem Blood wykrywa cofnięcie dziennika do starszego stanu. Próba dotyczy osobnej demonstracji na Linuksie.
+
 **[S1 · powrót po przerwaniu](S1-JOURNAL.md#powrót-po-przerwaniu)** zachowuje punkt kontrolny na dysku. Przy następnym starcie Blood może dokończyć dokładnie tę samą podpisaną partię. Po zatwierdzeniu ponowny start tylko sprawdza wynik. Rozbieżności lub brak dowodu zatrzymują zapis. Tryb demonstracyjny jest odizolowany od usługi 1.x.
 
 **[S1 · zapis i weryfikacja](S1-JOURNAL.md)** rozszerza B0 o dziennik 10 000 podpisanych bloków na dysku. Blood prowadzi zapis i ponowny odczyt, a biblioteka 1.x podpisuje i sprawdza bloki. Po przerwaniu zapisu silnik zachowuje niepełny plik i odmawia nadpisania. Próba dotyczy wyłącznie katalogu syntetycznego.

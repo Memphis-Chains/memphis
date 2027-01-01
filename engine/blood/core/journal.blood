@@ -40,8 +40,13 @@ priv fn lower_hex(value: str, width: u64) -> bool {
 }
 
 pub fn journal_draft(tip: JournalTip) -> FixtureBlock fails { Invalid } {
+    if tip.count >= 10000 { fail Invalid {} }
+    series_draft(tip)?
+}
+
+pub fn series_draft(tip: JournalTip) -> FixtureBlock fails { Invalid } {
     let n = tip.count
-    if n >= 10000 { fail Invalid {} }
+    if n >= 30000 { fail Invalid {} }
     FixtureBlock {
         index: n, chain: "journal", timestamp: "2027-01-01T00:00:00Z",
         prev_hash: tip.hash.clone(), hash: "",
@@ -55,17 +60,23 @@ pub fn journal_draft(tip: JournalTip) -> FixtureBlock fails { Invalid } {
 // This transition checks shape, order and the exact proposed payload.
 // Cryptographic validation by the trusted 1.x adapter is also required.
 pub fn journal_next(tip: JournalTip, row: str) -> JournalTip fails { Invalid } {
+    if tip.count >= 10000 { fail Invalid {} }
+    series_next(tip, row, false)?
+}
+
+// Only the first block of a separately admitted S2 batch may change signer.
+pub fn series_next(tip: JournalTip, row: str, boundary: bool) -> JournalTip fails { Invalid } {
     if row.len() > 1024 { fail Invalid {} }
     let decoded = try std.json.decode<SignedEntry>(row)
     let block = decoded.ok() ?? fail Invalid {}
-    let draft = journal_draft(tip)?
+    let draft = series_draft(tip)?
     if block.index != draft.index || block.chain != draft.chain ||
         block.prev_hash != draft.prev_hash || block.timestamp != draft.timestamp ||
         block.data.kind != draft.data.kind || block.data.content != draft.data.content ||
         block.data.tags.len() != 2 || block.data.tags[0] != draft.data.tags[0] ||
         block.data.tags[1] != draft.data.tags[1] ||
         !lower_hex(block.hash, 64) || !lower_hex(block.signer, 64) || !lower_hex(block.signature, 128) ||
-        (tip.count != 0 && tip.signer != block.signer) { fail Invalid {} }
+        (tip.count != 0 && !boundary && tip.signer != block.signer) { fail Invalid {} }
     JournalTip { count: tip.count + 1, signer: block.signer.clone(), hash: block.hash.clone() }
 }
 

@@ -62,6 +62,8 @@ jobs:
         run: |
           cargo build --release --locked --manifest-path tools/blood-core/signature-probe/Cargo.toml --bin s1 --target-dir "$RUNNER_TEMP/probe"
           python3 -Bu tools/blood-core/s1.py engine/blood/memphis --probe "$RUNNER_TEMP/probe/release/s1" --recovery
+      - name: Verify S2 checkpoints, rollback refusal and recovery across three signed batches
+        run: python3 -Bu tools/blood-core/s2.py test --probe "$RUNNER_TEMP/probe/release/s1"
       - name: Compute the Blood state digest for independent recovery
         id: state
         run: |

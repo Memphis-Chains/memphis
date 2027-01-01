@@ -30,6 +30,12 @@ Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnie
 
 Opcja `--recovery` dodaje do próby S1 zatrzymanie procesów, niepełny zapis i odczyt trwałego punktu kontrolnego. Jest włączona w `core b0`. Tryb lokalny `python3 -B tools/blood-core/s1_recovery.py boot` odczytuje wyłącznie wcześniej przygotowaną demonstrację w `target/blood/s1-demo`. Oddzielne `prepare` jest jednorazowe i tworzy nową podpisaną partię. Przy wyniku `reconcile` zachowaj pliki. Nigdy nie zastępuj nieznanego stanu nową partią. Żaden wynik testu nie potwierdza bieżącego zdrowia usługi.
 
+### Kolejne partie S2
+
+`core b0` wykonuje [próbę S2](../../docs/plans/memphis-2.0/S2-SERIES.md) na nowym profilu. Po budowie powtórz ją przez `python3 -Bu tools/blood-core/s2.py test --reference`. Trzy partie mają wspólne indeksy i połączenia skrótami. Blood sam wczytuje punkty kontrolne i potwierdzenia spoza profilu. Program Rust weryfikuje całą historię i podpisuje nowe wpisy wyłącznie w trybie przygotowania.
+
+Zachowaną demonstrację sprawdzisz przez `python3 -B tools/blood-core/s2.py boot`. Polecenie może dokończyć wcześniej przygotowany zapis. Używa wyłącznie `target/blood/s2-demo`. Zainicjuj nową demonstrację przez `init` tylko raz. Przy `reconcile` zachowaj profil oraz katalog `witness`. Nie twórz ponownie brakującej historii. Przywrócenie obu katalogów do wspólnej starszej wersji pozostaje poza ochroną S2.
+
 ## Opieka nad forkiem Blood
 
 Przy pracy nad Blood po odczycie źródeł sprawdź stan forka raz na sesję. Z głównego katalogu Memphis uruchom `python3 skills/memphis-build-blood/scripts/fork_status.py`. Potrzebuje Python 3.9+ i skonfigurowanego `gh`. Wykonuje wyłącznie odczyty z GitHub. Pracę lokalną można prowadzić offline z przypiętą wersją, zaznaczając brak weryfikacji zdalnej.

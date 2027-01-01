@@ -1,0 +1,31 @@
+namespace memphis.core
+
+test "S2 admits only the next generation with bounded work and no pending write" {
+    let t = journal_start()
+    assert series_limit(t, 0, false, 1, 10000)? == 10000
+    assert (try series_limit(t, 0, true, 1, 1)).ok().is_none()
+    assert (try series_limit(t, 2, false, 2, 1)).ok().is_none()
+    assert (try series_limit(t, 2, false, 4, 1)).ok().is_none()
+    assert (try series_limit(t, 32, false, 33, 1)).ok().is_none()
+    assert (try series_limit(t, 0, false, 1, 10001)).ok().is_none()
+    t.count = 29999
+    assert series_limit(t, 31, false, 32, 1)? == 30000
+    assert (try series_limit(t, 31, false, 32, 2)).ok().is_none()
+}
+
+test "S2 links each receipt to the previous tip and protects acknowledged bytes" {
+    let t = journal_start()
+    let h = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let tip = JournalTip { count: 1, signer: h.clone(), hash: h.clone() }
+    let b = Batch { generation: 1, operation: "a", previous: t.hash.clone(), end: 4, tip: tip.clone() }
+    series_check(t, 0, 0, b)?
+    let data = std.bytes.Bytes.new()
+    data.push_str("ałb")
+    let raw = data.view_of()
+    assert series_offset(1, b, tip, raw[1..4], raw[0..2])? == 1
+    assert (try series_offset(1, b, tip, raw[1..4], raw[0..0])).ok().is_none()
+    assert (try series_offset(1, b, tip, raw[0..3], raw)).ok().is_none()
+    assert (try series_offset(1, b, t, raw[1..4], raw)).ok().is_none()
+    b.previous = h.clone()
+    assert (try series_check(t, 0, 0, b)).ok().is_none()
+}
