@@ -1,6 +1,6 @@
 ---
 name: memphis-build-blood
-description: Budowanie, testowanie i diagnoza pakietów Blood w repozytorium Memphis. Użyj przy zmianach w plikach .blood, próbie B0, kompilacji okna GTK lub błędach blood, QEMU i Clang.
+description: Budowanie i diagnoza pakietów Blood w Memphis oraz opieka nad forkiem Memphis-Chains/blood. Użyj przy zmianach w plikach .blood, próbie B0, kompilacji GTK, aktualizacji kompilatora lub kontroli upstreamu.
 ---
 
 # Budowanie Memphis w Blood
@@ -19,6 +19,17 @@ Po odczycie zastąp `read` przez `build`. Skrypt powtarza odczyt przed kompilacj
 Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilator pod QEMU TCG i emituje kod generic x86-64. Przy SIGILL sprawdź `command -v blood` i obsługę AVX2. Przy braku nagłówków sprawdź SDK z `build-linux.sh` oraz `BLOOD_CC`. Nie zastępuj shimu bezpośrednim wywołaniem pliku wymagającego x86-64-v3.
 
 Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnieniem pamięci podręcznej. Oddziel wynik kompilacji od testu okna, dostępu do danych i wdrożenia. Kompilacja nie instaluje aplikacji, nie uruchamia skanera na profilu i nie restartuje usługi.
+
+## Opieka nad forkiem Blood
+
+Przy pracy nad Blood po odczycie źródeł sprawdź stan forka raz na sesję. Z głównego katalogu Memphis uruchom `python3 skills/memphis-build-blood/scripts/fork_status.py`. Potrzebuje Python 3.9+ i skonfigurowanego `gh`. Wykonuje wyłącznie odczyty z GitHub. Pracę lokalną można prowadzić offline z przypiętą wersją, zaznaczając brak weryfikacji zdalnej.
+
+- `0` oznacza zgodność `dev` i stabilnych tagów wersji. Porównaj najnowsze wydanie z kandydatem B0 i z `blood --version`. To trzy osobne informacje.
+- `1` oznacza nowe commity lub brakujące tagi. Sprawdź różnice, także CI, licencje i pakiety Memphisa. Przy zleconej synchronizacji sprawdź adresy repozytoriów i pochodzenie konkretnego SHA. Dla `dev` dopuszczaj tylko fast-forward do sprawdzonej rewizji `anomalyco/blood`. Dodawaj wyłącznie zweryfikowane brakujące tagi. Po operacji powtórz kontrolę.
+- `2` wymaga przeglądu rozbieżności. Zachowaj historię i tagi. Własne poprawki prowadź na oddzielnej gałęzi z minimalnym testem i warunkiem usunięcia po przyjęciu przez upstream.
+- `3` oznacza brak wiarygodnego wyniku. Sprawdź dostęp do GitHub bez ujawniania poświadczeń.
+
+Zwykła kompilacja nie zmienia forka. Oddziel synchronizację źródeł od aktualizacji kompilatora, zmiany przypięcia i wdrożenia. Przy zmianie wersji porównaj B0 na obu wydaniach w osobnych katalogach, zapisz skróty artefaktów i sprawdź powrót. Dla kandydata SQLite powtórz `tools/blood-core/probe_sqlite.py`, jeśli jest dostępny w badanej rewizji.
 
 ## Sidecar contract
 
