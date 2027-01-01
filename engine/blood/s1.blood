@@ -1,0 +1,127 @@
+namespace memphis
+
+// Linux acceptance fixture only. The supervisor creates and owns the private
+// working directory and supplies stdin. Never resolve a Memphis data path.
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Trial {
+    pub schema: u64
+    pub uid: u32
+    pub pid: i32
+    pub expected: memphis.core.JournalTip
+}
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields: true)
+priv struct Ingress {
+    pub version: u64
+    pub mode: str
+}
+
+// Match the 1.x maintenance gate. Keep the shared gate until the exclusive
+// writer lease is held. A free writers.lock alone does not mean ingress is open.
+priv fn admit_trial(writer: std.os.Fd) needs { std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    let gate = std.sys.Fs.open("state/writer-ingress.lock", .ReadWriteNoFollow)?
+    defer std.sys.close_quiet(move gate)
+    std.sys.Fs.lock(gate, .SharedNonBlocking)?
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("state/writer-ingress.json", 128)?
+    let parsed = try std.json.decode<Ingress>(raw.to_str()?)
+    let record = parsed.ok() ?? fail memphis.core.Invalid {}
+    if record.version != 1 || record.mode != "open" { fail memphis.core.Invalid {} }
+    std.sys.Fs.lock(writer, .ExclusiveNonBlocking)?
+}
+
+// One outstanding request. Rust signs a draft or validates an existing row
+// with append_strict. A missing, oversized or partial reply is never a receipt.
+priv fn exchange(service: std.os.Fd, row: str) -> str needs { std.sys.Net }
+    fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    reply(service, row)?
+    let buf = std.bytes.Bytes.with_capacity(1024)
+    while buf.len() < 1024 {
+        let left = 1024 - buf.len()
+        if std.sys.Net.recv_upto(service, mut buf, left)? == 0 { fail memphis.core.Invalid {} }
+        if buf.view_of()[buf.len() - 1] == 10 {
+            let frame = buf.to_str()?
+            let lines = frame.lines()
+            if lines.len() != 1 || lines[0].len() + 1 != frame.len() { fail memphis.core.Invalid {} }
+            return lines[0].clone()
+        }
+    }
+    fail memphis.core.Invalid {}
+}
+
+priv fn append_trial(service: std.os.Fd) -> memphis.core.JournalTip needs { std.sys.Net, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    // O_EXCL makes even an interrupted batch non-replayable. No automatic
+    // repair, truncation or continuation of an unconfirmed file in S1.
+    let file = std.sys.Fs.open("s1-journal.jsonl", .CreateNew)?
+    let tip = memphis.core.journal_start()
+    {
+        errdefer std.sys.close_quiet(move file)
+        while tip.count < 10000 {
+            let draft = memphis.core.journal_draft(tip)?
+            let signed = exchange(service, std.json.encode(draft))?
+            let next = memphis.core.journal_next(tip, signed)?
+            let line = std.bytes.Bytes.new()
+            line.push_str("$signed\n")
+            std.sys.Fs.write_all(file, line.view_of())?
+            tip = move next
+        }
+        std.sys.Fs.sync(file, .Stable)?
+    }
+    std.sys.Fs.close(move file)?
+    std.sys.Fs.sync_dir_os(std.path.OsPath.from_str("."))?
+    tip
+}
+
+priv fn verify_trial(service: std.os.Fd, expected: memphis.core.JournalTip) -> memphis.core.JournalTip
+    needs { std.sys.Net, std.sys.Fs } fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    let raw = std.sys.Fs.read_regular_bounded_nofollow("s1-journal.jsonl", 10240000)?
+    let text = raw.to_str()?
+    if !text.ends_with("\n") { fail memphis.core.Invalid {} }
+    let rows = text.lines()
+    if rows.len() != 10000 { fail memphis.core.Invalid {} }
+    let tip = memphis.core.journal_start()
+    let consumed = 0u64
+    for i in 0..rows.len() {
+        let line = rows[i]
+        if line.len() >= 1024 { fail memphis.core.Invalid {} }
+        let next = memphis.core.journal_next(tip, line)?
+        if next.signer != expected.signer || exchange(service, line)? != next.hash {
+            fail memphis.core.Invalid {}
+        }
+        consumed = consumed + line.len() + 1
+        tip = move next
+    }
+    if consumed != raw.len() || !memphis.core.journal_complete(tip, expected) {
+        fail memphis.core.Invalid {}
+    }
+    tip
+}
+
+pub fn journal_trial(append: bool) -> memphis.core.JournalTip
+    needs { std.sys.Stdio, std.sys.Unix, std.sys.Net, std.sys.Fs }
+    fails { std.sys.IoError, std.Malformed, memphis.core.Invalid } {
+    let input = std.sys.Stdio.read_all_bytes(1025)?
+    if input.len() > 1024 { fail memphis.core.Invalid {} }
+    let parsed = try std.json.decode<Trial>(input.to_str()?)
+    let c = parsed.ok() ?? fail memphis.core.Invalid {}
+    if c.schema != 1 || c.pid <= 0 { fail memphis.core.Invalid {} }
+    if append {
+        if c.expected.count != 0 || c.expected.signer != "" || c.expected.hash != memphis.core.journal_start().hash {
+            fail memphis.core.Invalid {}
+        }
+    } else if !memphis.core.journal_complete(c.expected, c.expected) { fail memphis.core.Invalid {} }
+    let marker = std.sys.Fs.read_regular_bounded_nofollow("s1-fixture", 32)?
+    if marker.to_str()? != "memphis-s1-synthetic-v1\n" { fail memphis.core.Invalid {} }
+    let writer = std.sys.Fs.open("state/writers.lock", .ReadWriteNoFollow)?
+    defer std.sys.close_quiet(move writer)
+    admit_trial(writer)?
+    let service = std.sys.Unix.connect("s1.sock")?
+    defer { std.sys.Net.close(move service) ?? () }
+    let peer = std.sys.Unix.peer(service)?
+    if peer.pid() != .Some(c.pid) || peer.uid() != c.uid { fail memphis.core.Invalid {} }
+    if append { return append_trial(service)? }
+    verify_trial(service, c.expected)?
+}

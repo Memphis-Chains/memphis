@@ -2,6 +2,8 @@
 
 **[Ultraplan 0.6 · Maksimum Blood](MAKSIMUM-BLOOD.md) · projekt do weryfikacji · 1 stycznia 2027**
 
+**[S1 · zapis i weryfikacja](S1-JOURNAL.md)** rozszerza B0 o dziennik 10 000 podpisanych bloków na dysku. Blood prowadzi zapis i ponowny odczyt, a biblioteka 1.x podpisuje i sprawdza bloki. Po przerwaniu zapisu silnik zachowuje niepełny plik i odmawia nadpisania. Próba dotyczy wyłącznie katalogu syntetycznego.
+
 **[P5 · próg powrotu, koszt i odtworzenie](P5.md)** obejmuje konfigurowalny próg od 11 do 100% w Blood i Rust. Starsze historie zachowują 20%. Wspólna próba obejmuje 522 porównania, 34 niezgodne historie po zmianie progu i 165 odrzuconych wejść. **B0 pozostaje otwarte.** Odbiór wymaga kwalifikacji obu maszyn i rzeczywistych rozliczeń prób programistycznych.
 
 **[P4 · magazyn](RDZEN.md#10-p4--magazyn)** łączy Blood z oryginalnym SQLite na kopii. Uprawniony odczyt podpisanej próbki zwraca numery bloków w kolejności trafień. Audyt samego indeksu zwraca jedynie licznik. Nowszy `bsqlite` nadal zalicza 6/8 prób.

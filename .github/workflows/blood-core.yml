@@ -4,6 +4,7 @@ on:
     paths:
       - 'engine/blood/**'
       - 'tools/blood-core/**'
+      - 'scripts/writer_lease.py'
       - 'docs/generated/tool-manifest.v1.json'
       - 'docs/generated/desktop-catalog.v1.json'
       - 'docs/plans/memphis-2.0/POKRYCIE.md'
@@ -57,6 +58,10 @@ jobs:
         run: |
           cargo fmt --manifest-path tools/blood-core/signature-probe/Cargo.toml --check
           python3 -Bu tools/blood-core/p4.py engine/blood/memphis
+      - name: Append and verify 10000 signed S1 blocks in an isolated profile
+        run: |
+          cargo build --release --locked --manifest-path tools/blood-core/signature-probe/Cargo.toml --bin s1 --target-dir "$RUNNER_TEMP/probe"
+          python3 -Bu tools/blood-core/s1.py engine/blood/memphis --probe "$RUNNER_TEMP/probe/release/s1"
       - name: Compute the Blood state digest for independent recovery
         id: state
         run: |
