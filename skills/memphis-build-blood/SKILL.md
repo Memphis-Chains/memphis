@@ -24,6 +24,10 @@ Na hoście bez AVX2 korzystaj z `blood` z PATH. Lokalny shim uruchamia kompilato
 
 Podaj pakiet, wersję kompilatora, tryb wykonania i liczby testów z rozróżnieniem pamięci podręcznej. Oddziel wynik kompilacji od testu okna, dostępu do danych i wdrożenia. Kompilacja nie instaluje aplikacji, nie uruchamia skanera na profilu i nie restartuje usługi.
 
+### Próba zapisu S1
+
+`core b0` sprawdza też zapis 10 000 syntetycznych bloków i ponowną weryfikację w osobnym procesie. Po zbudowaniu rdzenia możesz powtórzyć samo `python3 -Bu tools/blood-core/s1.py engine/blood/memphis --reference`. Wymagany Linux, Python 3.11+, Cargo i lokalne NAPI dla porównania 1.x. Nadzorca tworzy prywatny katalog w `target/blood`, znacznik i pliki blokady. Uruchom próbę przez ten skrypt. Polecenia `s1-append` i `s1-verify` mają działać wyłącznie w katalogu nadzorcy, nigdy w profilu użytkownika. Jedynym dowodem powodzenia jest zgodność obu procesów z oddzielnym punktem kontrolnym. Zgłoś odmowy, zachowanie po niepełnym zapisie i wersję kompilatora. W [protokole S1](../../docs/plans/memphis-2.0/S1-JOURNAL.md) oddzielono czas całej partii od trwałości pojedynczej operacji.
+
 ## Opieka nad forkiem Blood
 
 Przy pracy nad Blood po odczycie źródeł sprawdź stan forka raz na sesję. Z głównego katalogu Memphis uruchom `python3 skills/memphis-build-blood/scripts/fork_status.py`. Potrzebuje Python 3.9+ i skonfigurowanego `gh`. Wykonuje wyłącznie odczyty z GitHub. Pracę lokalną można prowadzić offline z przypiętą wersją, zaznaczając brak weryfikacji zdalnej.
